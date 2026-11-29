@@ -23,6 +23,7 @@ const TRANSITIONS: TransitionMap = {
   },
   [ScreenId.TUTORIAL]: {
     [NavigationAction.CONFIRM_INSERTION]: ScreenId.EXPERIENCE_3D,
+    [NavigationAction.BACK_TO_WELCOME]: ScreenId.WELCOME,
   },
   [ScreenId.EXPERIENCE_3D]: {
     [NavigationAction.REQUEST_EXIT]: ScreenId.EXIT_MODAL,
@@ -114,6 +115,8 @@ export class NavigationStateMachine {
       action === NavigationAction.SWITCH_TO_TOUCH
     ) {
       updates.viewMode = ViewMode.TOUCH_2D;
+    } else if (action === NavigationAction.BACK_TO_WELCOME) {
+      updates.viewMode = null;
     } else if (payload?.viewMode) {
       updates.viewMode = payload.viewMode;
     }

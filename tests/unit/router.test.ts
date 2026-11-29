@@ -104,6 +104,26 @@ describe("NavigationStateMachine", () => {
     expect(fsm.getSession().surveyAnswers?.rating).toBe(4);
   });
 
+  it("navigates back from TUTORIAL to WELCOME via BACK_TO_WELCOME and clears viewMode", () => {
+    const fsm = new NavigationStateMachine(new SessionStore(storage));
+
+    fsm.dispatch(NavigationAction.FINISH_LOADING);
+    expect(fsm.canDispatch(NavigationAction.BACK_TO_WELCOME)).toBe(false);
+
+    fsm.dispatch(NavigationAction.SELECT_VR);
+    expect(fsm.getCurrentScreen()).toBe(ScreenId.TUTORIAL);
+    expect(fsm.getSession().viewMode).toBe(ViewMode.VR);
+    expect(fsm.canDispatch(NavigationAction.BACK_TO_WELCOME)).toBe(true);
+
+    fsm.dispatch(NavigationAction.BACK_TO_WELCOME);
+    expect(fsm.getCurrentScreen()).toBe(ScreenId.WELCOME);
+    expect(fsm.getSession().viewMode).toBeNull();
+
+    fsm.dispatch(NavigationAction.SELECT_2D);
+    expect(fsm.getCurrentScreen()).toBe(ScreenId.EXPERIENCE_3D);
+    expect(fsm.getSession().viewMode).toBe(ViewMode.TOUCH_2D);
+  });
+
   it("navigates 2D path bypassing tutorial", () => {
     const fsm = new NavigationStateMachine(new SessionStore(storage));
 

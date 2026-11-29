@@ -194,6 +194,79 @@ describe("AudioPreferencesStore & Mixer State Reducer", () => {
     expect(listener).toHaveBeenCalledTimes(2);
   });
 
+  it("supports SET_MASTER_ENABLED idempotently while preserving channel volumes and suppressing duplicate notifications", () => {
+    let reduced = reduceAudioMixerState(
+      {
+        masterEnabled: false,
+        musicVolume: 0.6,
+        effectsVolume: 0.4,
+        mediaMuted: true,
+      },
+      { type: "SET_MASTER_ENABLED", enabled: true },
+    );
+    expect(reduced).toEqual({
+      masterEnabled: true,
+      musicVolume: 0.6,
+      effectsVolume: 0.4,
+      mediaMuted: false,
+    });
+
+    reduced = reduceAudioMixerState(reduced, {
+      type: "SET_MASTER_ENABLED",
+      enabled: false,
+    });
+    expect(reduced).toEqual({
+      masterEnabled: false,
+      musicVolume: 0.6,
+      effectsVolume: 0.4,
+      mediaMuted: true,
+    });
+
+    const storage = new InMemoryStorageAdapter();
+    storage.setItem(
+      AUDIO_STORAGE_KEYS.PREFERENCES,
+      JSON.stringify({
+        masterEnabled: false,
+        musicVolume: 0.6,
+        effectsVolume: 0.4,
+        mediaMuted: true,
+      }),
+    );
+
+    const store = new AudioPreferencesStore(storage);
+    const listener = vi.fn();
+    store.subscribe(listener);
+    expect(listener).toHaveBeenCalledTimes(1);
+
+    // Calling setMasterEnabled(false) when already muted must not emit duplicate notification
+    store.setMasterEnabled(false);
+    expect(listener).toHaveBeenCalledTimes(1);
+
+    // Enabling Master updates masterEnabled + mediaMuted and preserves volumes
+    store.setMasterEnabled(true);
+    expect(store.getPreferences()).toEqual({
+      masterEnabled: true,
+      musicVolume: 0.6,
+      effectsVolume: 0.4,
+      mediaMuted: false,
+    });
+    expect(listener).toHaveBeenCalledTimes(2);
+
+    // Repeating setMasterEnabled(true) is idempotent
+    store.setMasterEnabled(true);
+    expect(listener).toHaveBeenCalledTimes(2);
+
+    // Switching back to muted emits once
+    store.setMasterEnabled(false);
+    expect(store.getPreferences()).toEqual({
+      masterEnabled: false,
+      musicVolume: 0.6,
+      effectsVolume: 0.4,
+      mediaMuted: true,
+    });
+    expect(listener).toHaveBeenCalledTimes(3);
+  });
+
   it("recovers cleanly to DEFAULT_AUDIO_PREFERENCES when stored JSON is malformed", () => {
     const storage = new InMemoryStorageAdapter();
     storage.setItem(AUDIO_STORAGE_KEYS.PREFERENCES, "{not-valid-json");
