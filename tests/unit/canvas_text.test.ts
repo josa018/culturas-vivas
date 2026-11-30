@@ -2,6 +2,7 @@ import { describe, it, expect, vi } from "vitest";
 import {
   wrapCanvasTextLines,
   measureAndDrawBillboard,
+  estimateBillboardContentHeightPx,
   type CanvasContext2DLike,
 } from "../../src/experience/canvas-text-renderer";
 import {
@@ -16,13 +17,20 @@ import {
 
 function createMockContext2D(): {
   ctx: CanvasContext2DLike;
-  fillTextCalls: Array<{ text: string; x: number; y: number; font: string }>;
+  fillTextCalls: Array<{
+    text: string;
+    x: number;
+    y: number;
+    font: string;
+    fillStyle: string;
+  }>;
 } {
   const fillTextCalls: Array<{
     text: string;
     x: number;
     y: number;
     font: string;
+    fillStyle: string;
   }> = [];
 
   const ctx: CanvasContext2DLike = {
@@ -33,7 +41,7 @@ function createMockContext2D(): {
     clearRect: vi.fn(),
     fillRect: vi.fn(),
     fillText: vi.fn((text: string, x: number, y: number) => {
-      fillTextCalls.push({ text, x, y, font: ctx.font });
+      fillTextCalls.push({ text, x, y, font: ctx.font, fillStyle: ctx.fillStyle });
     }),
     measureText: vi.fn((text: string) => ({
       // Deterministic ~14px glyph metric scaled slightly for bold headers
@@ -77,7 +85,7 @@ describe("Canvas Text Renderer & cv-canvas-text Component", () => {
     expect(wrapped.lines[1]?.endsWith("…")).toBe(true);
   });
 
-  it("measureAndDrawBillboard stacks 80 / 80 / 240 Spanish metadata vertically without overlap and truncates cleanly when capped", () => {
+  it("measureAndDrawBillboard orders Title -> Description -> Creator with hierarchical colors and reserves creator budget cleanly", () => {
     const { ctx, fillTextCalls } = createMockContext2D();
     const longTitle =
       "Obra Ceremonial Wixárika de Cosmovisión Ancestral Nayarita Edición Conmemorativa";
@@ -92,19 +100,60 @@ describe("Canvas Text Renderer & cv-canvas-text Component", () => {
 
     const layout = measureAndDrawBillboard({
       ctx,
-      canvasWidth: 1024,
-      canvasHeight: 420,
+      canvasWidth: 1560,
+      canvasHeight: 540,
+      title: longTitle,
+      creatorName: longCreator,
+      description: longDescription,
+      backgroundColor: "#0f172a",
+    });
+
+    expect(layout.titleY).toBeGreaterThanOrEqual(0);
+    expect(layout.contentHeightPx).toBeGreaterThan(260);
+    expect(layout.contentHeightPx).toBeLessThanOrEqual(540);
+
+    // Short metadata yields a tighter fitted contentHeightPx without dead trailing space
+    const shortMock = createMockContext2D();
+    const shortLayout = measureAndDrawBillboard({
+      ctx: shortMock.ctx,
+      canvasWidth: 1560,
+      canvasHeight: 540,
+      title: "Título breve",
+      creatorName: "Autor",
+      description: "Descripción corta.",
+    });
+    expect(shortLayout.contentHeightPx).toBeLessThan(layout.contentHeightPx);
+    expect(shortLayout.contentHeightPx).toBeGreaterThanOrEqual(180);
+
+    const estimatedShort = estimateBillboardContentHeightPx({
+      canvasWidth: 1560,
+      maxCanvasHeight: 540,
+      title: "Título breve",
+      creatorName: "Autor",
+      description: "Descripción corta.",
+    });
+    const estimatedLong = estimateBillboardContentHeightPx({
+      canvasWidth: 1560,
+      maxCanvasHeight: 540,
       title: longTitle,
       creatorName: longCreator,
       description: longDescription,
     });
-
-    expect(layout.titleLines.length).toBeGreaterThanOrEqual(1);
-    expect(layout.creatorLines.length).toBeGreaterThanOrEqual(1);
+    expect(estimatedShort).toBeLessThan(estimatedLong);
+    expect(estimatedLong).toBeLessThanOrEqual(540);
     expect(layout.descriptionLines.length).toBeGreaterThanOrEqual(2);
+    expect(layout.creatorLines.length).toBeGreaterThanOrEqual(1);
     expect(layout.creatorY).not.toBeNull();
-    expect(layout.creatorY!).toBeGreaterThan(layout.titleY);
-    expect(layout.descriptionY).toBeGreaterThan(layout.creatorY!);
+    expect(layout.descriptionY).toBeGreaterThan(layout.titleY);
+    expect(layout.creatorY!).toBeGreaterThan(layout.descriptionY);
+
+    const titleCall = fillTextCalls.find((c) => c.text === layout.titleLines[0]);
+    const descCall = fillTextCalls.find((c) => c.text === layout.descriptionLines[0]);
+    const creatorCall = fillTextCalls.find((c) => c.text === layout.creatorLines[0]);
+    expect(titleCall?.fillStyle).toBe("#FDE68A");
+    expect(descCall?.fillStyle).toBe("#EDE8DF");
+    expect(descCall?.font).toContain("500");
+    expect(creatorCall?.fillStyle).toBe("#CBD5E1");
 
     const renderedText = fillTextCalls.map((c) => c.text).join(" ");
     expect(renderedText).toContain("Wixárika");
@@ -115,6 +164,19 @@ describe("Canvas Text Renderer & cv-canvas-text Component", () => {
     for (let i = 1; i < fillTextCalls.length; i++) {
       expect(fillTextCalls[i]!.y).toBeGreaterThan(fillTextCalls[i - 1]!.y);
     }
+
+    // Empty creator omits creator block cleanly
+    const noCreatorMock = createMockContext2D();
+    const noCreatorLayout = measureAndDrawBillboard({
+      ctx: noCreatorMock.ctx,
+      canvasWidth: 1560,
+      canvasHeight: 540,
+      title: "Título breve",
+      creatorName: "   ",
+      description: "Descripción corta.",
+    });
+    expect(noCreatorLayout.creatorY).toBeNull();
+    expect(noCreatorLayout.creatorLines).toEqual([]);
 
     // Legacy over-limit text overflows gracefully with "…" instead of throwing
     const oversizedLayout = measureAndDrawBillboard({
@@ -178,6 +240,7 @@ describe("Canvas Text Renderer & cv-canvas-text Component", () => {
     const mockMaterial = {
       map: null as unknown,
       transparent: false,
+      toneMapped: true,
       needsUpdate: false,
     };
 
@@ -191,6 +254,7 @@ describe("Canvas Text Renderer & cv-canvas-text Component", () => {
     }) as HTMLElement & {
       getObject3D?: (name: string) => unknown;
     };
+    expect(el.getAttribute("material")).toContain("toneMapped: false");
     el.getObject3D = vi.fn((name: string) =>
       name === "mesh" ? { material: mockMaterial } : null,
     );
@@ -228,6 +292,7 @@ describe("Canvas Text Renderer & cv-canvas-text Component", () => {
     expect(createdTextures[0]!.magFilter).toBe(1006);
     expect(mockMaterial.map).toBe(createdTextures[0]);
     expect(mockMaterial.transparent).toBe(true);
+    expect(mockMaterial.toneMapped).toBe(false);
     delete (globalThis as unknown as { THREE?: unknown }).THREE;
 
     // Update with another diacritic string disposes first texture and binds replacement
@@ -246,5 +311,77 @@ describe("Canvas Text Renderer & cv-canvas-text Component", () => {
     instance.remove();
     expect(createdTextures[1]!.dispose).toHaveBeenCalledTimes(1);
     expect(mockMaterial.map).toBeNull();
+  });
+
+  it("autoHeight billboard mode resizes canvas, plane height, and dispatches cv-billboard-resized", () => {
+    const { ctx } = createMockContext2D();
+    const mockCanvas = {
+      width: 0,
+      height: 0,
+      getContext: vi.fn(() => ctx),
+    } as unknown as HTMLCanvasElement;
+    const createTexture = vi.fn((): DisposableCanvasTextureLike => ({
+      needsUpdate: false,
+      dispose: vi.fn(),
+    }));
+    const def = createCanvasTextComponentDefinition({
+      createCanvas: () => mockCanvas,
+      createTexture,
+    });
+    const el = createCanvasTextPlane({
+      mode: "billboard",
+      width: 1.56,
+      height: 0.54,
+      canvasWidth: 1560,
+      canvasHeight: 540,
+      value: "Pieza corta",
+      creatorName: "",
+      description: "Una sola línea.",
+      autoHeight: true,
+    });
+    const resizedEvents: Array<{ width: number; height: number; contentHeightPx: number }> = [];
+    el.addEventListener("cv-billboard-resized", (evt) => {
+      resizedEvents.push(
+        (evt as CustomEvent<{ width: number; height: number; contentHeightPx: number }>).detail,
+      );
+    });
+
+    const instance = Object.create(def);
+    instance.el = el;
+    instance.data = {
+      mode: "billboard",
+      value: "Pieza corta",
+      creatorName: "",
+      description: "Una sola línea.",
+      color: "#FDE68A",
+      align: "left",
+      baseline: "top",
+      fontSizePx: 44,
+      fontWeight: "600",
+      canvasWidth: 1560,
+      canvasHeight: 540,
+      maxLines: 2,
+      backgroundColor: "#0f172a",
+      paddingX: 44,
+      paddingY: 30,
+      titleRightReservePx: 0,
+      autoHeight: true,
+    };
+
+    instance.init();
+    expect(mockCanvas.height).toBeLessThan(260);
+    expect(mockCanvas.height).toBeGreaterThanOrEqual(180);
+    const expectedWorldHeight = Number(
+      (1.56 * (mockCanvas.height / 1560)).toFixed(3),
+    );
+    expect(Number(el.getAttribute("height"))).toBeCloseTo(
+      expectedWorldHeight,
+      3,
+    );
+    expect(el.getAttribute("geometry")).toContain(
+      `height: ${expectedWorldHeight}`,
+    );
+    expect(resizedEvents.length).toBe(1);
+    expect(resizedEvents[0]!.contentHeightPx).toBe(mockCanvas.height);
   });
 });

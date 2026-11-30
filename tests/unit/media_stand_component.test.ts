@@ -10,6 +10,7 @@ import {
   InspectionState,
   STAND_ANIMATION_TOKENS,
   STAND_DICTIONARY,
+  STAND_DIMENSIONS,
 } from "../../src/experience/constants";
 import { ExhibitInspectionController } from "../../src/experience/inspection-controller";
 import type { StandMediaItem } from "../../src/experience/media-types";
@@ -24,7 +25,10 @@ import {
   VESTIBULE_STATIC_ASSETS,
   getStaticStandItems,
 } from "../../src/shared/room-catalog";
-import { computeVideoBadgePosition } from "../../src/experience/media-stand-layout";
+import {
+  computeStandCloseButtonPosition,
+  computeVideoBadgePosition,
+} from "../../src/experience/media-stand-layout";
 
 function createMockVideoController() {
   const attributes = new Map<string, string>();
@@ -143,7 +147,8 @@ describe("cv-media-stand A-Frame Component", () => {
 
     expect(placeholder?.getAttribute("visible")).toBe("true");
     expect(placeholder?.getAttribute("value")).toBe(STAND_DICTIONARY.EMPTY_PLACEHOLDER);
-    expect(countBadge?.getAttribute("visible")).toBe("false");
+    expect(countBadge).toBeNull();
+    expect(el.querySelector(".cv-stand-control-bar")?.getAttribute("visible")).toBe("false");
     expect(prevBtn?.getAttribute("visible")).toBe("false");
     expect(prevBtn?.classList.contains("clickable")).toBe(false);
     expect(nextBtn?.getAttribute("visible")).toBe("false");
@@ -152,6 +157,8 @@ describe("cv-media-stand A-Frame Component", () => {
     expect(playBtn?.classList.contains("clickable")).toBe(false);
     expect(muteBtn?.getAttribute("visible")).toBe("false");
     expect(muteBtn?.classList.contains("clickable")).toBe(false);
+    expect(el.querySelector(".cv-stand-close-btn")?.getAttribute("visible")).toBe("false");
+    expect(el.querySelector(".cv-stand-close-btn")?.classList.contains("clickable")).toBe(false);
 
     // Attempting to inspect an empty stand must remain a no-op
     await instance.inspect();
@@ -219,18 +226,22 @@ describe("cv-media-stand A-Frame Component", () => {
     const muteBtn = el.querySelector(".cv-stand-mute-btn")!;
     const closeBtn = el.querySelector(".cv-stand-close-btn")!;
     const counter = el.querySelector(".cv-stand-counter")!;
-    const creator = el.querySelector(".cv-stand-billboard-creator")!;
-    const countBadge = el.querySelector(".cv-stand-count-badge")!;
+    const controlBar = el.querySelector(".cv-stand-control-bar")!;
+    const billboardContent = el.querySelector(".cv-stand-billboard-content")!;
 
-    // IDLE assertions
-    expect(countBadge.getAttribute("value")).toBe("2 elementos");
+    // IDLE assertions: countBadge removed, pagination visible at first glance (non-clickable until INSPECTING)
+    expect(el.querySelector(".cv-stand-count-badge")).toBeNull();
     expect(leftPlane.getAttribute("width")).toBe("1.5");
     expect(leftPlane.getAttribute("height")).toBe("0.844");
     expect(rightPlane.getAttribute("visible")).toBe("false");
-    expect(prevBtn.getAttribute("visible")).toBe("false");
+    expect(controlBar.getAttribute("visible")).toBe("true");
+    expect(counter.getAttribute("visible")).toBe("true");
+    expect(counter.getAttribute("value")).toBe("1 / 2");
+    expect(prevBtn.getAttribute("visible")).toBe("true");
     expect(prevBtn.classList.contains("clickable")).toBe(false);
-    expect(nextBtn.getAttribute("visible")).toBe("false");
+    expect(nextBtn.getAttribute("visible")).toBe("true");
     expect(nextBtn.classList.contains("clickable")).toBe(false);
+    expect(closeBtn.getAttribute("visible")).toBe("false");
     expect(videoController.playVideo).not.toHaveBeenCalled();
 
     // Enter INSPECTING on image item 0
@@ -245,8 +256,9 @@ describe("cv-media-stand A-Frame Component", () => {
     expect(playBtn.getAttribute("visible")).toBe("false");
     expect(muteBtn.getAttribute("visible")).toBe("false");
     expect(counter.getAttribute("value")).toBe("1 / 2");
-    expect(creator.getAttribute("visible")).toBe("true");
-    expect(creator.getAttribute("value")).toBe("Crédito: María López");
+    expect(billboardContent.getAttribute("cv-canvas-text")).toContain("mode: billboard");
+    expect(billboardContent.getAttribute("cv-canvas-text")).toContain("color: #FDE68A");
+    expect(billboardContent.getAttribute("cv-canvas-text")).toContain("creatorName: María López");
     expect(prefetched).toEqual(["https://cdn.example.com/art-2-poster.jpg"]);
 
     // Advance to item 1 (VIDEO_2D with empty creatorName)
@@ -256,8 +268,7 @@ describe("cv-media-stand A-Frame Component", () => {
     expect(playBtn.classList.contains("clickable")).toBe(true);
     expect(muteBtn.getAttribute("visible")).toBe("true");
     expect(muteBtn.classList.contains("clickable")).toBe(true);
-    expect(creator.getAttribute("visible")).toBe("false");
-    expect(creator.getAttribute("value")).toBe("");
+    expect(billboardContent.getAttribute("cv-canvas-text")).toContain("creatorName: ;");
     expect(leftPlane.getAttribute("width")).toBe("0.534");
     expect(leftPlane.getAttribute("height")).toBe("0.95");
     expect(el.querySelector(".cv-stand-video-badge")?.getAttribute("position")).toBe("0.057 0.383 0.025");
@@ -273,14 +284,45 @@ describe("cv-media-stand A-Frame Component", () => {
     instance.toggleMute();
     expect(videoController.toggleMute).toHaveBeenCalledTimes(1);
 
-    // Return to gallery stops video and hides controls
+    // Return to gallery stops video, keeps pagination visible at first glance, and hides inspection controls
     instance.returnToGallery();
     expect(instance.getLocalState()).toBe(InspectionState.IDLE);
     expect(videoController.stopAndRelease).toHaveBeenCalled();
-    expect(prevBtn.getAttribute("visible")).toBe("false");
+    expect(controlBar.getAttribute("visible")).toBe("true");
+    expect(counter.getAttribute("value")).toBe("1 / 2");
+    expect(prevBtn.getAttribute("visible")).toBe("true");
     expect(prevBtn.classList.contains("clickable")).toBe(false);
+    expect(nextBtn.getAttribute("visible")).toBe("true");
+    expect(nextBtn.classList.contains("clickable")).toBe(false);
     expect(playBtn.getAttribute("visible")).toBe("false");
     expect(playBtn.classList.contains("clickable")).toBe(false);
+  });
+
+  it("displays 1 / 1 counter without navigation arrows on single non-static stand item", async () => {
+    const items: StandMediaItem[] = [
+      {
+        id: "single-1",
+        roomId: RoomId.NAAYERI,
+        standId: StandId.GASTRONOMIA,
+        mediaType: ExhibitMediaType.IMAGE_2D,
+        title: "Platillo Tradicional",
+        creatorName: "",
+        description: "Cocina ceremonial.",
+        mediaUrl: "https://cdn.example.com/food.jpg",
+        sortOrder: 0,
+      },
+    ];
+    const { el, instance } = createStandHost(items, StandId.GASTRONOMIA, RoomId.NAAYERI, {
+      inspectionController,
+    });
+    expect(el.querySelector(".cv-stand-control-bar")?.getAttribute("visible")).toBe("true");
+    expect(el.querySelector(".cv-stand-counter")?.getAttribute("visible")).toBe("true");
+    expect(el.querySelector(".cv-stand-counter")?.getAttribute("value")).toBe("1 / 1");
+    expect(el.querySelector(".cv-stand-prev-btn")?.getAttribute("visible")).toBe("false");
+    expect(el.querySelector(".cv-stand-next-btn")?.getAttribute("visible")).toBe("false");
+    expect(el.querySelector(".cv-stand-prev-btn")?.classList.contains("clickable")).toBe(false);
+    expect(el.querySelector(".cv-stand-next-btn")?.classList.contains("clickable")).toBe(false);
+    instance.remove();
   });
 
   it("stops video cleanly when switching from a video item back to an image item", async () => {
@@ -367,20 +409,21 @@ describe("cv-media-stand A-Frame Component", () => {
 
     // Zero ASCII <a-text> nodes remain anywhere inside the stand
     expect(el.querySelector("a-text")).toBeNull();
-    expect(el.querySelectorAll("[cv-canvas-text]").length).toBeGreaterThanOrEqual(10);
+    expect(el.querySelectorAll("[cv-canvas-text]").length).toBeGreaterThanOrEqual(8);
 
-    // Two-row centered header: category title sits strictly above count badge
+    // Single-row centered header unified to #EDE8DF across all rooms while corner accents retain room accentColor
     const header = el.querySelector(".cv-stand-header");
-    const countBadge = el.querySelector(".cv-stand-count-badge");
     const parseY = (pos: string | null | undefined) => Number((pos ?? "0 0 0").split(/\s+/)[1]);
     const parseX = (pos: string | null | undefined) => Number((pos ?? "0 0 0").split(/\s+/)[0]);
 
+    expect(el.querySelector(".cv-stand-count-badge")).toBeNull();
     expect(header?.hasAttribute("cv-canvas-text")).toBe(true);
     expect(parseX(header?.getAttribute("position"))).toBe(0);
-    expect(parseX(countBadge?.getAttribute("position"))).toBe(0);
-    expect(parseY(header?.getAttribute("position"))).toBeGreaterThan(
-      parseY(countBadge?.getAttribute("position")),
-    );
+    expect(header?.getAttribute("cv-canvas-text")).toContain("color: #EDE8DF");
+    expect(header?.getAttribute("width")).toBe("1.2");
+    expect(header?.getAttribute("height")).toBe("0.14");
+    expect(header?.getAttribute("cv-canvas-text")).toContain("canvasWidth: 1080");
+    expect(header?.getAttribute("cv-canvas-text")).toContain("canvasHeight: 126");
 
     // Planes initialize with dark surface color (#0f172a) so they never flash white
     const leftPlane = el.querySelector(".cv-stand-left-plane");
@@ -469,39 +512,173 @@ describe("cv-media-stand A-Frame Component", () => {
 
     const billboard = el.querySelector(".cv-stand-billboard")!;
     const bgPlane = billboard.querySelector("a-plane")!;
-    const titlePlane = billboard.querySelector(".cv-stand-billboard-title")!;
-    const creatorPlane = billboard.querySelector(".cv-stand-billboard-creator")!;
-    const descPlane = billboard.querySelector(".cv-stand-billboard-desc")!;
+    const contentPlane = billboard.querySelector(".cv-stand-billboard-content")!;
 
     const parseY = (node: Element) =>
       Number((node.getAttribute("position") ?? "0 0 0").split(/\s+/)[1]);
     const parseH = (node: Element) => Number(node.getAttribute("height") ?? 0);
 
-    const bgHalf = parseH(bgPlane) / 2;
-    const creatorCenterY = parseY(creatorPlane);
-    const descCenterY = parseY(descPlane);
-    const creatorTop = creatorCenterY + parseH(creatorPlane) / 2;
-    const descTop = descCenterY + parseH(descPlane) / 2;
-    const descBottom = descCenterY - parseH(descPlane) / 2;
-
-    // Header & count badge must be legible size
-    expect(el.querySelector(".cv-stand-header")?.getAttribute("cv-canvas-text")).toContain(
-      "fontSizePx: 66",
+    expect(contentPlane.getAttribute("width")).toBe(
+      String(STAND_DIMENSIONS.BILLBOARD_CONTENT_WIDTH_M),
     );
-    expect(descPlane.getAttribute("cv-canvas-text")).toContain("fontSizePx: 34");
+    expect(Number(contentPlane.getAttribute("height"))).toBeGreaterThanOrEqual(0.18);
+    expect(Number(contentPlane.getAttribute("height"))).toBeLessThanOrEqual(
+      STAND_DIMENSIONS.BILLBOARD_CONTENT_HEIGHT_M,
+    );
+    expect(contentPlane.getAttribute("cv-canvas-text")).toContain("mode: billboard");
+    expect(contentPlane.getAttribute("cv-canvas-text")).toContain("color: #FDE68A");
+    expect(contentPlane.getAttribute("cv-canvas-text")).toContain("backgroundColor: #0f172a");
+    expect(contentPlane.getAttribute("cv-canvas-text")).toContain("canvasWidth: 1560");
+    expect(contentPlane.getAttribute("cv-canvas-text")).toContain("canvasHeight: 540");
+    expect(contentPlane.getAttribute("cv-canvas-text")).toContain(
+      "Colectivo de Maestras y Maestros Artesanos",
+    );
+    expect(contentPlane.getAttribute("cv-canvas-text")).toContain(
+      "Descripción larga de prueba",
+    );
 
-    // Distinct vertical separation between title, creator, and description inside card bounds
-    expect(parseY(titlePlane)).toBeGreaterThan(creatorTop);
-    expect(creatorCenterY).toBeGreaterThan(descTop);
-    expect(descBottom).toBeGreaterThanOrEqual(-bgHalf);
-    expect(titlePlane.getAttribute("cv-canvas-text")).toContain("paddingY: 12");
-    expect(titlePlane.getAttribute("cv-canvas-text")).toContain("canvasHeight: 112");
     const billboardTop = parseY(billboard) + parseH(bgPlane) / 2;
-    const controlBar = el.querySelector(".cv-stand-control-bar")!;
-    const wakeBand = controlBar.querySelector(".cv-stand-reticle-wake")!;
-    const wakeBottom = parseY(controlBar) - parseH(wakeBand) / 2;
-    expect(billboardTop).toBeLessThanOrEqual(wakeBottom);
-    expect(wakeBand.getAttribute("material")).toContain("depthWrite: false");
+    expect(billboardTop).toBeCloseTo(STAND_DIMENSIONS.BILLBOARD_TOP_Y_M, 3);
+    expect(billboardTop).toBeLessThan(-0.591);
+    expect(contentPlane.getAttribute("cv-canvas-text")).toContain("autoHeight: true");
+
+    // Runtime cv-billboard-resized compacts card height while keeping top edge pinned at BILLBOARD_TOP_Y_M
+    contentPlane.dispatchEvent(
+      new CustomEvent("cv-billboard-resized", {
+        detail: { width: 1.56, height: 0.24, contentHeightPx: 240 },
+        bubbles: true,
+      }),
+    );
+    expect(parseH(bgPlane)).toBeCloseTo(0.28, 3);
+    expect(parseY(billboard) + parseH(bgPlane) / 2).toBeCloseTo(
+      STAND_DIMENSIONS.BILLBOARD_TOP_Y_M,
+      3,
+    );
+  });
+
+  it("preserves cv-billboard-resized runtime height across duplicate renderCarouselSlide calls when estimator overestimates lines (Huarache de cuero regression)", async () => {
+    const items: StandMediaItem[] = [
+      {
+        id: "vest-3",
+        roomId: RoomId.WIXARIKA,
+        standId: StandId.VESTIMENTA,
+        mediaType: ExhibitMediaType.IMAGE_2D,
+        title: "Corona cenital de sombrero ceremonial",
+        creatorName: "Museo de los 5 pueblos",
+        description:
+          "Sombrero de palma adornado con plumas, flores silvestres y cruces bordadas usado por autoridades tradicionales y cantadores mara'akate.",
+        mediaUrl: "https://cdn.example.com/vest-3.jpg",
+        sortOrder: 2,
+      },
+      {
+        id: "vest-4",
+        roomId: RoomId.WIXARIKA,
+        standId: StandId.VESTIMENTA,
+        mediaType: ExhibitMediaType.IMAGE_2D,
+        title: "Huarache de cuero",
+        creatorName: "Museo de los 5 pueblos",
+        description:
+          "Detalle de huarache tradicional de piel y bastilla bordada con venados y grecas de agua.",
+        mediaUrl: "https://cdn.example.com/vest-4.jpg",
+        sortOrder: 3,
+      },
+      {
+        id: "vest-4b",
+        roomId: RoomId.WIXARIKA,
+        standId: StandId.VESTIMENTA,
+        mediaType: ExhibitMediaType.IMAGE_2D,
+        title: "Huarache fino",
+        creatorName: "Museo de los 5 pueblos",
+        description:
+          "Detalle de huarache tradicional de piel fina y bastilla bordada con tiras de lilas y líneas finas.",
+        mediaUrl: "https://cdn.example.com/vest-4b.jpg",
+        sortOrder: 4,
+      },
+      {
+        id: "vest-5",
+        roomId: RoomId.WIXARIKA,
+        standId: StandId.VESTIMENTA,
+        mediaType: ExhibitMediaType.IMAGE_2D,
+        title: "Huaraches tejidos",
+        creatorName: "Museo de los 5 pueblos",
+        description: "Calzado tradicional con tejido bicolor blanco y turquesa.",
+        mediaUrl: "https://cdn.example.com/vest-5.jpg",
+        sortOrder: 5,
+      },
+    ];
+
+    const { controller: videoController } = createMockVideoController();
+    inspectionController.setExhibits([
+      {
+        id: `${RoomId.WIXARIKA}:${StandId.VESTIMENTA}`,
+        title: "Vestimenta",
+        description: "",
+        mediaType: ExhibitMediaType.IMAGE_2D,
+        galleryPosition: { x: 0, y: 1.76, z: -3.2 },
+        galleryRotation: { x: 0, y: 0, z: 0 },
+        autoRotate: false,
+        rotationSpeed: 0,
+      },
+    ]);
+
+    const { el, instance } = createStandHost(items, StandId.VESTIMENTA, RoomId.WIXARIKA, {
+      inspectionController,
+      videoController,
+    });
+
+    const billboard = el.querySelector(".cv-stand-billboard") as HTMLElement;
+    const bgPlane = billboard.querySelector("a-plane") as HTMLElement;
+    const contentPlane = el.querySelector(".cv-stand-billboard-content") as HTMLElement;
+
+    // Simulate real A-Frame component update behavior: cv-canvas-text.update() only runs when the
+    // serialized attribute value actually changes, and dispatches cv-billboard-resized with the
+    // Canvas2D measured height (0.206m = 1 description line for vest-4, vs estimator's 0.25m).
+    const origSetAttr = contentPlane.setAttribute.bind(contentPlane);
+    contentPlane.setAttribute = function (name: string, value: string) {
+      const prev = contentPlane.getAttribute(name);
+      origSetAttr(name, value);
+      if (name === "cv-canvas-text" && value !== prev) {
+        const isTwoLines = value.includes("Corona cenital");
+        const measuredHeight = isTwoLines ? 0.25 : 0.206;
+        contentPlane.dispatchEvent(
+          new CustomEvent("cv-billboard-resized", {
+            detail: {
+              width: STAND_DIMENSIONS.BILLBOARD_CONTENT_WIDTH_M,
+              height: measuredHeight,
+              contentHeightPx: Math.round(measuredHeight * 1000),
+            },
+            bubbles: true,
+          }),
+        );
+      }
+    };
+
+    await instance.inspect();
+    expect(Number(contentPlane.getAttribute("height"))).toBeCloseTo(0.25, 3);
+    expect(Number(bgPlane.getAttribute("height"))).toBeCloseTo(0.29, 3);
+
+    // Advance to Slide 4 (Huarache de cuero): syncSlideMediaPlayback calls renderCarouselSlide
+    // a second time with identical cv-canvas-text payload; measured 1-line height must survive.
+    await instance.nextSlide();
+    expect(Number(contentPlane.getAttribute("height"))).toBeCloseTo(0.206, 3);
+    expect(Number(bgPlane.getAttribute("height"))).toBeCloseTo(0.246, 3);
+    expect(contentPlane.getAttribute("geometry")).toContain("height: 0.206");
+    expect(bgPlane.getAttribute("geometry")).toContain("width: 1.66");
+    expect(bgPlane.getAttribute("geometry")).toContain("height: 0.246");
+
+    // Advance to Slide 4b (99 narrow chars where estimator still predicts 2 lines, Canvas2D measures 1 line)
+    await instance.nextSlide();
+    expect(Number(contentPlane.getAttribute("height"))).toBeCloseTo(0.206, 3);
+    expect(Number(bgPlane.getAttribute("height"))).toBeCloseTo(0.246, 3);
+    expect(contentPlane.getAttribute("geometry")).toContain("height: 0.206");
+    expect(bgPlane.getAttribute("geometry")).toContain("width: 1.66");
+    expect(bgPlane.getAttribute("geometry")).toContain("height: 0.246");
+
+    // Advance to Slide 5 and return to Slide 4b: height remains synced to 1 line without stretch.
+    await instance.nextSlide();
+    await instance.prevSlide();
+    expect(Number(contentPlane.getAttribute("height"))).toBeCloseTo(0.206, 3);
+    expect(Number(bgPlane.getAttribute("height"))).toBeCloseTo(0.246, 3);
   });
 
   it("animates radial glide, staggered control/billboard panels, slide pulse, Nierika frame accents, and cancels stale hide timers via transitionEpoch", async () => {
@@ -578,28 +755,33 @@ describe("cv-media-stand A-Frame Component", () => {
     const bottomRail = el.querySelectorAll(".cv-stand-bevel-rail")[1]!;
     const headerBg = el.querySelector(".cv-stand-header-bg")!;
     const headerLabel = el.querySelector(".cv-stand-header")!;
-    const countBadge = el.querySelector(".cv-stand-count-badge")!;
+    const closeBtn = el.querySelector(".cv-stand-close-btn")!;
     const parsePosX = (node: Element) => Number((node.getAttribute("position") ?? "0 0 0").split(/\s+/)[0]);
     const parsePosY = (node: Element) => Number((node.getAttribute("position") ?? "0 0 0").split(/\s+/)[1]);
+    const parsePosZ = (node: Element) => Number((node.getAttribute("position") ?? "0 0 0").split(/\s+/)[2]);
     const parseHeight = (node: Element) => Number(node.getAttribute("height") ?? 0);
-    expect(parsePosX(el.querySelector(".cv-stand-prev-btn")!)).toBeCloseTo(-0.74, 5);
-    expect(parsePosX(el.querySelector(".cv-stand-counter")!)).toBeCloseTo(-0.5, 5);
-    expect(parsePosX(el.querySelector(".cv-stand-next-btn")!)).toBeCloseTo(-0.26, 5);
+    expect(el.querySelector(".cv-stand-count-badge")).toBeNull();
+    expect(parsePosX(el.querySelector(".cv-stand-prev-btn")!)).toBeCloseTo(-0.46, 5);
+    expect(parsePosX(el.querySelector(".cv-stand-counter")!)).toBeCloseTo(-0.26, 5);
+    expect(parsePosX(el.querySelector(".cv-stand-next-btn")!)).toBeCloseTo(-0.06, 5);
     expect(parsePosX(el.querySelector(".cv-stand-play-btn")!)).toBeCloseTo(0.26, 5);
-    expect(parsePosX(el.querySelector(".cv-stand-mute-btn")!)).toBeCloseTo(0.48, 5);
-    expect(parsePosX(el.querySelector(".cv-stand-close-btn")!)).toBeCloseTo(0.74, 5);
+    expect(parsePosX(el.querySelector(".cv-stand-mute-btn")!)).toBeCloseTo(0.44, 5);
+    expect(closeBtn.parentElement).toBe(el);
+    expect(parsePosX(closeBtn)).toBeCloseTo(0.72, 5);
+    expect(parsePosY(closeBtn)).toBeCloseTo(0.72, 5);
+    expect(parsePosZ(closeBtn)).toBeCloseTo(0.03, 5);
+
     const topRailTopEdge = parsePosY(topRail) + parseHeight(topRail) / 2;
+    const bottomRailTopEdge = parsePosY(bottomRail) + parseHeight(bottomRail) / 2;
     const bottomRailBottomEdge = parsePosY(bottomRail) - parseHeight(bottomRail) / 2;
     const headerBottomEdge = parsePosY(headerBg) - parseHeight(headerBg) / 2;
-    expect(parseHeight(headerBg)).toBeCloseTo(0.28, 5);
-    expect(parsePosY(headerBg)).toBeCloseTo(0.76, 5);
+    expect(parseHeight(headerBg)).toBeCloseTo(0.2, 5);
+    expect(parsePosY(headerBg)).toBeCloseTo(0.72, 5);
     expect(headerBottomEdge).toBeGreaterThan(topRailTopEdge);
-    expect(parsePosY(headerLabel)).toBeCloseTo(0.795, 5);
-    expect(parseHeight(headerLabel)).toBeCloseTo(0.12, 5);
-    expect(headerLabel.getAttribute("cv-canvas-text")).toContain("canvasHeight: 104");
-    expect(headerLabel.getAttribute("cv-canvas-text")).toContain("paddingY: 10");
-    expect(parsePosY(countBadge)).toBeCloseTo(0.685, 5);
-    expect(parseHeight(countBadge)).toBeCloseTo(0.085, 5);
+    expect(parsePosY(headerLabel)).toBeCloseTo(0.72, 5);
+    expect(parseHeight(headerLabel)).toBeCloseTo(0.14, 5);
+    expect(headerLabel.getAttribute("cv-canvas-text")).toContain("canvasWidth: 1080");
+    expect(headerLabel.getAttribute("cv-canvas-text")).toContain("canvasHeight: 126");
 
     expect(el.querySelectorAll(".cv-stand-bevel-rail").length).toBeGreaterThanOrEqual(4);
     expect(el.querySelectorAll(".cv-stand-corner-accent").length).toBe(4);
@@ -623,21 +805,26 @@ describe("cv-media-stand A-Frame Component", () => {
     expect(el.getAttribute("animation__stand_inspect")).toContain("to: 1.45 1.65 0");
 
     const controlBar = el.querySelector(".cv-stand-control-bar")!;
+    const overlayBackdrop = controlBar.querySelector(".cv-stand-overlay-backdrop")!;
     const billboard = el.querySelector(".cv-stand-billboard")!;
-    const playBtn = controlBar.querySelector(".cv-stand-play-btn")!;
-    const btnTopEdge = parsePosY(controlBar) + parseHeight(playBtn) / 2;
-    const btnBottomEdge = parsePosY(controlBar) - parseHeight(playBtn) / 2;
+    const overlayBottomEdge = parsePosY(controlBar) - parseHeight(overlayBackdrop) / 2;
     const billboardPlane = billboard.querySelector("a-plane")!;
     const billboardTopEdge = parsePosY(billboard) + parseHeight(billboardPlane) / 2;
-    expect(parsePosY(controlBar)).toBeCloseTo(-0.71, 5);
-    expect(btnTopEdge).toBeLessThan(bottomRailBottomEdge);
+    expect(parsePosY(controlBar)).toBeCloseTo(-0.42, 5);
+    expect(parsePosZ(controlBar)).toBeCloseTo(0.03, 5);
+    expect(overlayBottomEdge).toBeGreaterThan(bottomRailTopEdge);
     expect(billboard.getAttribute("rotation")).toBe("-12 0 0");
-    expect(parsePosY(billboard)).toBeCloseTo(-1.15, 5);
-    expect(parseHeight(billboardPlane)).toBeCloseTo(0.6, 5);
-    expect(billboardTopEdge).toBeLessThan(btnBottomEdge);
+    expect(parsePosY(billboard) + parseHeight(billboardPlane) / 2).toBeCloseTo(
+      STAND_DIMENSIONS.BILLBOARD_TOP_Y_M,
+      3,
+    );
+    expect(parseHeight(billboardPlane)).toBeLessThanOrEqual(
+      STAND_DIMENSIONS.BILLBOARD_HEIGHT_M,
+    );
+    expect(billboardTopEdge).toBeLessThan(bottomRailBottomEdge);
 
     await vi.advanceTimersByTimeAsync(INSPECTION_TIMINGS.PANEL_ENTRANCE_DELAY_MS + 10);
-    expect(controlBar.getAttribute("animation__panel_in")).toContain(
+    expect(closeBtn.getAttribute("animation__panel_in")).toContain(
       `dur: ${INSPECTION_TIMINGS.PANEL_ANIMATION_DURATION_MS}`,
     );
     expect(billboard.getAttribute("animation__panel_in")).toContain(
@@ -669,6 +856,8 @@ describe("cv-media-stand A-Frame Component", () => {
     expect(billboard.getAttribute("scale")).toBe("1 1 1");
     expect(controlBar.getAttribute("visible")).toBe("true");
     expect(controlBar.getAttribute("scale")).toBe("1 1 1");
+    expect(closeBtn.getAttribute("visible")).toBe("true");
+    expect(closeBtn.getAttribute("scale")).toBe("1 1 1");
     expect(el.querySelector(".cv-stand-next-btn")?.classList.contains("clickable")).toBe(true);
 
     expect(el.querySelector(".cv-stand-left-plane")?.getAttribute("material")).toContain(
@@ -681,13 +870,33 @@ describe("cv-media-stand A-Frame Component", () => {
       "shader: flat",
     );
 
-    // Normal full return completes hide after 260ms
+    // Normal full return completes hide after 260ms for billboard and closeBtn while keeping overlaid pagination visible
     instance.returnToGallery();
     await vi.advanceTimersByTimeAsync(270);
     expect(billboard.getAttribute("visible")).toBe("false");
-    expect(controlBar.getAttribute("visible")).toBe("false");
+    expect(closeBtn.getAttribute("visible")).toBe("false");
+    expect(controlBar.getAttribute("visible")).toBe("true");
+    expect(controlBar.getAttribute("scale")).toBe("1 1 1");
 
     instance.remove();
+  });
+
+  it("computes top-right close button positions and Option B layout dimension tokens", () => {
+    expect(computeStandCloseButtonPosition(false)).toEqual({
+      x: 0.72,
+      y: 0.72,
+      z: 0.03,
+    });
+    expect(computeStandCloseButtonPosition(true)).toEqual({
+      x: 0.92,
+      y: 0.72,
+      z: 0.03,
+    });
+    expect(STAND_DIMENSIONS.HEADER_HEIGHT_M).toBe(0.2);
+    expect(STAND_DIMENSIONS.CONTROL_BAR_OFFSET_Y).toBe(-0.42);
+    expect(STAND_DIMENSIONS.CONTROL_BTN_SIZE_M).toBe(0.14);
+    expect(STAND_DIMENSIONS.BILLBOARD_OFFSET_Y).toBe(-0.93);
+    expect(STAND_DIMENSIONS.BILLBOARD_HEIGHT_M).toBe(0.58);
   });
 
   it("computes aspect-aware VIDEO badge positions inside media plane bounds", () => {
@@ -1136,8 +1345,8 @@ describe("cv-media-stand A-Frame Component", () => {
 
     const leftPlane = el.querySelector(".cv-stand-left-plane")!;
     const frame = el.querySelector(".cv-stand-frame")!;
-    const countBadge = el.querySelector(".cv-stand-count-badge")!;
     const billboard = el.querySelector(".cv-stand-billboard")!;
+    const controlBar = el.querySelector(".cv-stand-control-bar")!;
     const prevBtn = el.querySelector(".cv-stand-prev-btn")!;
     const nextBtn = el.querySelector(".cv-stand-next-btn")!;
     const counterText = el.querySelector(".cv-stand-counter")!;
@@ -1145,14 +1354,15 @@ describe("cv-media-stand A-Frame Component", () => {
     const muteBtn = el.querySelector(".cv-stand-mute-btn")!;
     const closeBtn = el.querySelector(".cv-stand-close-btn")!;
 
-    // IDLE: no header planes, enlarged frame/media bounds, countBadge hidden, VR guide image bound
+    // IDLE: no header planes, no countBadge, enlarged frame/media bounds, VR guide image bound
     expect(el.querySelector(".cv-stand-header")).toBeNull();
     expect(el.querySelector(".cv-stand-header-bg")).toBeNull();
+    expect(el.querySelector(".cv-stand-count-badge")).toBeNull();
+    expect(controlBar.getAttribute("visible")).toBe("false");
     expect(Number(frame.getAttribute("width"))).toBeCloseTo(2.04, 2);
     expect(Number(frame.getAttribute("height"))).toBeCloseTo(1.35, 2);
     expect(Number(leftPlane.getAttribute("width"))).toBeCloseTo(1.878, 3);
     expect(Number(leftPlane.getAttribute("height"))).toBeCloseTo(1.19, 3);
-    expect(countBadge.getAttribute("visible")).toBe("false");
     expect(leftPlane.getAttribute("src")).toBe(
       VESTIBULE_STATIC_ASSETS.BIENVENIDA_VR,
     );
@@ -1165,11 +1375,11 @@ describe("cv-media-stand A-Frame Component", () => {
       VESTIBULE_STATIC_ASSETS.BIENVENIDA_2D,
     );
 
-    // INSPECTING: billboard stays hidden without panel animation, paginator hidden, closeBtn centered
+    // INSPECTING: billboard & controlBar stay hidden, closeBtn at top-right frame corner
     await instance.inspect();
-    expect(countBadge.getAttribute("visible")).toBe("false");
     expect(billboard.getAttribute("visible")).toBe("false");
     expect(billboard.getAttribute("animation__panel_in")).toBeNull();
+    expect(controlBar.getAttribute("visible")).toBe("false");
     expect(prevBtn.getAttribute("visible")).toBe("false");
     expect(nextBtn.getAttribute("visible")).toBe("false");
     expect(counterText.getAttribute("visible")).toBe("false");
@@ -1179,7 +1389,7 @@ describe("cv-media-stand A-Frame Component", () => {
     expect(nextBtn.classList.contains("clickable")).toBe(false);
     expect(closeBtn.getAttribute("visible")).toBe("true");
     expect(closeBtn.classList.contains("clickable")).toBe(true);
-    expect(closeBtn.getAttribute("position")).toBe("0 0 0.02");
+    expect(closeBtn.getAttribute("position")).toBe("0.92 0.72 0.03");
 
     instance.returnToGallery();
     expect(billboard.getAttribute("visible")).toBe("false");

@@ -58,6 +58,7 @@ export interface BillboardLayoutConfig {
   readonly backgroundColor?: string;
   readonly paddingX?: number;
   readonly paddingY?: number;
+  readonly titleRightReservePx?: number;
 }
 
 export interface BillboardLayoutResult {
@@ -68,6 +69,18 @@ export interface BillboardLayoutResult {
   readonly creatorLines: string[];
   readonly descriptionLines: string[];
   readonly truncated: boolean;
+  readonly contentHeightPx: number;
+}
+
+export interface EstimateBillboardHeightOptions {
+  readonly canvasWidth: number;
+  readonly maxCanvasHeight: number;
+  readonly title: string;
+  readonly creatorName?: string;
+  readonly description: string;
+  readonly paddingX?: number;
+  readonly paddingY?: number;
+  readonly titleRightReservePx?: number;
 }
 
 function appendEllipsisFit(
@@ -273,7 +286,7 @@ export function renderCanvasTextBlock(
   return wrapped;
 }
 
-export function measureAndDrawBillboard(
+export function measureBillboardLayout(
   config: BillboardLayoutConfig,
 ): BillboardLayoutResult {
   const {
@@ -284,29 +297,18 @@ export function measureAndDrawBillboard(
     creatorName = "",
     description,
     fontFamily = CANVAS_TEXT_DEFAULTS.FONT_FAMILY,
-    titleColor = "#38bdf8",
-    creatorColor = "#D99B26",
-    descriptionColor = "#f1f5f9",
-    backgroundColor = "",
-    paddingX = 36,
-    paddingY = 26,
+    paddingX = CANVAS_TEXT_DEFAULTS.BILLBOARD_PADDING_X_PX,
+    paddingY = CANVAS_TEXT_DEFAULTS.BILLBOARD_PADDING_Y_PX,
+    titleRightReservePx = 0,
   } = config;
 
-  ctx.clearRect(0, 0, canvasWidth, canvasHeight);
-  if (backgroundColor.trim().length > 0) {
-    ctx.fillStyle = backgroundColor;
-    ctx.fillRect(0, 0, canvasWidth, canvasHeight);
-  }
-
   const maxWidthPx = Math.max(40, canvasWidth - paddingX * 2);
+  const titleMaxWidthPx = Math.max(40, maxWidthPx - Math.max(0, titleRightReservePx));
   const titleSize = CANVAS_TEXT_DEFAULTS.BILLBOARD_TITLE_FONT_PX;
   const creatorSize = CANVAS_TEXT_DEFAULTS.BILLBOARD_CREATOR_FONT_PX;
   const descSize = CANVAS_TEXT_DEFAULTS.BILLBOARD_DESCRIPTION_FONT_PX;
   const lineGap = CANVAS_TEXT_DEFAULTS.BILLBOARD_LINE_GAP_PX;
   const sectionGap = CANVAS_TEXT_DEFAULTS.BILLBOARD_SECTION_GAP_PX;
-
-  ctx.textAlign = "left";
-  ctx.textBaseline = "top";
 
   let cursorY = paddingY;
   let truncated = false;
@@ -316,26 +318,21 @@ export function measureAndDrawBillboard(
   const titleWrapped = wrapCanvasTextLines({
     ctx,
     text: title,
-    maxWidthPx,
+    maxWidthPx: titleMaxWidthPx,
     maxLines: 2,
   });
   truncated = truncated || titleWrapped.truncated;
 
   const titleY = cursorY;
-  ctx.fillStyle = titleColor;
   for (let i = 0; i < titleWrapped.lines.length; i++) {
-    ctx.fillText(titleWrapped.lines[i]!, paddingX, cursorY);
     cursorY += titleSize + (i < titleWrapped.lines.length - 1 ? lineGap : 0);
   }
 
-  // 2. Creator section (optional, hidden when whitespace-only)
+  // Pre-measure optional creator lines to reserve exact bottom budget below description
   const trimmedCreator = creatorName.trim();
-  let creatorY: number | null = null;
   let creatorLines: string[] = [];
-
+  let reservedCreatorHeight = 0;
   if (trimmedCreator.length > 0) {
-    cursorY += sectionGap;
-    creatorY = cursorY;
     ctx.font = buildFontSpec("600", creatorSize, fontFamily);
     const creatorWrapped = wrapCanvasTextLines({
       ctx,
@@ -345,20 +342,20 @@ export function measureAndDrawBillboard(
     });
     truncated = truncated || creatorWrapped.truncated;
     creatorLines = creatorWrapped.lines;
-
-    ctx.fillStyle = creatorColor;
-    for (let i = 0; i < creatorLines.length; i++) {
-      ctx.fillText(creatorLines[i]!, paddingX, cursorY);
-      cursorY += creatorSize + (i < creatorLines.length - 1 ? lineGap : 0);
+    if (creatorLines.length > 0) {
+      reservedCreatorHeight =
+        sectionGap +
+        creatorLines.length * creatorSize +
+        Math.max(0, creatorLines.length - 1) * lineGap;
     }
   }
 
-  // 3. Description section fills remaining vertical budget cleanly
+  // 2. Description section fills middle vertical budget cleanly
   cursorY += sectionGap;
   const descriptionY = cursorY;
   const remainingHeight = Math.max(
     descSize + 4,
-    canvasHeight - paddingY - descriptionY,
+    canvasHeight - paddingY - descriptionY - reservedCreatorHeight,
   );
   const descStep = descSize + lineGap;
   const maxDescLines = Math.max(
@@ -366,7 +363,11 @@ export function measureAndDrawBillboard(
     Math.floor((remainingHeight + lineGap) / descStep),
   );
 
-  ctx.font = buildFontSpec("400", descSize, fontFamily);
+  ctx.font = buildFontSpec(
+    CANVAS_TEXT_DEFAULTS.BILLBOARD_DESCRIPTION_FONT_WEIGHT,
+    descSize,
+    fontFamily,
+  );
   const descWrapped = wrapCanvasTextLines({
     ctx,
     text: description,
@@ -375,11 +376,26 @@ export function measureAndDrawBillboard(
   });
   truncated = truncated || descWrapped.truncated;
 
-  ctx.fillStyle = descriptionColor;
   for (let i = 0; i < descWrapped.lines.length; i++) {
-    ctx.fillText(descWrapped.lines[i]!, paddingX, cursorY);
-    cursorY += descStep;
+    cursorY += descSize + (i < descWrapped.lines.length - 1 ? lineGap : 0);
   }
+
+  // 3. Creator section sits strictly below description when present
+  let creatorY: number | null = null;
+  if (creatorLines.length > 0) {
+    cursorY += sectionGap;
+    creatorY = cursorY;
+    for (let i = 0; i < creatorLines.length; i++) {
+      cursorY += creatorSize + (i < creatorLines.length - 1 ? lineGap : 0);
+    }
+  }
+
+  const rawHeightPx = Math.ceil(cursorY + paddingY);
+  const minHeightPx = Math.min(
+    canvasHeight,
+    CANVAS_TEXT_DEFAULTS.BILLBOARD_MIN_CANVAS_HEIGHT_PX,
+  );
+  const contentHeightPx = Math.max(minHeightPx, Math.min(canvasHeight, rawHeightPx));
 
   return {
     titleY,
@@ -389,5 +405,116 @@ export function measureAndDrawBillboard(
     creatorLines,
     descriptionLines: descWrapped.lines,
     truncated,
+    contentHeightPx,
   };
+}
+
+export function drawMeasuredBillboard(
+  config: BillboardLayoutConfig,
+  layout: BillboardLayoutResult,
+  targetCanvasHeight: number = config.canvasHeight,
+): void {
+  const {
+    ctx,
+    canvasWidth,
+    fontFamily = CANVAS_TEXT_DEFAULTS.FONT_FAMILY,
+    titleColor = CANVAS_TEXT_DEFAULTS.BILLBOARD_TITLE_COLOR,
+    creatorColor = CANVAS_TEXT_DEFAULTS.BILLBOARD_CREATOR_COLOR,
+    descriptionColor = CANVAS_TEXT_DEFAULTS.BILLBOARD_DESCRIPTION_COLOR,
+    backgroundColor = "",
+    paddingX = CANVAS_TEXT_DEFAULTS.BILLBOARD_PADDING_X_PX,
+  } = config;
+
+  const titleSize = CANVAS_TEXT_DEFAULTS.BILLBOARD_TITLE_FONT_PX;
+  const creatorSize = CANVAS_TEXT_DEFAULTS.BILLBOARD_CREATOR_FONT_PX;
+  const descSize = CANVAS_TEXT_DEFAULTS.BILLBOARD_DESCRIPTION_FONT_PX;
+  const lineGap = CANVAS_TEXT_DEFAULTS.BILLBOARD_LINE_GAP_PX;
+
+  ctx.clearRect(0, 0, canvasWidth, targetCanvasHeight);
+  if (backgroundColor.trim().length > 0) {
+    ctx.fillStyle = backgroundColor;
+    ctx.fillRect(0, 0, canvasWidth, targetCanvasHeight);
+  }
+
+  ctx.textAlign = "left";
+  ctx.textBaseline = "top";
+
+  let cursorY = layout.titleY;
+  ctx.font = buildFontSpec("700", titleSize, fontFamily);
+  ctx.fillStyle = titleColor;
+  for (let i = 0; i < layout.titleLines.length; i++) {
+    ctx.fillText(layout.titleLines[i]!, paddingX, cursorY);
+    cursorY += titleSize + (i < layout.titleLines.length - 1 ? lineGap : 0);
+  }
+
+  cursorY = layout.descriptionY;
+  ctx.font = buildFontSpec(
+    CANVAS_TEXT_DEFAULTS.BILLBOARD_DESCRIPTION_FONT_WEIGHT,
+    descSize,
+    fontFamily,
+  );
+  ctx.fillStyle = descriptionColor;
+  for (let i = 0; i < layout.descriptionLines.length; i++) {
+    ctx.fillText(layout.descriptionLines[i]!, paddingX, cursorY);
+    cursorY += descSize + (i < layout.descriptionLines.length - 1 ? lineGap : 0);
+  }
+
+  if (layout.creatorY !== null && layout.creatorLines.length > 0) {
+    cursorY = layout.creatorY;
+    ctx.font = buildFontSpec("600", creatorSize, fontFamily);
+    ctx.fillStyle = creatorColor;
+    for (let i = 0; i < layout.creatorLines.length; i++) {
+      ctx.fillText(layout.creatorLines[i]!, paddingX, cursorY);
+      cursorY += creatorSize + (i < layout.creatorLines.length - 1 ? lineGap : 0);
+    }
+  }
+}
+
+export function measureAndDrawBillboard(
+  config: BillboardLayoutConfig,
+): BillboardLayoutResult {
+  const layout = measureBillboardLayout(config);
+  drawMeasuredBillboard(config, layout, config.canvasHeight);
+  return layout;
+}
+
+/**
+ * Deterministic canvas height estimator used when no 2D canvas context is mounted
+ * (e.g., initial synchronous A-Frame attribute setup and headless unit tests).
+ */
+export function estimateBillboardContentHeightPx(
+  options: EstimateBillboardHeightOptions,
+): number {
+  const estimateCtx: CanvasContext2DLike = {
+    font: "",
+    fillStyle: "",
+    textAlign: "left",
+    textBaseline: "top",
+    clearRect: () => {},
+    fillRect: () => {},
+    fillText: () => {},
+    measureText: (text: string) => {
+      const match = /\b(\d+)px\b/.exec(estimateCtx.font);
+      const px = match ? Number(match[1]) : CANVAS_TEXT_DEFAULTS.BILLBOARD_DESCRIPTION_FONT_PX;
+      // Regular sans-serif prose averages ~0.46em advance width; bold headings stay wider.
+      const weightBoost = estimateCtx.font.includes("700")
+        ? 0.56
+        : estimateCtx.font.includes("600")
+          ? 0.54
+          : 0.46;
+      return { width: text.length * px * weightBoost };
+    },
+  };
+
+  return measureBillboardLayout({
+    ctx: estimateCtx,
+    canvasWidth: options.canvasWidth,
+    canvasHeight: options.maxCanvasHeight,
+    title: options.title,
+    creatorName: options.creatorName ?? "",
+    description: options.description,
+    paddingX: options.paddingX,
+    paddingY: options.paddingY,
+    titleRightReservePx: options.titleRightReservePx,
+  }).contentHeightPx;
 }

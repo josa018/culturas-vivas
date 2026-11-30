@@ -1,6 +1,11 @@
 import { computeContainDimensions } from "../aspect-ratio";
-import { computeVideoBadgePosition } from "../media-stand-layout";
+import { estimateBillboardContentHeightPx } from "../canvas-text-renderer";
 import {
+  computeStandCloseButtonPosition,
+  computeVideoBadgePosition,
+} from "../media-stand-layout";
+import {
+  CANVAS_TEXT_DEFAULTS,
   EXHIBIT_DICTIONARY,
   INSPECTION_TARGET_TOKENS,
   INSPECTION_TIMINGS,
@@ -48,23 +53,29 @@ const STAND_VISUAL_TOKENS = {
   SPINNER_RING_SEGMENTS: 32,
   SPINNER_ROTATE_DUR_MS: 900,
   HEADER_BG_COLOR: "#1e293b",
+  HEADER_TITLE_COLOR: "#EDE8DF",
+  MEDIA_TITLE_COLOR: "#FDE68A",
   TEXT_PRIMARY: "#EDE8DF",
-  TEXT_MUTED: "#94a3b8",
+  TEXT_MUTED: "#CBD5E1",
+  OVERLAY_BG_COLOR: "#0B0F17",
+  OVERLAY_BG_OPACITY: 0.78,
   CLOSE_BG_COLOR: "#ef4444",
   CONTROL_BG_COLOR: "#283548",
   CONTROL_TEXT_COLOR: "#f8fafc",
-  COUNTER_TEXT_COLOR: "#cbd5e1",
-  HEADER_OFFSET_Y: 0.76,
-  CONTROL_BTN_STEP_X: 0.24,
-  PREV_BTN_X: -0.74,
-  COUNTER_X: -0.5,
-  NEXT_BTN_X: -0.26,
+  COUNTER_TEXT_COLOR: "#EDE8DF",
+  HEADER_TEXT_WIDTH_M: 1.2,
+  HEADER_TEXT_HEIGHT_M: 0.14,
+  HEADER_TEXT_FONT_PX: 68,
+  HEADER_TEXT_POS: `0 ${STAND_DIMENSIONS.HEADER_OFFSET_Y_M} 0.03`,
+  COUNTER_WIDTH_M: 0.24,
+  COUNTER_HEIGHT_M: 0.1,
+  COUNTER_CANVAS_WIDTH: 288,
+  COUNTER_CANVAS_HEIGHT: 120,
+  PREV_BTN_X: -0.46,
+  COUNTER_X: -0.26,
+  NEXT_BTN_X: -0.06,
   PLAY_BTN_X: 0.26,
-  MUTE_BTN_X: 0.48,
-  CLOSE_BTN_X: 0.74,
-  STATIC_CLOSE_BTN_POS: "0 0 0.02",
-  COUNT_BADGE_POS: "0 0.685 0.03",
-  HEADER_TEXT_POS: "0 0.795 0.03",
+  MUTE_BTN_X: 0.44,
   MEDIA_GROUP_POS: `0 0 ${STAND_ANIMATION_TOKENS.MEDIA_RECESS_Z_M}`,
   ROTATION_RAD_TO_DEG: 180 / Math.PI,
 } as const;
@@ -111,6 +122,8 @@ export interface MediaStandComponentInstance {
   hidePanelTimer: ReturnType<typeof setTimeout> | null;
   panelInCompleteHandler: (() => void) | null;
   panelOutCompleteHandler: (() => void) | null;
+  resolvedBillboardContentKey: string | null;
+  resolvedBillboardHeightM: number | null;
   init: () => void;
   update: (oldData: Partial<MediaStandComponentData>) => void;
   remove: () => void;
@@ -127,7 +140,6 @@ interface StandDomElements {
   frame: HTMLElement;
   headerBg: HTMLElement | null;
   headerText: HTMLElement | null;
-  countBadge: HTMLElement;
   mediaGroup: HTMLElement;
   loadingSpinner: HTMLElement;
   videoBadge: HTMLElement;
@@ -135,6 +147,7 @@ interface StandDomElements {
   leftPlane: HTMLElement;
   rightPlane: HTMLElement;
   controlBar: HTMLElement;
+  overlayBackdrop: HTMLElement;
   prevBtn: HTMLElement;
   counterText: HTMLElement;
   nextBtn: HTMLElement;
@@ -142,9 +155,8 @@ interface StandDomElements {
   muteBtn: HTMLElement;
   closeBtn: HTMLElement;
   billboard: HTMLElement;
-  billboardTitle: HTMLElement;
-  billboardCreator: HTMLElement;
-  billboardDesc: HTMLElement;
+  billboardBg: HTMLElement;
+  billboardContent: HTMLElement;
 }
 
 function defaultPrefetchImage(url: string): void {
@@ -154,14 +166,6 @@ function defaultPrefetchImage(url: string): void {
   const preloader = new Image();
   preloader.crossOrigin = "anonymous";
   preloader.src = url;
-}
-
-function formatItemCount(count: number): string {
-  const unit =
-    count === 1
-      ? STAND_DICTIONARY.ITEM_COUNT_SINGULAR
-      : STAND_DICTIONARY.ITEM_COUNT_PLURAL;
-  return `${count} ${unit}`;
 }
 
 function isStaticSingleStand(instance: MediaStandComponentInstance): boolean {
@@ -398,44 +402,31 @@ function buildStandDom(
     headerBg.setAttribute("class", "cv-stand-header-bg");
     headerBg.setAttribute("width", String(frameWidth));
     headerBg.setAttribute("height", String(STAND_DIMENSIONS.HEADER_HEIGHT_M));
-    headerBg.setAttribute("position", `0 ${STAND_VISUAL_TOKENS.HEADER_OFFSET_Y} 0`);
+    headerBg.setAttribute(
+      "position",
+      `0 ${STAND_DIMENSIONS.HEADER_OFFSET_Y_M} 0`,
+    );
     headerBg.setAttribute("color", STAND_VISUAL_TOKENS.HEADER_BG_COLOR);
-    headerBg.setAttribute("material", "shader: flat");
+    headerBg.setAttribute("material", "shader: flat; toneMapped: false");
 
     headerText = createCanvasTextPlane({
       className: "cv-stand-header",
       value: categoryLabel,
       align: "center",
       baseline: "middle",
-      color: accentColor,
-      width: 1.5,
-      height: 0.12,
-      fontSizePx: 66,
+      color: STAND_VISUAL_TOKENS.HEADER_TITLE_COLOR,
+      width: STAND_VISUAL_TOKENS.HEADER_TEXT_WIDTH_M,
+      height: STAND_VISUAL_TOKENS.HEADER_TEXT_HEIGHT_M,
+      fontSizePx: STAND_VISUAL_TOKENS.HEADER_TEXT_FONT_PX,
       fontWeight: "700",
-      canvasWidth: 960,
-      canvasHeight: 104,
+      canvasWidth: CANVAS_TEXT_DEFAULTS.HEADER_CANVAS_WIDTH,
+      canvasHeight: CANVAS_TEXT_DEFAULTS.HEADER_CANVAS_HEIGHT,
       maxLines: 1,
-      paddingY: 10,
+      paddingX: 16,
+      paddingY: 12,
       position: STAND_VISUAL_TOKENS.HEADER_TEXT_POS,
     });
   }
-
-  const countBadge = createCanvasTextPlane({
-    className: "cv-stand-count-badge",
-    value: "",
-    align: "center",
-    baseline: "middle",
-    color: STAND_VISUAL_TOKENS.TEXT_MUTED,
-    width: 1.1,
-    height: 0.085,
-    fontSizePx: 44,
-    fontWeight: "600",
-    canvasWidth: 704,
-    canvasHeight: 60,
-    maxLines: 1,
-    paddingY: 4,
-    position: STAND_VISUAL_TOKENS.COUNT_BADGE_POS,
-  });
 
   const initialBadgePos = computeVideoBadgePosition(
     maxMediaWidth,
@@ -493,8 +484,27 @@ function buildStandDom(
 
   const controlBar = document.createElement("a-entity");
   controlBar.setAttribute("class", "cv-stand-control-bar");
-  controlBar.setAttribute("position", `0 ${STAND_DIMENSIONS.CONTROL_BAR_OFFSET_Y} 0.03`);
+  controlBar.setAttribute(
+    "position",
+    `0 ${STAND_DIMENSIONS.CONTROL_BAR_OFFSET_Y} ${STAND_DIMENSIONS.CONTROL_BAR_Z_OFFSET_M}`,
+  );
   controlBar.setAttribute("visible", "false");
+
+  const overlayBackdrop = document.createElement("a-plane");
+  overlayBackdrop.setAttribute("class", "cv-stand-overlay-backdrop");
+  overlayBackdrop.setAttribute(
+    "width",
+    String(STAND_DIMENSIONS.OVERLAY_BACKDROP_WIDTH_M),
+  );
+  overlayBackdrop.setAttribute(
+    "height",
+    String(STAND_DIMENSIONS.OVERLAY_BACKDROP_HEIGHT_M),
+  );
+  overlayBackdrop.setAttribute("position", "0 0 -0.01");
+  overlayBackdrop.setAttribute(
+    "material",
+    `shader: flat; color: ${STAND_VISUAL_TOKENS.OVERLAY_BG_COLOR}; opacity: ${STAND_VISUAL_TOKENS.OVERLAY_BG_OPACITY}; transparent: true; depthWrite: false; toneMapped: false`,
+  );
 
   const prevBtn = createControlButton(
     "cv-stand-prev-btn",
@@ -509,12 +519,12 @@ function buildStandDom(
     align: "center",
     baseline: "middle",
     color: STAND_VISUAL_TOKENS.COUNTER_TEXT_COLOR,
-    width: 0.32,
-    height: 0.12,
+    width: STAND_VISUAL_TOKENS.COUNTER_WIDTH_M,
+    height: STAND_VISUAL_TOKENS.COUNTER_HEIGHT_M,
     fontSizePx: 54,
-    fontWeight: "600",
-    canvasWidth: 256,
-    canvasHeight: 96,
+    fontWeight: "700",
+    canvasWidth: STAND_VISUAL_TOKENS.COUNTER_CANVAS_WIDTH,
+    canvasHeight: STAND_VISUAL_TOKENS.COUNTER_CANVAS_HEIGHT,
     maxLines: 1,
     position: `${STAND_VISUAL_TOKENS.COUNTER_X} 0 0.02`,
   });
@@ -540,13 +550,16 @@ function buildStandDom(
     STAND_VISUAL_TOKENS.CONTROL_BG_COLOR,
     STAND_VISUAL_TOKENS.CONTROL_TEXT_COLOR,
   );
+
+  const closePos = computeStandCloseButtonPosition(staticSingle);
   const closeBtn = createControlButton(
     "cv-stand-close-btn",
     EXHIBIT_DICTIONARY.CLOSE_ICON,
-    STAND_VISUAL_TOKENS.CLOSE_BTN_X,
+    closePos.x,
     STAND_VISUAL_TOKENS.CLOSE_BG_COLOR,
     STAND_VISUAL_TOKENS.CONTROL_TEXT_COLOR,
   );
+  closeBtn.setAttribute("position", `${closePos.x} ${closePos.y} ${closePos.z}`);
 
   const reticleWakeBand = document.createElement("a-plane");
   reticleWakeBand.setAttribute("class", "cv-stand-reticle-wake");
@@ -572,12 +585,12 @@ function buildStandDom(
 
   controlBar.append(
     reticleWakeBand,
+    overlayBackdrop,
     prevBtn,
     counterText,
     nextBtn,
     playBtn,
     muteBtn,
-    closeBtn,
   );
 
   const billboard = document.createElement("a-entity");
@@ -593,64 +606,27 @@ function buildStandDom(
   billboardBg.setAttribute("width", String(frameWidth));
   billboardBg.setAttribute("height", String(STAND_DIMENSIONS.BILLBOARD_HEIGHT_M));
   billboardBg.setAttribute("color", STAND_VISUAL_TOKENS.SURFACE_COLOR);
-  billboardBg.setAttribute("material", "shader: flat; side: double");
+  billboardBg.setAttribute("material", "shader: flat; side: double; toneMapped: false");
 
-  const billboardTitle = createCanvasTextPlane({
-    className: "cv-stand-billboard-title",
+  const billboardContent = createCanvasTextPlane({
+    className: "cv-stand-billboard-content",
+    mode: "billboard",
     value: "",
-    align: "left",
-    baseline: "top",
-    color: accentColor,
-    width: 1.5,
-    height: 0.16,
-    fontSizePx: 40,
-    fontWeight: "700",
-    canvasWidth: 960,
-    canvasHeight: 112,
-    maxLines: 2,
-    paddingX: 20,
-    paddingY: 12,
-    position: "0 0.22 0.03",
+    creatorName: "",
+    description: "",
+    color: STAND_VISUAL_TOKENS.MEDIA_TITLE_COLOR,
+    backgroundColor: CANVAS_TEXT_DEFAULTS.BILLBOARD_BG_COLOR,
+    width: STAND_DIMENSIONS.BILLBOARD_CONTENT_WIDTH_M,
+    height: STAND_DIMENSIONS.BILLBOARD_CONTENT_HEIGHT_M,
+    canvasWidth: CANVAS_TEXT_DEFAULTS.BILLBOARD_CANVAS_WIDTH,
+    canvasHeight: CANVAS_TEXT_DEFAULTS.BILLBOARD_CANVAS_HEIGHT,
+    paddingX: CANVAS_TEXT_DEFAULTS.BILLBOARD_PADDING_X_PX,
+    paddingY: CANVAS_TEXT_DEFAULTS.BILLBOARD_PADDING_Y_PX,
+    autoHeight: true,
+    position: "0 0 0.03",
   });
 
-  const billboardCreator = createCanvasTextPlane({
-    className: "cv-stand-billboard-creator",
-    value: "",
-    align: "left",
-    baseline: "top",
-    color: STAND_VISUAL_TOKENS.TEXT_MUTED,
-    width: 1.5,
-    height: 0.11,
-    fontSizePx: 32,
-    fontWeight: "600",
-    canvasWidth: 960,
-    canvasHeight: 84,
-    maxLines: 2,
-    paddingX: 20,
-    paddingY: 8,
-    position: "0 0.08 0.035",
-    visible: "false",
-  });
-
-  const billboardDesc = createCanvasTextPlane({
-    className: "cv-stand-billboard-desc",
-    value: "",
-    align: "left",
-    baseline: "top",
-    color: STAND_VISUAL_TOKENS.TEXT_PRIMARY,
-    width: 1.5,
-    height: 0.29,
-    fontSizePx: 34,
-    fontWeight: "400",
-    canvasWidth: 960,
-    canvasHeight: 212,
-    maxLines: 5,
-    paddingX: 20,
-    paddingY: 10,
-    position: "0 -0.15 0.04",
-  });
-
-  billboard.append(billboardBg, billboardTitle, billboardCreator, billboardDesc);
+  billboard.append(billboardBg, billboardContent);
 
   const contactShadow = createContactShadowDecal({
     width: 1.35,
@@ -677,7 +653,7 @@ function buildStandDom(
     rootChildren.push(headerBg, headerText);
   }
   rootChildren.push(
-    countBadge,
+    closeBtn,
     emptyPlaceholder,
     mediaGroup,
     controlBar,
@@ -690,7 +666,6 @@ function buildStandDom(
     frame,
     headerBg,
     headerText,
-    countBadge,
     mediaGroup,
     loadingSpinner,
     videoBadge,
@@ -698,6 +673,7 @@ function buildStandDom(
     leftPlane,
     rightPlane,
     controlBar,
+    overlayBackdrop,
     prevBtn,
     counterText,
     nextBtn,
@@ -705,9 +681,8 @@ function buildStandDom(
     muteBtn,
     closeBtn,
     billboard,
-    billboardTitle,
-    billboardCreator,
-    billboardDesc,
+    billboardBg,
+    billboardContent,
   };
 }
 
@@ -814,6 +789,44 @@ export function createMediaStandComponentDefinition(
     return { x: 0, y: ROOM_LAYOUT_TOKENS.STAND_ELEVATION_M, z: -ROOM_LAYOUT_TOKENS.RING_RADIUS_M };
   }
 
+  function applyStandBillboardHeight(
+    els: StandDomElements,
+    contentHeightM: number,
+  ): void {
+    const safeContentH = Number.isFinite(contentHeightM) && contentHeightM > 0
+      ? contentHeightM
+      : STAND_DIMENSIONS.BILLBOARD_CONTENT_HEIGHT_M;
+    const cardHeight = Number(
+      Math.min(
+        STAND_DIMENSIONS.BILLBOARD_HEIGHT_M,
+        Math.max(0.22, safeContentH + STAND_DIMENSIONS.BILLBOARD_FRAME_PAD_M),
+      ).toFixed(3),
+    );
+    const innerHeight = Number(
+      Math.max(0.18, cardHeight - STAND_DIMENSIONS.BILLBOARD_FRAME_PAD_M).toFixed(3),
+    );
+    const centerY = Number(
+      (STAND_DIMENSIONS.BILLBOARD_TOP_Y_M - cardHeight / 2).toFixed(3),
+    );
+    // Sync both geometry and mapped height attribute immediately so repeated updates never lag via MutationObserver.
+    const bgWidthAttr = Number(els.billboardBg.getAttribute("width"));
+    const bgWidth =
+      Number.isFinite(bgWidthAttr) && bgWidthAttr > 0
+        ? bgWidthAttr
+        : STAND_DIMENSIONS.MAX_MEDIA_WIDTH_M + STAND_DIMENSIONS.FRAME_PADDING_M * 2;
+    els.billboardBg.setAttribute(
+      "geometry",
+      `primitive: plane; width: ${bgWidth}; height: ${cardHeight}`,
+    );
+    els.billboardBg.setAttribute("height", String(cardHeight));
+    els.billboardContent.setAttribute(
+      "geometry",
+      `primitive: plane; width: ${STAND_DIMENSIONS.BILLBOARD_CONTENT_WIDTH_M}; height: ${innerHeight}`,
+    );
+    els.billboardContent.setAttribute("height", String(innerHeight));
+    els.billboard.setAttribute("position", `0 ${centerY} 0.06`);
+  }
+
   function renderCarouselSlide(instance: MediaStandComponentInstance): void {
     const els = instance.elements;
     if (!els) {
@@ -826,7 +839,6 @@ export function createMediaStandComponentDefinition(
 
     if (isEmpty || !item) {
       els.emptyPlaceholder.setAttribute("visible", "true");
-      els.countBadge.setAttribute("visible", "false");
       els.videoBadge.setAttribute("visible", "false");
       els.loadingSpinner.setAttribute("visible", "false");
       els.leftPlane.setAttribute("visible", "false");
@@ -852,24 +864,6 @@ export function createMediaStandComponentDefinition(
     const staticSingle = isStaticSingleStand(instance);
 
     els.emptyPlaceholder.setAttribute("visible", "false");
-    if (staticSingle) {
-      els.countBadge.setAttribute("visible", "false");
-    } else {
-      els.countBadge.setAttribute("visible", "true");
-      setCanvasTextElement(els.countBadge, {
-        mode: "label",
-        value: formatItemCount(instance.carousel.getCount()),
-        align: "center",
-        baseline: "middle",
-        color: STAND_VISUAL_TOKENS.TEXT_MUTED,
-        fontSizePx: 44,
-        fontWeight: "600",
-        canvasWidth: 704,
-        canvasHeight: 60,
-        maxLines: 1,
-        paddingY: 4,
-      });
-    }
 
     const isVideo = instance.carousel.isCurrentVideo();
     const isHalfSBS = instance.carousel.isCurrentHalfSBS();
@@ -923,10 +917,14 @@ export function createMediaStandComponentDefinition(
       applyMaterialTexture(els.rightPlane, null, staticSrc);
     }
 
-    const showCarouselNav = isInspecting && !staticSingle;
-    els.controlBar.setAttribute("visible", String(isInspecting));
-    els.counterText.setAttribute("visible", String(showCarouselNav));
-    if (showCarouselNav) {
+    const showOverlayBar = !staticSingle;
+    const showCarouselArrows = showOverlayBar && instance.carousel.getCount() > 1;
+    els.controlBar.setAttribute("visible", String(showOverlayBar));
+    if (showOverlayBar) {
+      els.controlBar.setAttribute("scale", INSPECTION_TIMINGS.PANEL_VISIBLE_SCALE);
+    }
+    els.counterText.setAttribute("visible", String(showOverlayBar));
+    if (showOverlayBar) {
       setCanvasTextElement(els.counterText, {
         mode: "label",
         value: instance.carousel.getCounterLabel(),
@@ -934,23 +932,22 @@ export function createMediaStandComponentDefinition(
         baseline: "middle",
         color: STAND_VISUAL_TOKENS.COUNTER_TEXT_COLOR,
         fontSizePx: 54,
-        fontWeight: "600",
-        canvasWidth: 256,
-        canvasHeight: 96,
+        fontWeight: "700",
+        canvasWidth: STAND_VISUAL_TOKENS.COUNTER_CANVAS_WIDTH,
+        canvasHeight: STAND_VISUAL_TOKENS.COUNTER_CANVAS_HEIGHT,
         maxLines: 1,
       });
     }
-    els.prevBtn.setAttribute("visible", String(showCarouselNav));
-    els.nextBtn.setAttribute("visible", String(showCarouselNav));
+    els.prevBtn.setAttribute("visible", String(showCarouselArrows));
+    els.nextBtn.setAttribute("visible", String(showCarouselArrows));
+    const closePos = computeStandCloseButtonPosition(staticSingle);
     els.closeBtn.setAttribute(
       "position",
-      staticSingle
-        ? STAND_VISUAL_TOKENS.STATIC_CLOSE_BTN_POS
-        : `${STAND_VISUAL_TOKENS.CLOSE_BTN_X} 0 0.02`,
+      `${closePos.x} ${closePos.y} ${closePos.z}`,
     );
     els.closeBtn.setAttribute("visible", String(isInspecting));
-    setToggleClass(els.prevBtn, "clickable", showCarouselNav);
-    setToggleClass(els.nextBtn, "clickable", showCarouselNav);
+    setToggleClass(els.prevBtn, "clickable", isInspecting && showCarouselArrows);
+    setToggleClass(els.nextBtn, "clickable", isInspecting && showCarouselArrows);
     setToggleClass(els.closeBtn, "clickable", isInspecting);
 
     const showVideoControls = isInspecting && isVideo;
@@ -998,90 +995,52 @@ export function createMediaStandComponentDefinition(
       });
     }
 
-    const cleanCreator = item.creatorName.trim();
-    const hasCreator = cleanCreator.length > 0;
-    const isLongTitle = item.title.trim().length > 34;
-    const isLongCreator =
-      hasCreator &&
-      `${EXHIBIT_DICTIONARY.CREATOR_PREFIX}${cleanCreator}`.length > 42;
-
-    const creatorTop = isLongTitle ? 0.12 : 0.175;
-    const creatorCenterY = creatorTop - 0.055;
-    const descTop = hasCreator
-      ? creatorTop - (isLongCreator ? 0.125 : 0.085)
-      : isLongTitle
-        ? 0.115
-        : 0.17;
-    const descCenterY = descTop - 0.145;
-
     const showBillboard = isInspecting && !staticSingle;
     els.billboard.setAttribute("visible", String(showBillboard));
     if (!showBillboard) {
       return;
     }
-    setCanvasTextElement(els.billboardTitle, {
-      mode: "label",
+    const cleanCreator = item.creatorName.trim();
+    const estimatedPx = estimateBillboardContentHeightPx({
+      canvasWidth: CANVAS_TEXT_DEFAULTS.BILLBOARD_CANVAS_WIDTH,
+      maxCanvasHeight: CANVAS_TEXT_DEFAULTS.BILLBOARD_CANVAS_HEIGHT,
+      title: item.title,
+      creatorName: cleanCreator,
+      description: item.description,
+      paddingX: CANVAS_TEXT_DEFAULTS.BILLBOARD_PADDING_X_PX,
+      paddingY: CANVAS_TEXT_DEFAULTS.BILLBOARD_PADDING_Y_PX,
+    });
+    const estimatedContentH = Number(
+      (
+        STAND_DIMENSIONS.BILLBOARD_CONTENT_WIDTH_M *
+        (estimatedPx / CANVAS_TEXT_DEFAULTS.BILLBOARD_CANVAS_WIDTH)
+      ).toFixed(3),
+    );
+    setCanvasTextElement(els.billboardContent, {
+      mode: "billboard",
       value: item.title,
-      align: "left",
-      baseline: "top",
-      color: instance.data.accentColor,
-      fontSizePx: 40,
-      fontWeight: "700",
-      canvasWidth: 960,
-      canvasHeight: 112,
-      maxLines: 2,
-      paddingX: 20,
-      paddingY: 12,
+      creatorName: cleanCreator,
+      description: item.description,
+      color: STAND_VISUAL_TOKENS.MEDIA_TITLE_COLOR,
+      backgroundColor: CANVAS_TEXT_DEFAULTS.BILLBOARD_BG_COLOR,
+      canvasWidth: CANVAS_TEXT_DEFAULTS.BILLBOARD_CANVAS_WIDTH,
+      canvasHeight: CANVAS_TEXT_DEFAULTS.BILLBOARD_CANVAS_HEIGHT,
+      paddingX: CANVAS_TEXT_DEFAULTS.BILLBOARD_PADDING_X_PX,
+      paddingY: CANVAS_TEXT_DEFAULTS.BILLBOARD_PADDING_Y_PX,
+      autoHeight: true,
     });
-    els.billboardCreator.setAttribute("position", `0 ${creatorCenterY} 0.035`);
-    els.billboardDesc.setAttribute("position", `0 ${descCenterY} 0.04`);
-    setCanvasTextElement(els.billboardDesc, {
-      mode: "label",
-      value: item.description,
-      align: "left",
-      baseline: "top",
-      color: STAND_VISUAL_TOKENS.TEXT_PRIMARY,
-      fontSizePx: 34,
-      fontWeight: "400",
-      canvasWidth: 960,
-      canvasHeight: 212,
-      maxLines: 5,
-      paddingX: 20,
-      paddingY: 10,
-    });
-
-    if (hasCreator) {
-      setCanvasTextElement(els.billboardCreator, {
-        mode: "label",
-        value: `${EXHIBIT_DICTIONARY.CREATOR_PREFIX}${cleanCreator}`,
-        align: "left",
-        baseline: "top",
-        color: STAND_VISUAL_TOKENS.TEXT_MUTED,
-        fontSizePx: 32,
-        fontWeight: "600",
-        canvasWidth: 960,
-        canvasHeight: 84,
-        maxLines: 2,
-        paddingX: 20,
-        paddingY: 8,
-      });
-      els.billboardCreator.setAttribute("visible", "true");
+    // Preserve runtime Canvas2D height measured via cv-billboard-resized across duplicate re-renders (e.g. syncSlideMediaPlayback).
+    const activeBillboardKey = els.billboardContent.getAttribute("cv-canvas-text");
+    if (
+      activeBillboardKey &&
+      instance.resolvedBillboardContentKey === activeBillboardKey &&
+      instance.resolvedBillboardHeightM !== null
+    ) {
+      applyStandBillboardHeight(els, instance.resolvedBillboardHeightM);
     } else {
-      setCanvasTextElement(els.billboardCreator, {
-        mode: "label",
-        value: "",
-        align: "left",
-        baseline: "top",
-        color: STAND_VISUAL_TOKENS.TEXT_MUTED,
-        fontSizePx: 32,
-        fontWeight: "600",
-        canvasWidth: 960,
-        canvasHeight: 84,
-        maxLines: 2,
-        paddingX: 20,
-        paddingY: 8,
-      });
-      els.billboardCreator.setAttribute("visible", "false");
+      instance.resolvedBillboardContentKey = null;
+      instance.resolvedBillboardHeightM = null;
+      applyStandBillboardHeight(els, estimatedContentH);
     }
   }
 
@@ -1177,7 +1136,7 @@ export function createMediaStandComponentDefinition(
     }
     if (instance.elements && instance.panelInCompleteHandler) {
       for (const panel of [
-        instance.elements.controlBar,
+        instance.elements.closeBtn,
         instance.elements.billboard,
       ]) {
         panel.removeEventListener?.(
@@ -1189,7 +1148,7 @@ export function createMediaStandComponentDefinition(
     }
     if (instance.elements && instance.panelOutCompleteHandler) {
       for (const panel of [
-        instance.elements.controlBar,
+        instance.elements.closeBtn,
         instance.elements.billboard,
       ]) {
         panel.removeEventListener?.(
@@ -1284,11 +1243,14 @@ export function createMediaStandComponentDefinition(
       return;
     }
     const staticSingle = isStaticSingleStand(instance);
-    const panels = staticSingle ? [els.controlBar] : [els.controlBar, els.billboard];
+    const panels = staticSingle ? [els.closeBtn] : [els.closeBtn, els.billboard];
     if (staticSingle) {
       els.billboard.removeAttribute("animation__panel_in");
       els.billboard.removeAttribute("animation__panel_out");
       els.billboard.setAttribute("visible", "false");
+    } else {
+      els.controlBar.setAttribute("scale", INSPECTION_TIMINGS.PANEL_VISIBLE_SCALE);
+      els.controlBar.setAttribute("visible", "true");
     }
     if (!isAFrameActive()) {
       for (const panel of panels) {
@@ -1322,7 +1284,7 @@ export function createMediaStandComponentDefinition(
       }
     };
 
-    const listenerTarget = staticSingle ? els.controlBar : els.billboard;
+    const listenerTarget = staticSingle ? els.closeBtn : els.billboard;
     instance.panelInCompleteHandler = settleVisible;
     listenerTarget.addEventListener?.("animationcomplete__panel_in", settleVisible, {
       once: true,
@@ -1359,11 +1321,14 @@ export function createMediaStandComponentDefinition(
     }
 
     const staticSingle = isStaticSingleStand(instance);
-    const panels = staticSingle ? [els.controlBar] : [els.controlBar, els.billboard];
+    const panels = staticSingle ? [els.closeBtn] : [els.closeBtn, els.billboard];
     if (staticSingle) {
       els.billboard.removeAttribute("animation__panel_in");
       els.billboard.removeAttribute("animation__panel_out");
       els.billboard.setAttribute("visible", "false");
+    } else if (!instance.carousel.isEmpty()) {
+      els.controlBar.setAttribute("scale", INSPECTION_TIMINGS.PANEL_VISIBLE_SCALE);
+      els.controlBar.setAttribute("visible", "true");
     }
 
     const panelOutAttr = `property: scale; from: ${INSPECTION_TIMINGS.PANEL_VISIBLE_SCALE}; to: ${INSPECTION_TIMINGS.PANEL_HIDDEN_SCALE}; dur: ${INSPECTION_TIMINGS.PANEL_EXIT_DURATION_MS}; easing: ${INSPECTION_TIMINGS.PANEL_EXIT_EASING}`;
@@ -1387,7 +1352,7 @@ export function createMediaStandComponentDefinition(
       }
       if (instance.panelOutCompleteHandler) {
         for (const panel of [
-          instance.elements.controlBar,
+          instance.elements.closeBtn,
           instance.elements.billboard,
         ]) {
           panel.removeEventListener?.(
@@ -1403,7 +1368,7 @@ export function createMediaStandComponentDefinition(
       }
     };
 
-    const listenerTarget = staticSingle ? els.controlBar : els.billboard;
+    const listenerTarget = staticSingle ? els.closeBtn : els.billboard;
     instance.panelOutCompleteHandler = hidePanels;
     listenerTarget.addEventListener?.("animationcomplete__panel_out", hidePanels, {
       once: true,
@@ -1456,6 +1421,8 @@ export function createMediaStandComponentDefinition(
       this.hidePanelTimer = null;
       this.panelInCompleteHandler = null;
       this.panelOutCompleteHandler = null;
+      this.resolvedBillboardContentKey = null;
+      this.resolvedBillboardHeightM = null;
 
       this.elements = buildStandDom(
         this.el,
@@ -1517,6 +1484,26 @@ export function createMediaStandComponentDefinition(
           this.returnToGallery();
         }
       });
+
+      const billboardResizeListener = (evt: Event) => {
+        const detail = (evt as CustomEvent<{ height?: number }>).detail;
+        if (this.elements && typeof detail?.height === "number" && Number.isFinite(detail.height) && detail.height > 0) {
+          this.resolvedBillboardContentKey =
+            this.elements.billboardContent.getAttribute("cv-canvas-text");
+          this.resolvedBillboardHeightM = detail.height;
+          applyStandBillboardHeight(this.elements, detail.height);
+        }
+      };
+      this.elements.billboardContent.addEventListener(
+        "cv-billboard-resized",
+        billboardResizeListener,
+      );
+      this.cleanupListeners.push(() =>
+        this.elements?.billboardContent.removeEventListener(
+          "cv-billboard-resized",
+          billboardResizeListener,
+        ),
+      );
 
       const controller = resolveInspectionController();
       this.unsubscribeInspection = controller.subscribe((_state, activeExhibit) => {

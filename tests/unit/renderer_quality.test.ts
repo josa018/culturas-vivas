@@ -19,20 +19,20 @@ describe("Renderer Quality & Anti-Aliasing", () => {
   });
 
   it("clamps high-DPR mobile pixel ratios while preserving desktop native ratios and handling invalid inputs", () => {
-    expect(RENDERER_QUALITY_TOKENS.MOBILE_MAX_PIXEL_RATIO).toBe(1.75);
+    expect(RENDERER_QUALITY_TOKENS.MOBILE_MAX_PIXEL_RATIO).toBe(2);
     expect(RENDERER_QUALITY_TOKENS.DESKTOP_MAX_PIXEL_RATIO).toBe(2);
-    expect(RENDERER_QUALITY_TOKENS.XR_MOBILE_MAX_FRAMEBUFFER_SCALE).toBe(1.15);
+    expect(RENDERER_QUALITY_TOKENS.XR_MOBILE_MAX_FRAMEBUFFER_SCALE).toBe(1.35);
     expect(RENDERER_QUALITY_TOKENS.XR_DESKTOP_MAX_FRAMEBUFFER_SCALE).toBe(1.25);
     expect(RENDERER_QUALITY_TOKENS.TEXTURE_ANISOTROPY).toBe(4);
     expect(RENDERER_QUALITY_TOKENS.CIRCLE_SEGMENTS).toBe(48);
 
-    expect(computeClampedPixelRatio(3, true)).toBe(1.75);
+    expect(computeClampedPixelRatio(3, true)).toBe(2);
     expect(computeClampedPixelRatio(2, false)).toBe(2);
     expect(computeClampedPixelRatio(1, true)).toBe(1);
     expect(computeClampedPixelRatio(Number.NaN, true)).toBe(1);
     expect(computeClampedPixelRatio(-2, false)).toBe(1);
 
-    expect(computeXrFramebufferScaleFactor(3, true)).toBe(1.15);
+    expect(computeXrFramebufferScaleFactor(3, true)).toBe(1.35);
     expect(computeXrFramebufferScaleFactor(2, false)).toBe(1.25);
     expect(computeXrFramebufferScaleFactor(1, true)).toBe(1);
     expect(computeXrFramebufferScaleFactor(Number.NaN, true)).toBe(1);
@@ -73,19 +73,19 @@ describe("Renderer Quality & Anti-Aliasing", () => {
     instance.init();
 
     expect(setPixelRatio).toHaveBeenCalledTimes(1);
-    expect(setPixelRatio).toHaveBeenCalledWith(1.75);
+    expect(setPixelRatio).toHaveBeenCalledWith(2);
 
     sceneEl.dispatchEvent(new Event("renderstart"));
     expect(setPixelRatio).toHaveBeenCalledTimes(2);
-    expect(setPixelRatio).toHaveBeenLastCalledWith(1.75);
+    expect(setPixelRatio).toHaveBeenLastCalledWith(2);
 
     sceneEl.dispatchEvent(new Event("enter-vr"));
     expect(setFramebufferScaleFactor).toHaveBeenCalledTimes(1);
-    expect(setFramebufferScaleFactor).toHaveBeenCalledWith(1.15);
+    expect(setFramebufferScaleFactor).toHaveBeenCalledWith(1.35);
 
     sceneEl.dispatchEvent(new Event("exit-vr"));
     expect(setPixelRatio).toHaveBeenCalledTimes(3);
-    expect(setPixelRatio).toHaveBeenLastCalledWith(1.75);
+    expect(setPixelRatio).toHaveBeenLastCalledWith(2);
 
     instance.remove();
   });
