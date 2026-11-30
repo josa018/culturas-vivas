@@ -54,6 +54,13 @@ export function getCriticalRoomAssets(
     uniqueAssets.add(partner.src);
   }
 
+  for (const portal of lobbyEntry.portals) {
+    const portalCoverUrl = mediaProvider.getPortalCoverUrl?.(portal.targetRoomId);
+    if (typeof portalCoverUrl === "string" && portalCoverUrl.trim().length > 0) {
+      uniqueAssets.add(portalCoverUrl.trim());
+    }
+  }
+
   return Array.from(uniqueAssets);
 }
 

@@ -1885,4 +1885,86 @@ describe("Admin UI Widgets & AdminController", () => {
       vi.useRealTimers();
     }
   });
+
+  it("MediaManagerWidget renders 4 cultural portal cover slots with 720x1476 guidance and two-step delete", async () => {
+    const deleteMock = vi.fn(async () => ({
+      ok: true,
+      roomId: RoomId.WIXARIKA,
+      storageUsageBytes: 0,
+    }));
+    const mediaFetcher: AdminNetworkFetcher = {
+      get: vi.fn(async () => ({
+        items: [],
+        portalCovers: [
+          {
+            roomId: RoomId.WIXARIKA,
+            imageKey: "portals/wixarika/cover.webp",
+            imageUrl: "https://pub.r2.dev/portals/wixarika/cover.webp",
+            mimeType: "image/webp",
+            fileSizeBytes: 120_000,
+            width: 720,
+            height: 1476,
+            updatedAt: 1000,
+          },
+        ],
+        storageUsageBytes: 120_000,
+        maxStorageBytes: 8_589_934_592,
+      })),
+      post: vi.fn(async () => ({})),
+      patch: vi.fn(async () => ({})),
+      delete: deleteMock,
+      putBinary: vi.fn(async () => {}),
+    };
+
+    const mediaStore = new AdminMediaStore({
+      getToken: () => "jwt-token",
+      onUnauthorized: () => {},
+      fetcher: mediaFetcher,
+    });
+    const widget = new MediaManagerWidget(mediaStore);
+    const parent = document.createElement("div");
+    document.body.appendChild(parent);
+    widget.mount(parent);
+    await mediaStore.fetchCatalog();
+
+    const portalSection = parent.querySelector('[data-portal-covers-section="true"]');
+    expect(portalSection).not.toBeNull();
+    expect(portalSection?.textContent).toContain("720 × 1476 px");
+
+    const slots = portalSection?.querySelectorAll("[data-portal-room]");
+    expect(slots).toHaveLength(4);
+
+    const wixarikaSlot = portalSection?.querySelector(
+      '[data-portal-room="WIXARIKA"]',
+    );
+    const naayeriSlot = portalSection?.querySelector(
+      '[data-portal-room="NAAYERI"]',
+    );
+    expect(wixarikaSlot?.querySelector("img")?.getAttribute("src")).toBe(
+      "https://pub.r2.dev/portals/wixarika/cover.webp",
+    );
+    expect(naayeriSlot?.querySelector("img")).toBeNull();
+
+    const removeBtn = wixarikaSlot?.querySelector(
+      '[data-action="remove-portal-cover"]',
+    ) as HTMLButtonElement | null;
+    expect(removeBtn).not.toBeNull();
+    removeBtn?.click();
+    expect(deleteMock).not.toHaveBeenCalled();
+
+    const confirmBtn = portalSection?.querySelector(
+      '[data-portal-room="WIXARIKA"] [data-action="confirm-remove-portal-cover"]',
+    ) as HTMLButtonElement | null;
+    expect(confirmBtn).not.toBeNull();
+    confirmBtn?.click();
+
+    await vi.waitFor(() => {
+      expect(deleteMock).toHaveBeenCalledWith(
+        "/api/admin/media?portalRoomId=WIXARIKA",
+        { Authorization: "Bearer jwt-token" },
+      );
+    });
+
+    widget.unmount();
+  });
 });

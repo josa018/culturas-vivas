@@ -1,7 +1,232 @@
 import type { PartnerLogoAsset } from "../screens/constants";
-import { VESTIBULE_CANOPY_TOKENS, VR_HUD_COLORS } from "./constants";
+import {
+  ROOM_SIGNAGE_TOKENS,
+  VESTIBULE_CANOPY_TOKENS,
+  VR_HUD_COLORS,
+} from "./constants";
+import { createCanvasTextPlane } from "./components/canvas-text";
 import { PROCEDURAL_TEXTURE_KIND } from "./procedural-textures";
 import type { RoomEnvironmentPreset } from "./room-environment-presets";
+
+interface SuspendedCanopyFrameOptions {
+  readonly id: string;
+  readonly className: string;
+  readonly position: string;
+  readonly rotation: string;
+  readonly widthM: number;
+  readonly heightM: number;
+  readonly depthM: number;
+  readonly trimHeightM: number;
+  readonly trimDepthM: number;
+  readonly panelColor: string;
+  readonly panelOpacity: number;
+  readonly rodXOffsetM: number;
+  readonly rodHeightM: number;
+  readonly rodRadiusM: number;
+  readonly accentColor: string;
+  readonly rodColor: string;
+}
+
+function createSuspendedCanopyFrame(opts: SuspendedCanopyFrameOptions): HTMLElement {
+  const canopyRoot = document.createElement("a-entity");
+  canopyRoot.setAttribute("id", opts.id);
+  canopyRoot.setAttribute("class", opts.className);
+  canopyRoot.setAttribute("position", opts.position);
+  canopyRoot.setAttribute("rotation", opts.rotation);
+
+  const backing = document.createElement("a-box");
+  backing.setAttribute("class", "cv-vestibule-canopy-backing");
+  backing.setAttribute("width", String(opts.widthM));
+  backing.setAttribute("height", String(opts.heightM));
+  backing.setAttribute("depth", String(opts.depthM));
+  backing.setAttribute("position", "0 0 0");
+  backing.setAttribute("color", opts.panelColor);
+  backing.setAttribute(
+    "material",
+    `shader: flat; color: ${opts.panelColor}; opacity: ${opts.panelOpacity}; transparent: true`,
+  );
+  canopyRoot.appendChild(backing);
+
+  const trimY = Number((opts.heightM / 2 + opts.trimHeightM / 2).toFixed(3));
+  for (const [suffix, yPos] of [
+    ["top", trimY],
+    ["bottom", -trimY],
+  ] as const) {
+    const trim = document.createElement("a-box");
+    trim.setAttribute("class", `cv-vestibule-canopy-trim cv-vestibule-canopy-trim--${suffix}`);
+    trim.setAttribute("width", String(opts.widthM + 0.06));
+    trim.setAttribute("height", String(opts.trimHeightM));
+    trim.setAttribute("depth", String(opts.trimDepthM));
+    trim.setAttribute("position", `0 ${yPos} 0`);
+    trim.setAttribute("color", opts.accentColor);
+    trim.setAttribute("material", "shader: lambert; color: #e2e8f0");
+    trim.setAttribute(
+      "cv-procedural-surface",
+      `kind: ${PROCEDURAL_TEXTURE_KIND.WOVEN_FAJA}; accentColor: ${opts.accentColor}; repeatCount: 3`,
+    );
+    canopyRoot.appendChild(trim);
+  }
+
+  for (const xOffset of [-opts.rodXOffsetM, opts.rodXOffsetM]) {
+    const rod = document.createElement("a-cylinder");
+    rod.setAttribute("class", "cv-vestibule-canopy-rod");
+    rod.setAttribute("radius", String(opts.rodRadiusM));
+    rod.setAttribute("height", String(opts.rodHeightM));
+    rod.setAttribute("segments-radial", "8");
+    rod.setAttribute(
+      "position",
+      `${xOffset} ${Number((trimY + opts.rodHeightM / 2).toFixed(3))} 0`,
+    );
+    rod.setAttribute("color", opts.rodColor);
+    rod.setAttribute("material", `shader: lambert; color: ${opts.rodColor}`);
+    canopyRoot.appendChild(rod);
+  }
+
+  return canopyRoot;
+}
+
+export interface SuspendedTextCanopyOptions {
+  readonly id: string;
+  readonly className: string;
+  readonly title: string;
+  readonly elevationYM: number;
+  readonly offsetZM: number;
+  readonly tiltXDeg: number;
+  readonly yawYDeg: number;
+  readonly widthM: number;
+  readonly heightM: number;
+  readonly depthM: number;
+  readonly trimHeightM: number;
+  readonly trimDepthM: number;
+  readonly panelColor: string;
+  readonly panelOpacity: number;
+  readonly textColor: string;
+  readonly textZOffsetM: number;
+  readonly fontSizePx: number;
+  readonly canvasWidth: number;
+  readonly canvasHeight: number;
+  readonly rodXOffsetM: number;
+  readonly rodHeightM: number;
+  readonly rodRadiusM: number;
+  readonly accentColor: string;
+  readonly rodColor: string;
+}
+
+/**
+ * Composes a non-interactive suspended text canopy for room/portal identification.
+ */
+export function createSuspendedTextCanopyEntity(
+  opts: SuspendedTextCanopyOptions,
+): HTMLElement {
+  const canopyRoot = createSuspendedCanopyFrame({
+    id: opts.id,
+    className: opts.className,
+    position: `0 ${opts.elevationYM} ${opts.offsetZM}`,
+    rotation: `${opts.tiltXDeg} ${opts.yawYDeg} 0`,
+    widthM: opts.widthM,
+    heightM: opts.heightM,
+    depthM: opts.depthM,
+    trimHeightM: opts.trimHeightM,
+    trimDepthM: opts.trimDepthM,
+    panelColor: opts.panelColor,
+    panelOpacity: opts.panelOpacity,
+    rodXOffsetM: opts.rodXOffsetM,
+    rodHeightM: opts.rodHeightM,
+    rodRadiusM: opts.rodRadiusM,
+    accentColor: opts.accentColor,
+    rodColor: opts.rodColor,
+  });
+
+  const textPlane = createCanvasTextPlane({
+    className: "cv-room-signage-text",
+    value: opts.title,
+    color: opts.textColor,
+    align: "center",
+    baseline: "middle",
+    width: Number((opts.widthM - 0.16).toFixed(3)),
+    height: Number((opts.heightM - 0.1).toFixed(3)),
+    fontSizePx: opts.fontSizePx,
+    fontWeight: "700",
+    canvasWidth: opts.canvasWidth,
+    canvasHeight: opts.canvasHeight,
+    maxLines: 1,
+    position: `0 0 ${opts.textZOffsetM}`,
+  });
+  canopyRoot.appendChild(textPlane);
+
+  return canopyRoot;
+}
+
+/**
+ * Composes the non-interactive overhead portal zone heading canopy mounted in the Vestibule.
+ */
+export function createVestibulePortalsHeadingCanopyEntity(
+  preset: RoomEnvironmentPreset,
+): HTMLElement {
+  const tokens = ROOM_SIGNAGE_TOKENS.VESTIBULE_PORTALS;
+  return createSuspendedTextCanopyEntity({
+    id: tokens.CONTAINER_ID,
+    className: "cv-vestibule-portals-canopy",
+    title: tokens.TITLE,
+    elevationYM: tokens.ELEVATION_Y_M,
+    offsetZM: tokens.OFFSET_Z_M,
+    tiltXDeg: tokens.TILT_X_DEG,
+    yawYDeg: tokens.YAW_Y_DEG,
+    widthM: tokens.WIDTH_M,
+    heightM: tokens.HEIGHT_M,
+    depthM: tokens.DEPTH_M,
+    trimHeightM: tokens.TRIM_HEIGHT_M,
+    trimDepthM: tokens.TRIM_DEPTH_M,
+    panelColor: tokens.PANEL_COLOR,
+    panelOpacity: tokens.PANEL_OPACITY,
+    textColor: tokens.TEXT_COLOR,
+    textZOffsetM: tokens.TEXT_Z_OFFSET_M,
+    fontSizePx: tokens.FONT_SIZE_PX,
+    canvasWidth: tokens.CANVAS_WIDTH,
+    canvasHeight: tokens.CANVAS_HEIGHT,
+    rodXOffsetM: tokens.SUSPENSION_ROD_X_M,
+    rodHeightM: tokens.SUSPENSION_ROD_HEIGHT_M,
+    rodRadiusM: tokens.SUSPENSION_ROD_RADIUS_M,
+    accentColor: VR_HUD_COLORS.ACCENT_CEMPASUCHIL,
+    rodColor: preset.propPrimaryColor,
+  });
+}
+
+/**
+ * Composes the non-interactive overhead entrance confirmation canopy mounted in each cultural room.
+ */
+export function createCultureRoomEntranceCanopyEntity(
+  roomTitle: string,
+  preset: RoomEnvironmentPreset,
+): HTMLElement {
+  const tokens = ROOM_SIGNAGE_TOKENS.CULTURE_ENTRANCE;
+  return createSuspendedTextCanopyEntity({
+    id: tokens.CONTAINER_ID,
+    className: "cv-room-entrance-canopy",
+    title: roomTitle,
+    elevationYM: tokens.ELEVATION_Y_M,
+    offsetZM: tokens.OFFSET_Z_M,
+    tiltXDeg: tokens.TILT_X_DEG,
+    yawYDeg: tokens.YAW_Y_DEG,
+    widthM: tokens.WIDTH_M,
+    heightM: tokens.HEIGHT_M,
+    depthM: tokens.DEPTH_M,
+    trimHeightM: tokens.TRIM_HEIGHT_M,
+    trimDepthM: tokens.TRIM_DEPTH_M,
+    panelColor: tokens.PANEL_COLOR,
+    panelOpacity: tokens.PANEL_OPACITY,
+    textColor: tokens.TEXT_COLOR,
+    textZOffsetM: tokens.TEXT_Z_OFFSET_M,
+    fontSizePx: tokens.FONT_SIZE_PX,
+    canvasWidth: tokens.CANVAS_WIDTH,
+    canvasHeight: tokens.CANVAS_HEIGHT,
+    rodXOffsetM: tokens.SUSPENSION_ROD_X_M,
+    rodHeightM: tokens.SUSPENSION_ROD_HEIGHT_M,
+    rodRadiusM: tokens.SUSPENSION_ROD_RADIUS_M,
+    accentColor: preset.accentColor,
+    rodColor: preset.propPrimaryColor,
+  });
+}
 
 function createSoftRadialHaloDataUrl(): string | null {
   if (typeof document === "undefined") {
@@ -33,73 +258,24 @@ export function createVestibulePartnerCanopyEntity(
   logos: readonly PartnerLogoAsset[],
   preset: RoomEnvironmentPreset,
 ): HTMLElement {
-  const canopyRoot = document.createElement("a-entity");
-  canopyRoot.setAttribute("id", VESTIBULE_CANOPY_TOKENS.CONTAINER_ID);
-  canopyRoot.setAttribute("class", "cv-vestibule-partner-canopy");
-  canopyRoot.setAttribute(
-    "position",
-    `0 ${VESTIBULE_CANOPY_TOKENS.ELEVATION_Y_M} ${VESTIBULE_CANOPY_TOKENS.OFFSET_Z_M}`,
-  );
-  canopyRoot.setAttribute(
-    "rotation",
-    `${VESTIBULE_CANOPY_TOKENS.TILT_X_DEG} ${VESTIBULE_CANOPY_TOKENS.YAW_Y_DEG} 0`,
-  );
-
-  const backing = document.createElement("a-box");
-  backing.setAttribute("class", "cv-vestibule-canopy-backing");
-  backing.setAttribute("width", String(VESTIBULE_CANOPY_TOKENS.WIDTH_M));
-  backing.setAttribute("height", String(VESTIBULE_CANOPY_TOKENS.HEIGHT_M));
-  backing.setAttribute("depth", String(VESTIBULE_CANOPY_TOKENS.DEPTH_M));
-  backing.setAttribute("position", "0 0 0");
-  backing.setAttribute("color", VESTIBULE_CANOPY_TOKENS.PANEL_COLOR);
-  backing.setAttribute(
-    "material",
-    `shader: flat; color: ${VESTIBULE_CANOPY_TOKENS.PANEL_COLOR}; opacity: ${VESTIBULE_CANOPY_TOKENS.PANEL_OPACITY}; transparent: true`,
-  );
-  canopyRoot.appendChild(backing);
-
-  const trimY = Number(
-    (
-      VESTIBULE_CANOPY_TOKENS.HEIGHT_M / 2 +
-      VESTIBULE_CANOPY_TOKENS.TRIM_HEIGHT_M / 2
-    ).toFixed(3),
-  );
-  for (const [suffix, yPos] of [
-    ["top", trimY],
-    ["bottom", -trimY],
-  ] as const) {
-    const trim = document.createElement("a-box");
-    trim.setAttribute("class", `cv-vestibule-canopy-trim cv-vestibule-canopy-trim--${suffix}`);
-    trim.setAttribute("width", String(VESTIBULE_CANOPY_TOKENS.WIDTH_M + 0.06));
-    trim.setAttribute("height", String(VESTIBULE_CANOPY_TOKENS.TRIM_HEIGHT_M));
-    trim.setAttribute("depth", String(VESTIBULE_CANOPY_TOKENS.TRIM_DEPTH_M));
-    trim.setAttribute("position", `0 ${yPos} 0`);
-    trim.setAttribute("color", VR_HUD_COLORS.ACCENT_CEMPASUCHIL);
-    trim.setAttribute("material", "shader: lambert; color: #e2e8f0");
-    trim.setAttribute(
-      "cv-procedural-surface",
-      `kind: ${PROCEDURAL_TEXTURE_KIND.WOVEN_FAJA}; accentColor: ${preset.accentColor}; repeatCount: 3`,
-    );
-    canopyRoot.appendChild(trim);
-  }
-
-  for (const xOffset of [
-    -VESTIBULE_CANOPY_TOKENS.SUSPENSION_ROD_X_M,
-    VESTIBULE_CANOPY_TOKENS.SUSPENSION_ROD_X_M,
-  ]) {
-    const rod = document.createElement("a-cylinder");
-    rod.setAttribute("class", "cv-vestibule-canopy-rod");
-    rod.setAttribute("radius", String(VESTIBULE_CANOPY_TOKENS.SUSPENSION_ROD_RADIUS_M));
-    rod.setAttribute("height", String(VESTIBULE_CANOPY_TOKENS.SUSPENSION_ROD_HEIGHT_M));
-    rod.setAttribute("segments-radial", "8");
-    rod.setAttribute(
-      "position",
-      `${xOffset} ${Number((trimY + VESTIBULE_CANOPY_TOKENS.SUSPENSION_ROD_HEIGHT_M / 2).toFixed(3))} 0`,
-    );
-    rod.setAttribute("color", preset.propPrimaryColor);
-    rod.setAttribute("material", `shader: lambert; color: ${preset.propPrimaryColor}`);
-    canopyRoot.appendChild(rod);
-  }
+  const canopyRoot = createSuspendedCanopyFrame({
+    id: VESTIBULE_CANOPY_TOKENS.CONTAINER_ID,
+    className: "cv-vestibule-partner-canopy",
+    position: `0 ${VESTIBULE_CANOPY_TOKENS.ELEVATION_Y_M} ${VESTIBULE_CANOPY_TOKENS.OFFSET_Z_M}`,
+    rotation: `${VESTIBULE_CANOPY_TOKENS.TILT_X_DEG} ${VESTIBULE_CANOPY_TOKENS.YAW_Y_DEG} 0`,
+    widthM: VESTIBULE_CANOPY_TOKENS.WIDTH_M,
+    heightM: VESTIBULE_CANOPY_TOKENS.HEIGHT_M,
+    depthM: VESTIBULE_CANOPY_TOKENS.DEPTH_M,
+    trimHeightM: VESTIBULE_CANOPY_TOKENS.TRIM_HEIGHT_M,
+    trimDepthM: VESTIBULE_CANOPY_TOKENS.TRIM_DEPTH_M,
+    panelColor: VESTIBULE_CANOPY_TOKENS.PANEL_COLOR,
+    panelOpacity: VESTIBULE_CANOPY_TOKENS.PANEL_OPACITY,
+    rodXOffsetM: VESTIBULE_CANOPY_TOKENS.SUSPENSION_ROD_X_M,
+    rodHeightM: VESTIBULE_CANOPY_TOKENS.SUSPENSION_ROD_HEIGHT_M,
+    rodRadiusM: VESTIBULE_CANOPY_TOKENS.SUSPENSION_ROD_RADIUS_M,
+    accentColor: preset.accentColor,
+    rodColor: preset.propPrimaryColor,
+  });
 
   for (const partner of logos) {
     const slot = VESTIBULE_CANOPY_TOKENS.LOGO_SLOTS[partner.variant];

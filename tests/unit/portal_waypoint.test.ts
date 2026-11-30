@@ -1,4 +1,4 @@
-import { describe, it, expect } from "vitest";
+import { describe, it, expect, vi } from "vitest";
 import {
   PORTAL_ANIMATION_TOKENS,
   PORTAL_DIMENSIONS,
@@ -6,6 +6,7 @@ import {
 import {
   createPortalComponentDefinition,
   createPortalEntity,
+  createPortalVignetteDataUrl,
   PORTAL_ACTIVATED_EVENT,
   type PortalActivatedEventDetail,
   type PortalComponentInstance,
@@ -81,6 +82,109 @@ describe("PortalWaypoint Component", () => {
     expect(portalEl.querySelector(".cv-portal-threshold")).not.toBeNull();
     expect(portalEl.querySelector(".cv-portal-frieze")).not.toBeNull();
     expect(portalEl.querySelectorAll(".cv-portal-depth-ring")).toHaveLength(0);
+  });
+
+  it("renders idle interactivity cues (luminous inner border, pulsing beacon) without an 'Entrar' button", () => {
+    const portalEl = createPortalEntity({
+      id: "portal-idle-cues",
+      targetRoomId: RoomId.WIXARIKA,
+      title: "Wixárika",
+      position: { x: 0, y: 1.6, z: -3.2 },
+      rotation: { x: 0, y: 0, z: 0 },
+      accentColor: "#D99B26",
+    });
+
+    expect(portalEl.querySelector("[cv-canvas-text]")?.getAttribute("value")).toBe(
+      "Wixárika",
+    );
+
+    expect(portalEl.querySelector(".cv-portal-cta-pill")).toBeNull();
+
+    const innerBorder = portalEl.querySelector(".cv-portal-inner-border");
+    expect(innerBorder).not.toBeNull();
+
+    const pulseChevron = portalEl.querySelector(".cv-portal-pulse-chevron");
+    expect(pulseChevron).not.toBeNull();
+    expect(
+      pulseChevron?.getAttribute("animation__portal_chevron"),
+    ).toContain("loop: true");
+  });
+
+  it("mounts translucent blended cover image and vignette when coverImageUrl is provided and omits when absent", () => {
+    const withCover = createPortalEntity({
+      id: "portal-with-cover",
+      targetRoomId: RoomId.WIXARIKA,
+      title: "Wixárika",
+      position: { x: 0, y: 1.6, z: -3.2 },
+      rotation: { x: 0, y: 0, z: 0 },
+      accentColor: "#D99B26",
+      coverImageUrl: "https://cdn.example.com/portals/wixarika.webp",
+    } as Parameters<typeof createPortalEntity>[0] & { coverImageUrl: string });
+
+    const coverImg = withCover.querySelector(".cv-portal-cover-image");
+    expect(coverImg).not.toBeNull();
+    expect(coverImg?.getAttribute("src")).toBe(
+      "https://cdn.example.com/portals/wixarika.webp",
+    );
+    expect(coverImg?.getAttribute("width")).toBe("1.2");
+    expect(coverImg?.getAttribute("height")).toBe("2.46");
+    expect(coverImg?.getAttribute("color")).toBe("#ffffff");
+    expect(coverImg?.getAttribute("material")).toContain("color: #ffffff");
+    expect(coverImg?.getAttribute("material")).toContain("opacity: 0.48");
+    expect(withCover.querySelector(".cv-portal-cover-vignette")).not.toBeNull();
+
+    const withoutCover = createPortalEntity({
+      id: "portal-without-cover",
+      targetRoomId: RoomId.ODAM,
+      title: "O'dam",
+      position: { x: 0, y: 1.6, z: -3.2 },
+      rotation: { x: 0, y: 0, z: 0 },
+      accentColor: "#B83A2C",
+    });
+    expect(withoutCover.querySelector(".cv-portal-cover-image")).toBeNull();
+    expect(withoutCover.querySelector(".cv-portal-cover-vignette")).toBeNull();
+  });
+
+  it("generates a soft rectangular border vignette (transparent center, faded edges, no oval radial gradient)", () => {
+    const radialSpy = vi.fn();
+    let capturedImageData: { data: Uint8ClampedArray; width: number; height: number } | null =
+      null;
+    const putImageDataSpy = vi.fn((imgData) => {
+      capturedImageData = imgData;
+    });
+
+    const dataUrl = createPortalVignetteDataUrl({
+      createCanvas: (width: number, height: number) =>
+        ({
+          width,
+          height,
+          getContext: () => ({
+            createRadialGradient: radialSpy,
+            createImageData: (w: number, h: number) => ({
+              width: w,
+              height: h,
+              data: new Uint8ClampedArray(w * h * 4),
+            }),
+            putImageData: putImageDataSpy,
+          }),
+          toDataURL: () => "data:image/png;base64,RECT",
+        }) as unknown as HTMLCanvasElement,
+    });
+
+    expect(dataUrl).toBe("data:image/png;base64,RECT");
+    expect(radialSpy).not.toHaveBeenCalled();
+    expect(putImageDataSpy).toHaveBeenCalledTimes(1);
+    expect(capturedImageData).not.toBeNull();
+
+    const { data, width, height } = capturedImageData!;
+    const alphaAt = (x: number, y: number) => data[(y * width + x) * 4 + 3];
+    // Center stays fully transparent; rectangular edges fade softly without opaque block
+    expect(alphaAt(Math.floor(width / 2), Math.floor(height / 2))).toBe(0);
+    expect(alphaAt(Math.floor(width * 0.3), Math.floor(height * 0.25))).toBe(0);
+    expect(alphaAt(0, Math.floor(height / 2))).toBeGreaterThan(150);
+    expect(alphaAt(0, Math.floor(height / 2))).toBeLessThan(230);
+    expect(alphaAt(Math.floor(width / 2), 0)).toBeGreaterThan(150);
+    expect(alphaAt(Math.floor(width / 2), height - 1)).toBeGreaterThan(150);
   });
 
   it("triggers cv-portal-activated event on click", () => {

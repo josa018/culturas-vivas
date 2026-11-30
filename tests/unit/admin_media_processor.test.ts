@@ -205,4 +205,89 @@ describe("AdminMediaProcessor", () => {
       576,
     );
   });
+
+  it("center-crops arbitrary aspect ratios to 720x1476 image/webp via optimizePortalCoverImage", async () => {
+    const drawImageSpy = vi.fn();
+    const outputBlob = new Blob(["portal-webp"], { type: "image/webp" });
+    let activeDims = { width: 1920, height: 1080 };
+
+    const processor = new AdminMediaProcessor({
+      decodeImage: async () => ({
+        source: {} as CanvasImageSource,
+        width: activeDims.width,
+        height: activeDims.height,
+        cleanup: vi.fn(),
+      }),
+      createCanvas: (width, height) => ({
+        width,
+        height,
+        drawImage: drawImageSpy,
+        toBlob: async () => outputBlob,
+      }),
+    });
+
+    const optimizePortalCoverImage = (
+      processor as unknown as {
+        optimizePortalCoverImage?: (file: Blob) => Promise<{
+          blob: Blob;
+          width: number;
+          height: number;
+          mimeType: string;
+        }>;
+      }
+    ).optimizePortalCoverImage;
+    expect(typeof optimizePortalCoverImage).toBe("function");
+
+    const file = new File(["img"], "cover.jpg", { type: "image/jpeg" });
+
+    // 1. Landscape 1920x1080
+    const resLandscape = await optimizePortalCoverImage!.call(processor, file);
+    expect(resLandscape).toEqual({
+      blob: outputBlob,
+      width: 720,
+      height: 1476,
+      mimeType: "image/webp",
+    });
+    expect(drawImageSpy).toHaveBeenLastCalledWith(
+      expect.anything(),
+      696,
+      0,
+      527,
+      1080,
+      0,
+      0,
+      720,
+      1476,
+    );
+
+    // 2. Square 1000x1000
+    activeDims = { width: 1000, height: 1000 };
+    await optimizePortalCoverImage!.call(processor, file);
+    expect(drawImageSpy).toHaveBeenLastCalledWith(
+      expect.anything(),
+      256,
+      0,
+      488,
+      1000,
+      0,
+      0,
+      720,
+      1476,
+    );
+
+    // 3. Ultra-tall 800x2400
+    activeDims = { width: 800, height: 2400 };
+    await optimizePortalCoverImage!.call(processor, file);
+    expect(drawImageSpy).toHaveBeenLastCalledWith(
+      expect.anything(),
+      0,
+      380,
+      800,
+      1640,
+      0,
+      0,
+      720,
+      1476,
+    );
+  });
 });

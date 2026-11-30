@@ -296,4 +296,17 @@ describe("ScenePreloadManager", () => {
       "https://pub-demo.r2.dev/rooms/wixarika/arte/excluded.webp",
     );
   });
+
+  it("includes configured Lobby portal cover URLs in getCriticalRoomAssets", () => {
+    const provider = {
+      getStandItems: () => [],
+      getPortalCoverUrl: (roomId: RoomId) =>
+        roomId === RoomId.WIXARIKA
+          ? "https://pub-demo.r2.dev/portals/wixarika/cover.webp"
+          : null,
+    } as unknown as RoomMediaProvider;
+
+    const assets = getCriticalRoomAssets(provider, "vr");
+    expect(assets).toContain("https://pub-demo.r2.dev/portals/wixarika/cover.webp");
+  });
 });

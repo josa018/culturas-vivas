@@ -30,6 +30,8 @@ export type StandId = (typeof StandId)[keyof typeof StandId];
 
 export const DEFAULT_ROOM_ID: RoomId = RoomId.LOBBY;
 
+export const MEDIA_DIRTY_VERSION_STORAGE_KEY = "cv_media_dirty_ts";
+
 export const CULTURE_ROOM_IDS: readonly RoomId[] = [
   RoomId.WIXARIKA,
   RoomId.NAAYERI,
@@ -56,6 +58,15 @@ export const ROOM_TITLES: Record<RoomId, string> = {
   [RoomId.NAAYERI]: "Cultura Náayeri",
   [RoomId.ODAM]: "Cultura O'dam",
   [RoomId.MEXICANERO]: "Cultura Mexikan",
+} as const;
+
+export type CultureRoomId = Exclude<RoomId, typeof RoomId.LOBBY>;
+
+export const CULTURE_PORTAL_TITLES: Record<CultureRoomId, string> = {
+  [RoomId.WIXARIKA]: "Wixárika",
+  [RoomId.NAAYERI]: "Náayeri",
+  [RoomId.ODAM]: "O'dam",
+  [RoomId.MEXICANERO]: "Mexikan",
 } as const;
 
 export const STAND_LABELS: Record<StandId, string> = {
@@ -254,28 +265,28 @@ export const ROOM_CATALOG: Record<RoomId, RoomCatalogEntry> = {
       {
         id: "portal-lobby-to-wixarika",
         targetRoomId: RoomId.WIXARIKA,
-        title: ROOM_TITLES[RoomId.WIXARIKA],
+        title: CULTURE_PORTAL_TITLES[RoomId.WIXARIKA],
         angleDeg: -54,
         accentColor: ROOM_PORTAL_ACCENTS[RoomId.WIXARIKA],
       },
       {
         id: "portal-lobby-to-naayeri",
         targetRoomId: RoomId.NAAYERI,
-        title: ROOM_TITLES[RoomId.NAAYERI],
+        title: CULTURE_PORTAL_TITLES[RoomId.NAAYERI],
         angleDeg: -18,
         accentColor: ROOM_PORTAL_ACCENTS[RoomId.NAAYERI],
       },
       {
         id: "portal-lobby-to-odam",
         targetRoomId: RoomId.ODAM,
-        title: ROOM_TITLES[RoomId.ODAM],
+        title: CULTURE_PORTAL_TITLES[RoomId.ODAM],
         angleDeg: 18,
         accentColor: ROOM_PORTAL_ACCENTS[RoomId.ODAM],
       },
       {
         id: "portal-lobby-to-mexicanero",
         targetRoomId: RoomId.MEXICANERO,
-        title: ROOM_TITLES[RoomId.MEXICANERO],
+        title: CULTURE_PORTAL_TITLES[RoomId.MEXICANERO],
         angleDeg: 54,
         accentColor: ROOM_PORTAL_ACCENTS[RoomId.MEXICANERO],
       },
@@ -333,6 +344,27 @@ export function getLobbyReturnTarget(): RoomId {
 
 export function isCultureRoom(roomId: RoomId): boolean {
   return roomId !== RoomId.LOBBY;
+}
+
+export const PORTAL_COVER_ASSET_KIND = "PORTAL_COVER" as const;
+
+export const PORTAL_COVER_DIMENSIONS = {
+  WIDTH_PX: 720,
+  HEIGHT_PX: 1476,
+} as const;
+
+export function buildPortalCoverKeyPrefix(roomId: RoomId): string {
+  return `portals/${roomId.toLowerCase()}/`;
+}
+
+export function isSafePortalCoverObjectKey(
+  key: string,
+  roomId: RoomId,
+): boolean {
+  if (key.includes("..") || key.startsWith("/")) {
+    return false;
+  }
+  return key.startsWith(buildPortalCoverKeyPrefix(roomId));
 }
 
 export type StandPresentationMode = "CAROUSEL" | "STATIC_SINGLE";

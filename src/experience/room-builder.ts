@@ -4,6 +4,7 @@ import {
   EXHIBIT_DIMENSIONS,
   ExhibitMediaType,
   GLB_FALLBACK_COLORS,
+  PORTAL_COVER_VIGNETTE_TOKENS,
   ROOM_DEFINITIONS,
   ROOM_LAYOUT_TOKENS,
   STATION_ARCHITECTURE_TOKENS,
@@ -16,7 +17,11 @@ import {
   RoomId as SharedRoomId,
 } from "../shared/room-catalog";
 import { PARTNER_LOGOS } from "../screens/constants";
-import { createVestibulePartnerCanopyEntity } from "./vestibule-canopy";
+import {
+  createCultureRoomEntranceCanopyEntity,
+  createVestibulePartnerCanopyEntity,
+  createVestibulePortalsHeadingCanopyEntity,
+} from "./vestibule-canopy";
 import { createPortalEntity } from "./components/portal-waypoint";
 import { getSharedInspectionController } from "./components/inspectable";
 import { emptyRoomMediaProvider, type RoomMediaProvider, type StandMediaItem } from "./media-types";
@@ -31,6 +36,56 @@ import {
   createStandPlinthEntity,
 } from "./station-architecture";
 import { disposeObject3DResources } from "./three-disposal";
+
+async function awaitPortalCoverTextures(
+  roomGroup: HTMLElement | null,
+  timeoutMs: number,
+): Promise<void> {
+  if (!roomGroup || typeof roomGroup.querySelectorAll !== "function") {
+    return;
+  }
+  const coverPlanes = Array.from(
+    roomGroup.querySelectorAll<HTMLElement>(".cv-portal-cover-image"),
+  ).filter((el) => {
+    const src = el.getAttribute("src");
+    if (!src || src.trim().length === 0) {
+      return false;
+    }
+    const mesh = (
+      el as unknown as {
+        getObject3D?: (name: string) => { material?: { map?: unknown } } | undefined;
+      }
+    ).getObject3D?.("mesh");
+    return !mesh?.material?.map;
+  });
+
+  if (coverPlanes.length === 0) {
+    return;
+  }
+
+  const waitMs = Math.min(timeoutMs, PORTAL_COVER_VIGNETTE_TOKENS.TEXTURE_WAIT_MAX_MS);
+  await Promise.all(
+    coverPlanes.map(
+      (plane) =>
+        new Promise<void>((resolve) => {
+          let settled = false;
+          const finish = (): void => {
+            if (settled) {
+              return;
+            }
+            settled = true;
+            clearTimeout(timer);
+            plane.removeEventListener("materialtextureloaded", finish);
+            plane.removeEventListener("materialtextureerror", finish);
+            resolve();
+          };
+          const timer = setTimeout(finish, waitMs);
+          plane.addEventListener("materialtextureloaded", finish, { once: true });
+          plane.addEventListener("materialtextureerror", finish, { once: true });
+        }),
+    ),
+  );
+}
 
 export class ExhibitRoomBuilder {
   public static readonly ROOM_CONTAINER_ID = "cv-prototype-room-group";
@@ -138,6 +193,7 @@ export class ExhibitRoomBuilder {
     });
 
     await roomGroupPromise;
+    await awaitPortalCoverTextures(roomGroup, resolvedTimeoutMs);
 
     if (typeof requestAnimationFrame === "function") {
       await new Promise<void>((resolve) => {
@@ -509,12 +565,21 @@ export class ExhibitRoomBuilder {
     }
 
     for (const portal of roomDef.portals) {
-      roomGroup.appendChild(createPortalEntity(portal, preset));
+      const coverImageUrl =
+        mediaProvider.getPortalCoverUrl?.(portal.targetRoomId) ?? null;
+      roomGroup.appendChild(
+        createPortalEntity({ ...portal, coverImageUrl }, preset),
+      );
     }
 
     if (roomDef.id === SharedRoomId.LOBBY) {
       roomGroup.appendChild(
         createVestibulePartnerCanopyEntity(PARTNER_LOGOS, preset),
+      );
+      roomGroup.appendChild(createVestibulePortalsHeadingCanopyEntity(preset));
+    } else {
+      roomGroup.appendChild(
+        createCultureRoomEntranceCanopyEntity(roomDef.title, preset),
       );
     }
 

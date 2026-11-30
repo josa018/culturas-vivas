@@ -1,3 +1,4 @@
+import { PORTAL_COVER_DIMENSIONS } from "../shared/room-catalog";
 import { ADMIN_MEDIA_LIMITS } from "./constants";
 import { relocateMp4MoovToStart } from "./mp4-faststart";
 
@@ -80,6 +81,34 @@ export interface AdminMediaProcessorDeps {
 
 const BYTES_PER_MIB = 1024 * 1024;
 const HALF_SBS_EYE_DIVISOR = 2;
+
+export interface CenterCropRect {
+  readonly sx: number;
+  readonly sy: number;
+  readonly sw: number;
+  readonly sh: number;
+}
+
+export function computeCenterCoverCropRect(
+  srcWidth: number,
+  srcHeight: number,
+  targetWidth: number,
+  targetHeight: number,
+): CenterCropRect {
+  if (srcWidth <= 0 || srcHeight <= 0 || targetWidth <= 0 || targetHeight <= 0) {
+    return { sx: 0, sy: 0, sw: Math.max(1, srcWidth), sh: Math.max(1, srcHeight) };
+  }
+  const srcRatio = srcWidth / srcHeight;
+  const targetRatio = targetWidth / targetHeight;
+  if (srcRatio > targetRatio) {
+    const sw = Math.max(1, Math.round(srcHeight * targetRatio));
+    const sx = Math.max(0, Math.floor((srcWidth - sw) / 2));
+    return { sx, sy: 0, sw, sh: srcHeight };
+  }
+  const sh = Math.max(1, Math.round(srcWidth / targetRatio));
+  const sy = Math.max(0, Math.floor((srcHeight - sh) / 2));
+  return { sx: 0, sy, sw: srcWidth, sh };
+}
 
 export function computeScaledDimensions(
   width: number,
@@ -289,6 +318,46 @@ export class AdminMediaProcessor {
       file,
       ADMIN_MEDIA_LIMITS.MAX_IMAGE_EDGE_PX,
     );
+  }
+
+  public async optimizePortalCoverImage(
+    file: Blob,
+  ): Promise<OptimizedImageResult> {
+    const handle = await this.decodeImage(file);
+    try {
+      const targetWidth = PORTAL_COVER_DIMENSIONS.WIDTH_PX;
+      const targetHeight = PORTAL_COVER_DIMENSIONS.HEIGHT_PX;
+      const crop = computeCenterCoverCropRect(
+        handle.width,
+        handle.height,
+        targetWidth,
+        targetHeight,
+      );
+      const canvas = this.createCanvas(targetWidth, targetHeight);
+      canvas.drawImage(
+        handle.source,
+        crop.sx,
+        crop.sy,
+        crop.sw,
+        crop.sh,
+        0,
+        0,
+        targetWidth,
+        targetHeight,
+      );
+      const blob = await canvas.toBlob(
+        ADMIN_MEDIA_LIMITS.OUTPUT_IMAGE_MIME,
+        ADMIN_MEDIA_LIMITS.IMAGE_WEBP_QUALITY,
+      );
+      return {
+        blob,
+        width: targetWidth,
+        height: targetHeight,
+        mimeType: ADMIN_MEDIA_LIMITS.OUTPUT_IMAGE_MIME,
+      };
+    } finally {
+      handle.cleanup();
+    }
   }
 
   public async optimizePosterImage(

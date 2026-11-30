@@ -52,6 +52,48 @@ export interface SerializedStandMediaItem {
   readonly updatedAt: number;
 }
 
+export interface PortalCoverRow {
+  readonly room_id: string;
+  readonly storage_provider: string;
+  readonly image_key: string;
+  readonly mime_type: string;
+  readonly file_size_bytes: number;
+  readonly width: number | null;
+  readonly height: number | null;
+  readonly updated_at: number;
+}
+
+export interface SerializedPortalCover {
+  readonly roomId: string;
+  readonly imageKey: string;
+  readonly imageUrl: string;
+  readonly mimeType: string;
+  readonly fileSizeBytes: number;
+  readonly width?: number;
+  readonly height?: number;
+  readonly updatedAt: number;
+}
+
+export function serializePortalCoverRow(
+  row: PortalCoverRow,
+  publicBaseUrl: string | undefined,
+): SerializedPortalCover {
+  return {
+    roomId: row.room_id,
+    imageKey: row.image_key,
+    imageUrl: resolvePublicMediaUrl(publicBaseUrl, row.image_key) ?? "",
+    mimeType: row.mime_type,
+    fileSizeBytes: Number(row.file_size_bytes),
+    ...(row.width !== null && row.width !== undefined
+      ? { width: Number(row.width) }
+      : {}),
+    ...(row.height !== null && row.height !== undefined
+      ? { height: Number(row.height) }
+      : {}),
+    updatedAt: Number(row.updated_at),
+  };
+}
+
 export function serializeMediaRow(
   row: MediaCatalogRow,
   publicBaseUrl: string | undefined,
@@ -124,9 +166,23 @@ export function createMediaGetHandler(deps: MediaGetHandlerDeps = {}) {
         return serializeMediaRow(row, baseUrl);
       });
 
+      const coversResult = await db.execute(
+        `SELECT
+           room_id, storage_provider, image_key, mime_type,
+           file_size_bytes, width, height, updated_at
+         FROM room_portal_covers
+         ORDER BY room_id ASC`,
+      );
+      const portalCovers = coversResult.rows.map((raw) => {
+        const row = raw as unknown as PortalCoverRow;
+        storageUsageBytes += Number(row.file_size_bytes ?? 0);
+        return serializePortalCoverRow(row, baseUrl);
+      });
+
       res.setHeader?.("Cache-Control", PUBLIC_MEDIA_CACHE_HEADER);
       res.status(API_HTTP_STATUS.OK).json({
         items,
+        portalCovers,
         storageUsageBytes,
         maxStorageBytes: MEDIA_STORAGE_LIMITS.MAX_TOTAL_BYTES,
       });

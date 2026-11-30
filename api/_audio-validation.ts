@@ -109,7 +109,8 @@ export async function fetchCombinedStorageUsageBytes(
   const res = await db.execute(
     `SELECT (
        (SELECT COALESCE(SUM(file_size_bytes), 0) FROM room_media_items) +
-       (SELECT COALESCE(SUM(file_size_bytes), 0) FROM room_audio_tracks)
+       (SELECT COALESCE(SUM(file_size_bytes), 0) FROM room_audio_tracks) +
+       (SELECT COALESCE(SUM(file_size_bytes), 0) FROM room_portal_covers)
      ) AS usedBytes`,
   );
   return Number(res.rows[0]?.usedBytes ?? 0);

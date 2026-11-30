@@ -7,6 +7,7 @@ import {
 import {
   CULTURE_ROOM_IDS,
   ROOM_CATALOG,
+  ROOM_TITLES,
   RoomId,
   StandId,
 } from "../../shared/room-catalog";
@@ -19,6 +20,7 @@ import type {
   AdminMediaItemRecord,
   AdminMediaState,
   AdminMediaStore,
+  AdminPortalCoverRecord,
   UploadProgressState,
 } from "../media-store";
 import {
@@ -86,9 +88,11 @@ export class MediaManagerWidget {
     null;
   private submitBtnEl: HTMLButtonElement | null = null;
   private listEl: HTMLElement | null = null;
+  private portalCoversGridEl: HTMLElement | null = null;
   private unsubscribe: (() => void) | null = null;
   private editingItemId: string | null = null;
   private confirmingDeleteId: string | null = null;
+  private confirmingPortalDeleteRoomId: RoomId | null = null;
   private posterPreviewObjectUrl: string | null = null;
   private cardCleanupFns: Array<() => void> = [];
 
@@ -478,10 +482,28 @@ export class MediaManagerWidget {
     const listEl = document.createElement("div");
     listEl.className = ADMIN_UI_CLASSES.MEDIA_LIST;
 
+    const portalCoversSection = document.createElement("div");
+    portalCoversSection.className = ADMIN_UI_CLASSES.PORTAL_COVERS_SECTION;
+    portalCoversSection.setAttribute("data-portal-covers-section", "true");
+
+    const portalHeading = document.createElement("h3");
+    portalHeading.className = ADMIN_UI_CLASSES.MEDIA_FIELD_LABEL;
+    portalHeading.textContent = ADMIN_UI_TEXT.PORTAL_COVERS_TITLE;
+
+    const portalSub = document.createElement("p");
+    portalSub.className = ADMIN_UI_CLASSES.MEDIA_FIELD_HINT;
+    portalSub.textContent = ADMIN_UI_TEXT.PORTAL_COVERS_SUBTITLE;
+
+    const portalCoversGrid = document.createElement("div");
+    portalCoversGrid.className = ADMIN_UI_CLASSES.PORTAL_COVERS_GRID;
+
+    portalCoversSection.append(portalHeading, portalSub, portalCoversGrid);
+
     section.append(
       header,
       errorBanner,
       successBanner,
+      portalCoversSection,
       filtersRow,
       form,
       listEl,
@@ -495,6 +517,7 @@ export class MediaManagerWidget {
     this.standSelectEl = standSelect;
     this.submitBtnEl = submitBtn;
     this.listEl = listEl;
+    this.portalCoversGridEl = portalCoversGrid;
 
     this.unsubscribe = this.store.subscribe((state) => {
       this.renderState(state);
@@ -524,7 +547,9 @@ export class MediaManagerWidget {
     this.syncProgressFn = null;
     this.submitBtnEl = null;
     this.listEl = null;
+    this.portalCoversGridEl = null;
     this.confirmingDeleteId = null;
+    this.confirmingPortalDeleteRoomId = null;
     this.editingItemId = null;
   }
 
@@ -577,7 +602,116 @@ export class MediaManagerWidget {
         : ADMIN_UI_TEXT.MEDIA_UPLOAD_BTN;
     }
 
+    this.renderPortalCovers(state.portalCovers, state.isUploading);
     this.renderStandList(this.store.getSelectedItems());
+  }
+
+  private renderPortalCovers(
+    portalCovers: readonly AdminPortalCoverRecord[],
+    isUploading: boolean,
+  ): void {
+    if (!this.portalCoversGridEl) {
+      return;
+    }
+
+    const coverByRoom = new Map(portalCovers.map((c) => [c.roomId, c]));
+    const cards = CULTURE_ROOM_IDS.map((roomId) => {
+      const card = document.createElement("article");
+      card.className = ADMIN_UI_CLASSES.PORTAL_COVER_CARD;
+      card.setAttribute("data-portal-room", roomId);
+
+      const title = document.createElement("strong");
+      title.className = ADMIN_UI_CLASSES.MEDIA_FIELD_LABEL;
+      title.textContent = ROOM_TITLES[roomId];
+
+      const existing = coverByRoom.get(roomId);
+      const previewEl = document.createElement("div");
+      previewEl.className = ADMIN_UI_CLASSES.PORTAL_COVER_PREVIEW;
+      if (existing) {
+        const img = document.createElement("img");
+        img.src = existing.imageUrl;
+        img.alt = ROOM_TITLES[roomId];
+        previewEl.appendChild(img);
+      } else {
+        const empty = document.createElement("span");
+        empty.className = ADMIN_UI_CLASSES.PORTAL_COVER_EMPTY;
+        empty.textContent = ADMIN_UI_TEXT.PORTAL_COVER_EMPTY;
+        previewEl.appendChild(empty);
+      }
+
+      const filePicker = createModernFileInput({
+        id: `cv-portal-cover-file-${roomId.toLowerCase()}`,
+        accept: "image/jpeg,image/png,image/webp",
+        dataAttrName: "data-portal-cover-input",
+        dataAttrValue: roomId,
+      });
+      filePicker.input.disabled = isUploading;
+      filePicker.input.addEventListener("change", () => {
+        const file = filePicker.input.files?.[0];
+        if (!file) {
+          return;
+        }
+        this.confirmingPortalDeleteRoomId = null;
+        void this.store.uploadPortalCover(roomId, file).finally(() => {
+          filePicker.input.value = "";
+          filePicker.syncFileName();
+        });
+      });
+
+      const actions = document.createElement("div");
+      actions.className = ADMIN_UI_CLASSES.MEDIA_ITEM_ACTIONS;
+
+      if (existing) {
+        if (this.confirmingPortalDeleteRoomId === roomId) {
+          const confirmWrap = document.createElement("div");
+          confirmWrap.className = ADMIN_UI_CLASSES.DELETE_CONFIRM_GROUP;
+          const prompt = document.createElement("span");
+          prompt.textContent = ADMIN_UI_TEXT.PORTAL_COVER_REMOVE_PROMPT;
+          const confirmBtn = document.createElement("button");
+          confirmBtn.type = "button";
+          confirmBtn.className = ADMIN_UI_CLASSES.BUTTON_DANGER;
+          confirmBtn.setAttribute("data-action", "confirm-remove-portal-cover");
+          confirmBtn.textContent = ADMIN_UI_TEXT.PORTAL_COVER_REMOVE_CONFIRM;
+          confirmBtn.addEventListener("click", () => {
+            this.confirmingPortalDeleteRoomId = null;
+            void this.store.deletePortalCover(roomId);
+          });
+          const cancelBtn = document.createElement("button");
+          cancelBtn.type = "button";
+          cancelBtn.setAttribute("data-action", "cancel-remove-portal-cover");
+          cancelBtn.textContent = ADMIN_UI_TEXT.MEDIA_CANCEL_BTN;
+          cancelBtn.addEventListener("click", () => {
+            this.confirmingPortalDeleteRoomId = null;
+            this.renderPortalCovers(
+              this.store.getState().portalCovers,
+              this.store.getState().isUploading,
+            );
+          });
+          confirmWrap.append(prompt, confirmBtn, cancelBtn);
+          actions.appendChild(confirmWrap);
+        } else {
+          const removeBtn = document.createElement("button");
+          removeBtn.type = "button";
+          removeBtn.className = ADMIN_UI_CLASSES.BUTTON_DANGER;
+          removeBtn.setAttribute("data-action", "remove-portal-cover");
+          removeBtn.textContent = ADMIN_UI_TEXT.PORTAL_COVER_REMOVE_BTN;
+          removeBtn.disabled = isUploading;
+          removeBtn.addEventListener("click", () => {
+            this.confirmingPortalDeleteRoomId = roomId;
+            this.renderPortalCovers(
+              this.store.getState().portalCovers,
+              this.store.getState().isUploading,
+            );
+          });
+          actions.appendChild(removeBtn);
+        }
+      }
+
+      card.append(title, previewEl, filePicker.wrapper, actions);
+      return card;
+    });
+
+    this.portalCoversGridEl.replaceChildren(...cards);
   }
 
   private clearCardCleanups(): void {

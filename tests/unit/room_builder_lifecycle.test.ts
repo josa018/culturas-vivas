@@ -472,4 +472,109 @@ describe("ExhibitRoomBuilder Lifecycle", () => {
     const wixarikaRoom = ExhibitRoomBuilder.mountRoom(scene, RoomId.WIXARIKA, "vr");
     expect(wixarikaRoom.querySelector("#cv-vestibule-partner-canopy")).toBeNull();
   });
+
+  it("mounts non-clickable 'Culturas Vivas de Nayarit' heading canopy overhead in LOBBY -Z portal arc only", () => {
+    const scene = document.createElement("a-scene");
+    const lobbyRoom = ExhibitRoomBuilder.mountRoom(scene, RoomId.LOBBY, "vr");
+
+    const portalsCanopy = lobbyRoom.querySelector("#cv-vestibule-portals-canopy");
+    expect(portalsCanopy).not.toBeNull();
+    const posParts = (portalsCanopy?.getAttribute("position") ?? "0 0 0")
+      .split(/\s+/)
+      .map(Number);
+    expect(posParts[1]).toBeGreaterThan(3.16);
+    expect(posParts[2]).toBeLessThan(0);
+    const rotParts = (portalsCanopy?.getAttribute("rotation") ?? "0 0 0")
+      .split(/\s+/)
+      .map(Number);
+    expect(rotParts[0]).toBeGreaterThan(0);
+    expect(rotParts[1]).toBe(0);
+    expect(portalsCanopy?.classList.contains("clickable")).toBe(false);
+    expect(portalsCanopy?.querySelectorAll(".clickable")).toHaveLength(0);
+
+    const headingText = portalsCanopy?.querySelector("[cv-canvas-text]");
+    expect(headingText).not.toBeNull();
+    expect(headingText?.getAttribute("value")).toBe("Culturas Vivas de Nayarit");
+
+    const wixarikaRoom = ExhibitRoomBuilder.mountRoom(scene, RoomId.WIXARIKA, "vr");
+    expect(wixarikaRoom.querySelector("#cv-vestibule-portals-canopy")).toBeNull();
+  });
+
+  it("mounts non-clickable room entrance confirmation canopy overhead in cultural rooms -Z sightline and omits in LOBBY", () => {
+    const scene = document.createElement("a-scene");
+    const lobbyRoom = ExhibitRoomBuilder.mountRoom(scene, RoomId.LOBBY, "vr");
+    expect(lobbyRoom.querySelector("#cv-room-entrance-canopy")).toBeNull();
+
+    for (const [roomId, expectedTitle] of [
+      [RoomId.WIXARIKA, "Cultura Wixárika"],
+      [RoomId.NAAYERI, "Cultura Náayeri"],
+      [RoomId.ODAM, "Cultura O'dam"],
+      [RoomId.MEXICANERO, "Cultura Mexikan"],
+    ] as const) {
+      const cultureRoom = ExhibitRoomBuilder.mountRoom(scene, roomId, "vr");
+      const canopy = cultureRoom.querySelector("#cv-room-entrance-canopy");
+      expect(canopy).not.toBeNull();
+      expect(canopy?.getAttribute("position")).toBe("0 3.45 -2.25");
+      expect(canopy?.getAttribute("rotation")).toBe("30 0 0");
+      expect(canopy?.classList.contains("clickable")).toBe(false);
+      expect(canopy?.querySelectorAll(".clickable")).toHaveLength(0);
+      expect(canopy?.querySelector("[cv-canvas-text]")?.getAttribute("value")).toBe(
+        expectedTitle,
+      );
+    }
+  });
+
+  it("wires RoomMediaProvider.getPortalCoverUrl into LOBBY portal entities", () => {
+    const scene = document.createElement("a-scene");
+    const mediaProvider: RoomMediaProvider = {
+      getStandItems: () => [],
+      getPortalCoverUrl: (roomId) =>
+        roomId === RoomId.WIXARIKA
+          ? "https://cdn.example.com/portals/wixarika.webp"
+          : null,
+    } as RoomMediaProvider & { getPortalCoverUrl: (r: RoomId) => string | null };
+
+    const lobbyRoom = ExhibitRoomBuilder.mountRoom(
+      scene,
+      RoomId.LOBBY,
+      "vr",
+      mediaProvider,
+    );
+
+    const wixarikaPortal = lobbyRoom.querySelector("#portal-lobby-to-wixarika");
+    const odamPortal = lobbyRoom.querySelector("#portal-lobby-to-odam");
+    expect(
+      wixarikaPortal?.querySelector(".cv-portal-cover-image")?.getAttribute("src"),
+    ).toBe("https://cdn.example.com/portals/wixarika.webp");
+    expect(odamPortal?.querySelector(".cv-portal-cover-image")).toBeNull();
+  });
+
+  it("waitForRoomReady awaits portal cover materialtextureloaded before resolving", async () => {
+    (globalThis as unknown as { AFRAME: unknown }).AFRAME = {};
+    const roomGroup = document.createElement("a-entity") as HTMLElement & {
+      hasLoaded: boolean;
+    };
+    roomGroup.hasLoaded = true;
+
+    const coverPlane = document.createElement("a-plane");
+    coverPlane.setAttribute("class", "cv-portal-cover-image");
+    coverPlane.setAttribute("src", "https://cdn.example.com/portals/wixarika.webp");
+    roomGroup.appendChild(coverPlane);
+
+    let resolved = false;
+    const readyPromise = ExhibitRoomBuilder.waitForRoomReady(roomGroup, null, 2000).then(
+      (res) => {
+        resolved = true;
+        return res;
+      },
+    );
+
+    await vi.advanceTimersByTimeAsync(100);
+    expect(resolved).toBe(false);
+
+    coverPlane.dispatchEvent(new Event("materialtextureloaded"));
+    await vi.runAllTimersAsync();
+    expect(await readyPromise).toBe(true);
+    expect(resolved).toBe(true);
+  });
 });

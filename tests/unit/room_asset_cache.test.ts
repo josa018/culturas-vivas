@@ -137,4 +137,26 @@ describe("RoomAssetCache", () => {
     const fallbackOk = await cache.ensureRoomAssets(RoomId.NAAYERI, failingProvider);
     expect(fallbackOk).toBe(true);
   });
+
+  it("preloads configured portal cover URLs when entering LOBBY via ensureRoomAssets", async () => {
+    const loadedUrls: string[] = [];
+    const cache = new RoomAssetCache({
+      preloadImage: async (url) => {
+        loadedUrls.push(url);
+        return true;
+      },
+    });
+
+    const provider: RoomMediaProvider = {
+      getStandItems: () => [],
+      getPortalCoverUrl: (roomId) =>
+        roomId === RoomId.WIXARIKA
+          ? "https://cdn.example.com/portals/wixarika.webp"
+          : null,
+    };
+
+    const ok = await cache.ensureRoomAssets(RoomId.LOBBY, provider);
+    expect(ok).toBe(true);
+    expect(loadedUrls).toContain("https://cdn.example.com/portals/wixarika.webp");
+  });
 });

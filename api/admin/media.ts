@@ -16,8 +16,10 @@ import {
   MEDIA_STORAGE_LIMITS,
   MIME_TO_EXTENSION,
   validateMediaRecordCreate,
+  validatePortalCoverUpsert,
   validateQuotaCapacity,
 } from "../_media-validation.js";
+import { fetchCombinedStorageUsageBytes } from "../_audio-validation.js";
 import {
   buildSafeDownloadFilename,
   createMediaStorageProviderFromEnv,
@@ -25,11 +27,19 @@ import {
   type MediaStorageProvider,
 } from "../_storage.js";
 import {
+  PORTAL_COVER_ASSET_KIND,
+  isCultureRoom,
+  isValidRoomId,
   isValidRoomStand,
   type RoomId,
   type StandId,
 } from "../../src/shared/room-catalog.js";
-import { serializeMediaRow, type MediaCatalogRow } from "../media.js";
+import {
+  serializeMediaRow,
+  serializePortalCoverRow,
+  type MediaCatalogRow,
+  type PortalCoverRow,
+} from "../media.js";
 
 export interface AdminMediaHandlerDeps {
   readonly resolveDb?: () => Client;
@@ -66,10 +76,7 @@ function resolveRecordId(
 }
 
 async function fetchStorageUsageBytes(db: Client): Promise<number> {
-  const usageRes = await db.execute(
-    "SELECT COALESCE(SUM(file_size_bytes), 0) AS usedBytes FROM room_media_items",
-  );
-  return Number(usageRes.rows[0]?.usedBytes ?? 0);
+  return fetchCombinedStorageUsageBytes(db);
 }
 
 export function createAdminMediaHandler(deps: AdminMediaHandlerDeps = {}) {
@@ -150,9 +157,23 @@ export function createAdminMediaHandler(deps: AdminMediaHandlerDeps = {}) {
       return serializeMediaRow(row, baseUrl);
     });
 
+    const coversRes = await db.execute(
+      `SELECT
+         room_id, storage_provider, image_key, mime_type,
+         file_size_bytes, width, height, updated_at
+       FROM room_portal_covers
+       ORDER BY room_id ASC`,
+    );
+    const portalCovers = coversRes.rows.map((raw) => {
+      const row = raw as unknown as PortalCoverRow;
+      storageUsageBytes += Number(row.file_size_bytes ?? 0);
+      return serializePortalCoverRow(row, baseUrl);
+    });
+
     res.setHeader?.("Cache-Control", "no-store");
     res.status(API_HTTP_STATUS.OK).json({
       items,
+      portalCovers,
       storageUsageBytes,
       maxStorageBytes: MEDIA_STORAGE_LIMITS.MAX_TOTAL_BYTES,
     });
@@ -166,6 +187,97 @@ export function createAdminMediaHandler(deps: AdminMediaHandlerDeps = {}) {
     if (!body) {
       res.status(API_HTTP_STATUS.BAD_REQUEST).json({
         error: "Request body must be a JSON object.",
+      });
+      return;
+    }
+
+    if (body.assetKind === PORTAL_COVER_ASSET_KIND) {
+      const coverValidation = validatePortalCoverUpsert({
+        roomId: body.roomId,
+        imageKey: body.imageKey,
+        mimeType: body.mimeType,
+        fileSizeBytes: body.fileSizeBytes,
+        width: body.width,
+        height: body.height,
+      });
+      if (!coverValidation.ok) {
+        res
+          .status(coverValidation.status)
+          .json({ error: coverValidation.error });
+        return;
+      }
+
+      const v = coverValidation.value;
+      const db = resolveDb();
+      const existingCoverRes = await db.execute({
+        sql: "SELECT image_key, file_size_bytes FROM room_portal_covers WHERE room_id = ?",
+        args: [v.roomId],
+      });
+      const existingKey = existingCoverRes.rows[0]?.image_key
+        ? String(existingCoverRes.rows[0].image_key)
+        : null;
+      const existingSize = Number(
+        existingCoverRes.rows[0]?.file_size_bytes ?? 0,
+      );
+
+      const currentUsage = await fetchStorageUsageBytes(db);
+      const quota = validateQuotaCapacity(
+        Math.max(0, currentUsage - existingSize),
+        v.fileSizeBytes,
+      );
+      if (!quota.ok) {
+        res.status(quota.status).json({ error: quota.error });
+        return;
+      }
+
+      const timestampMs = now();
+      const storageProvider = resolveStorage().getProviderId();
+
+      await db.execute({
+        sql: `INSERT INTO room_portal_covers (
+                room_id, storage_provider, image_key, mime_type,
+                file_size_bytes, width, height, updated_at
+              ) VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+              ON CONFLICT(room_id) DO UPDATE SET
+                storage_provider = excluded.storage_provider,
+                image_key = excluded.image_key,
+                mime_type = excluded.mime_type,
+                file_size_bytes = excluded.file_size_bytes,
+                width = excluded.width,
+                height = excluded.height,
+                updated_at = excluded.updated_at`,
+        args: [
+          v.roomId,
+          storageProvider,
+          v.imageKey,
+          v.mimeType,
+          v.fileSizeBytes,
+          v.width,
+          v.height,
+          timestampMs,
+        ],
+      });
+
+      if (existingKey && existingKey !== v.imageKey) {
+        await resolveStorage().deleteObject(existingKey);
+      }
+
+      const savedRow: PortalCoverRow = {
+        room_id: v.roomId,
+        storage_provider: storageProvider,
+        image_key: v.imageKey,
+        mime_type: v.mimeType,
+        file_size_bytes: v.fileSizeBytes,
+        width: v.width,
+        height: v.height,
+        updated_at: timestampMs,
+      };
+
+      res.status(API_HTTP_STATUS.CREATED).json({
+        portalCover: serializePortalCoverRow(savedRow, resolvePublicBaseUrl()),
+        storageUsageBytes:
+          Math.max(0, currentUsage - existingSize) + v.fileSizeBytes,
+        maxStorageBytes: MEDIA_STORAGE_LIMITS.MAX_TOTAL_BYTES,
       });
       return;
     }
@@ -515,6 +627,42 @@ export function createAdminMediaHandler(deps: AdminMediaHandlerDeps = {}) {
     req: ServerlessRequest,
     res: ServerlessResponse,
   ): Promise<void> {
+    const portalRoomId = extractQueryParam(req, "portalRoomId");
+    if (portalRoomId !== null) {
+      const cleanRoomId = portalRoomId.trim();
+      if (!isValidRoomId(cleanRoomId) || !isCultureRoom(cleanRoomId)) {
+        res.status(API_HTTP_STATUS.BAD_REQUEST).json({
+          error: "Invalid cultural roomId for portal cover delete.",
+        });
+        return;
+      }
+
+      const db = resolveDb();
+      const existingRes = await db.execute({
+        sql: "SELECT image_key FROM room_portal_covers WHERE room_id = ?",
+        args: [cleanRoomId],
+      });
+      const existingKey = existingRes.rows[0]?.image_key
+        ? String(existingRes.rows[0].image_key)
+        : null;
+      if (existingKey) {
+        await resolveStorage().deleteObject(existingKey);
+      }
+      await db.execute({
+        sql: "DELETE FROM room_portal_covers WHERE room_id = ?",
+        args: [cleanRoomId],
+      });
+
+      const storageUsageBytes = await fetchStorageUsageBytes(db);
+      res.status(API_HTTP_STATUS.OK).json({
+        ok: true,
+        roomId: cleanRoomId,
+        storageUsageBytes,
+        maxStorageBytes: MEDIA_STORAGE_LIMITS.MAX_TOTAL_BYTES,
+      });
+      return;
+    }
+
     const queryId = extractQueryParam(req, "id");
     const bodyObj = !queryId ? parseJsonObjectBody(req.body) : null;
     const id =

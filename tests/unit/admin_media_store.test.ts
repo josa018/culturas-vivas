@@ -681,4 +681,114 @@ describe("AdminMediaStore", () => {
     store.setSelection(RoomId.LOBBY, StandId.BIENVENIDA);
     expect(store.getState().selectedRoomId).toBe(RoomId.WIXARIKA);
   });
+
+  it("hydrates, uploads (720x1476), and deletes cultural portalCovers via AdminMediaStore", async () => {
+    const portalBlob = new Blob(["portal-cover"], { type: "image/webp" });
+    (processor as unknown as { optimizePortalCoverImage?: unknown }).optimizePortalCoverImage =
+      vi.fn(async () => ({
+        blob: portalBlob,
+        width: 720,
+        height: 1476,
+        mimeType: "image/webp" as const,
+      }));
+
+    (fetcher.get as ReturnType<typeof vi.fn>).mockResolvedValueOnce({
+      items: [],
+      portalCovers: [
+        {
+          roomId: RoomId.NAAYERI,
+          imageKey: "portals/naayeri/old.webp",
+          imageUrl: "https://pub.r2.dev/portals/naayeri/old.webp",
+          mimeType: "image/webp",
+          fileSizeBytes: 50_000,
+          width: 720,
+          height: 1476,
+          updatedAt: 1000,
+        },
+      ],
+      storageUsageBytes: 50_000,
+      maxStorageBytes: 8_589_934_592,
+    });
+
+    (fetcher.post as ReturnType<typeof vi.fn>)
+      .mockResolvedValueOnce({
+        media: {
+          key: "portals/wixarika/cover-1.webp",
+          uploadUrl: "https://r2.example.com/portals/wixarika/cover-1.webp",
+          headers: { "Content-Type": "image/webp", "Content-Length": "12" },
+        },
+      })
+      .mockResolvedValueOnce({
+        portalCover: {
+          roomId: RoomId.WIXARIKA,
+          imageKey: "portals/wixarika/cover-1.webp",
+          imageUrl: "https://pub.r2.dev/portals/wixarika/cover-1.webp",
+          mimeType: "image/webp",
+          fileSizeBytes: 12,
+          width: 720,
+          height: 1476,
+          updatedAt: 2000,
+        },
+        storageUsageBytes: 50_012,
+      });
+
+    (fetcher.delete as ReturnType<typeof vi.fn>).mockResolvedValueOnce({
+      ok: true,
+      roomId: RoomId.WIXARIKA,
+      storageUsageBytes: 50_000,
+    });
+
+    const store = new AdminMediaStore({
+      fetcher,
+      getToken: () => "jwt-token",
+      onUnauthorized,
+      processor,
+    });
+
+    await store.fetchCatalog();
+    const stateAfterFetch = store.getState() as unknown as {
+      portalCovers?: Array<{ roomId: RoomId }>;
+    };
+    expect(stateAfterFetch.portalCovers).toHaveLength(1);
+
+    const uploadFn = (
+      store as unknown as {
+        uploadPortalCover?: (roomId: RoomId, file: Blob) => Promise<void>;
+      }
+    ).uploadPortalCover;
+    const deleteFn = (
+      store as unknown as {
+        deletePortalCover?: (roomId: RoomId) => Promise<void>;
+      }
+    ).deletePortalCover;
+
+    expect(typeof uploadFn).toBe("function");
+    expect(typeof deleteFn).toBe("function");
+
+    await uploadFn!.call(
+      store,
+      RoomId.WIXARIKA,
+      new File(["raw"], "wix.png", { type: "image/png" }),
+    );
+    expect(fetcher.putBinary).toHaveBeenCalledWith(
+      "https://r2.example.com/portals/wixarika/cover-1.webp",
+      portalBlob,
+      expect.objectContaining({ "Content-Type": "image/webp" }),
+      expect.any(Function),
+    );
+    expect(
+      (store.getState() as unknown as { portalCovers: Array<{ roomId: RoomId }> })
+        .portalCovers.map((c) => c.roomId),
+    ).toContain(RoomId.WIXARIKA);
+
+    await deleteFn!.call(store, RoomId.WIXARIKA);
+    expect(fetcher.delete).toHaveBeenCalledWith(
+      `${ADMIN_MEDIA_ENDPOINTS.MEDIA}?portalRoomId=${RoomId.WIXARIKA}`,
+      { Authorization: "Bearer jwt-token" },
+    );
+    expect(
+      (store.getState() as unknown as { portalCovers: Array<{ roomId: RoomId }> })
+        .portalCovers.map((c) => c.roomId),
+    ).not.toContain(RoomId.WIXARIKA);
+  });
 });

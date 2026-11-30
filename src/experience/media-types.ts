@@ -40,6 +40,7 @@ export interface StandMediaItem {
  */
 export interface RoomMediaProvider {
   getStandItems(roomId: RoomId, standId: StandId): readonly StandMediaItem[];
+  getPortalCoverUrl?(roomId: RoomId): string | null;
 }
 
 /**
@@ -48,6 +49,10 @@ export interface RoomMediaProvider {
 export class EmptyRoomMediaProvider implements RoomMediaProvider {
   public getStandItems(_roomId: RoomId, _standId: StandId): readonly StandMediaItem[] {
     return [];
+  }
+
+  public getPortalCoverUrl(_roomId: RoomId): string | null {
+    return null;
   }
 }
 

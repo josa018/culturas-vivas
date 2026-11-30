@@ -38,10 +38,10 @@ describe("Culture Room Catalog & Polar Layout", () => {
       RoomId.MEXICANERO,
     ]);
     expect(lobby.portals.map((p) => p.title)).toEqual([
-      "Cultura Wixárika",
-      "Cultura Náayeri",
-      "Cultura O'dam",
-      "Cultura Mexikan",
+      "Wixárika",
+      "Náayeri",
+      "O'dam",
+      "Mexikan",
     ]);
 
     for (const cultureId of [

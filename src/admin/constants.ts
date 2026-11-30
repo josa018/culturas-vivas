@@ -143,6 +143,11 @@ export const ADMIN_UI_CLASSES = {
   AUDIO_MODE_SELECT: "cv-admin-audio-mode",
   AUDIO_PLAYER_PREVIEW: "cv-admin-audio-preview",
   AUDIO_TRACK_CARD: "cv-admin-audio-item",
+  PORTAL_COVERS_SECTION: "cv-admin-portal-covers",
+  PORTAL_COVERS_GRID: "cv-admin-portal-covers-grid",
+  PORTAL_COVER_CARD: "cv-admin-portal-cover-card",
+  PORTAL_COVER_PREVIEW: "cv-admin-portal-cover-preview",
+  PORTAL_COVER_EMPTY: "cv-admin-portal-cover-empty",
 } as const;
 
 export const ADMIN_HTTP_ERROR_TEXT = {
@@ -322,6 +327,17 @@ export const ADMIN_UI_TEXT = {
   MEDIA_SUCCESS_POSTER: "Portada del video actualizada.",
   MEDIA_SUCCESS_DOWNLOAD: "Descarga iniciada.",
   MEDIA_ERROR_DOWNLOAD: "No se pudo preparar la descarga del archivo.",
+  PORTAL_COVERS_TITLE: "Portadas de Portales",
+  PORTAL_COVERS_SUBTITLE:
+    "Imagen de fondo difuminada en cada puerta del Vestíbulo. Se recorta al centro automáticamente a 720 × 1476 px (vertical).",
+  PORTAL_COVER_EMPTY: "Sin portada (usa fondo oscuro del portal)",
+  PORTAL_COVER_UPLOAD_BTN: "Subir portada",
+  PORTAL_COVER_REPLACE_BTN: "Cambiar portada",
+  PORTAL_COVER_REMOVE_BTN: "Quitar",
+  PORTAL_COVER_REMOVE_PROMPT: "¿Quitar portada?",
+  PORTAL_COVER_REMOVE_CONFIRM: "Sí, quitar",
+  PORTAL_COVER_SUCCESS_UPLOAD: "Portada del portal actualizada.",
+  PORTAL_COVER_SUCCESS_DELETE: "Portada del portal eliminada.",
 
   // Room Music Playlists CMS
   AUDIO_SECTION_TITLE: "Música Ambiental para las Salas",
