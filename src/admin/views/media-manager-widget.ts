@@ -4,7 +4,12 @@ import {
   isVideoMediaType,
   type StandMediaType,
 } from "../../experience/media-types";
-import { ROOM_CATALOG, RoomId, StandId } from "../../shared/room-catalog";
+import {
+  CULTURE_ROOM_IDS,
+  ROOM_CATALOG,
+  RoomId,
+  StandId,
+} from "../../shared/room-catalog";
 import {
   ADMIN_MEDIA_LIMITS,
   ADMIN_UI_CLASSES,
@@ -140,7 +145,8 @@ export class MediaManagerWidget {
     roomSelect.className = ADMIN_UI_CLASSES.INPUT_TEXT;
     roomSelect.setAttribute("data-media-filter", "room");
 
-    for (const roomEntry of Object.values(ROOM_CATALOG)) {
+    for (const roomId of CULTURE_ROOM_IDS) {
+      const roomEntry = ROOM_CATALOG[roomId];
       const opt = document.createElement("option");
       opt.value = roomEntry.id;
       opt.textContent = roomEntry.title;

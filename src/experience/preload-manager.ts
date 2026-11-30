@@ -3,7 +3,12 @@
  * Coordinates preloading of critical assets and WebGL scene readiness.
  */
 
-import { DEFAULT_ROOM_ID, ROOM_CATALOG } from "../shared/room-catalog";
+import {
+  DEFAULT_ROOM_ID,
+  ROOM_CATALOG,
+  getStaticStandItems,
+} from "../shared/room-catalog";
+import { PARTNER_LOGOS } from "../screens/constants";
 import {
   emptyRoomMediaProvider,
   isVideoMediaType,
@@ -11,16 +16,25 @@ import {
 } from "./media-types";
 
 /**
- * Resolves only the active Lobby cover/poster assets needed for Splash preload.
+ * Resolves only the active Lobby cover/poster assets and partner logos needed for Splash preload.
  */
 export function getCriticalRoomAssets(
   mediaProvider: RoomMediaProvider = emptyRoomMediaProvider,
+  viewMode: string = "vr",
 ): string[] {
   const lobbyEntry = ROOM_CATALOG[DEFAULT_ROOM_ID];
   const uniqueAssets = new Set<string>();
 
   for (const stand of lobbyEntry.stands) {
-    const items = mediaProvider.getStandItems(DEFAULT_ROOM_ID, stand.standId);
+    const staticItems = getStaticStandItems(
+      DEFAULT_ROOM_ID,
+      stand.standId,
+      viewMode,
+    );
+    const items =
+      staticItems.length > 0
+        ? staticItems
+        : mediaProvider.getStandItems(DEFAULT_ROOM_ID, stand.standId);
     const coverItem = items[0];
     if (!coverItem) {
       continue;
@@ -34,6 +48,10 @@ export function getCriticalRoomAssets(
     if (coverUrl) {
       uniqueAssets.add(coverUrl);
     }
+  }
+
+  for (const partner of PARTNER_LOGOS) {
+    uniqueAssets.add(partner.src);
   }
 
   return Array.from(uniqueAssets);

@@ -168,6 +168,9 @@ export const MEDIA_CLIENT_CONSTANTS = {
 export const STAND_DIMENSIONS = {
   MAX_MEDIA_WIDTH_M: 1.5,
   MAX_MEDIA_HEIGHT_M: 0.95,
+  STATIC_MAX_MEDIA_WIDTH_M: 1.88,
+  STATIC_MAX_MEDIA_HEIGHT_M: 1.19,
+  STATIC_FRAME_OFFSET_Y_M: 0.12,
   FRAME_PADDING_M: 0.08,
   HEADER_HEIGHT_M: 0.28,
   CONTROL_BTN_SIZE_M: 0.16,
@@ -502,7 +505,7 @@ export const VR_HUD_DICTIONARY = {
   RETICLE_FUSE_SLOW_LABEL: "2.5 s",
   RETICLE_IDLE_HIDE_LABEL: "Reposo: Ocultar",
   RETICLE_IDLE_DIM_LABEL: "Reposo: Atenuar",
-  RETURN_LOBBY_LABEL: "Volver al Lobby",
+  RETURN_LOBBY_LABEL: "Volver al Vestíbulo",
   DISMISS_LABEL: "✕",
 } as const;
 
@@ -750,4 +753,32 @@ export const STATION_ARCHITECTURE_TOKENS = {
   PORTAL_PILLAR_GROUND_DROP_Y: -1.6,
   PORTAL_FLUTED_SEGMENTS: 12,
   CONTACT_SHADOW_CLEARANCE_M: 0.02,
+} as const;
+
+export const VESTIBULE_CANOPY_TOKENS = {
+  CONTAINER_ID: "cv-vestibule-partner-canopy",
+  ELEVATION_Y_M: 3.45,
+  OFFSET_Z_M: 2.25,
+  TILT_X_DEG: 30,
+  YAW_Y_DEG: 180,
+  WIDTH_M: 2.95,
+  HEIGHT_M: 0.78,
+  DEPTH_M: 0.06,
+  TRIM_HEIGHT_M: 0.055,
+  TRIM_DEPTH_M: 0.075,
+  PANEL_COLOR: "#0B0F17",
+  PANEL_OPACITY: 0.92,
+  EMBLEM_HALO_RADIUS_M: 0.27,
+  EMBLEM_HALO_COLOR: "#CBD5E1",
+  EMBLEM_HALO_OPACITY: 0.22,
+  LOGO_Z_OFFSET_M: 0.04,
+  HALO_Z_OFFSET_M: 0.035,
+  SUSPENSION_ROD_HEIGHT_M: 0.85,
+  SUSPENSION_ROD_RADIUS_M: 0.015,
+  SUSPENSION_ROD_X_M: 1.2,
+  LOGO_SLOTS: {
+    wide: { x: -0.7, y: 0, width: 1.16, height: 0.2 },
+    horizontal: { x: 0.32, y: 0, width: 0.68, height: 0.27 },
+    emblem: { x: 1.02, y: 0, width: 0.4, height: 0.4 },
+  },
 } as const;

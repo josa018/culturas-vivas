@@ -1,5 +1,5 @@
 import {
-  isValidRoomStand,
+  isEditableMediaStand,
   type RoomId,
   type StandId,
 } from "../src/shared/room-catalog.js";
@@ -201,7 +201,7 @@ export function validatePosterPresignRequest(
   if (
     typeof input.roomId !== "string" ||
     typeof input.standId !== "string" ||
-    !isValidRoomStand(input.roomId, input.standId)
+    !isEditableMediaStand(input.roomId, input.standId)
   ) {
     return {
       ok: false,
@@ -249,7 +249,7 @@ export function validatePresignRequest(
   if (
     typeof input.roomId !== "string" ||
     typeof input.standId !== "string" ||
-    !isValidRoomStand(input.roomId, input.standId)
+    !isEditableMediaStand(input.roomId, input.standId)
   ) {
     return {
       ok: false,
@@ -345,7 +345,7 @@ export function validateMediaRecordCreate(
   if (
     typeof input.roomId !== "string" ||
     typeof input.standId !== "string" ||
-    !isValidRoomStand(input.roomId, input.standId)
+    !isEditableMediaStand(input.roomId, input.standId)
   ) {
     return {
       ok: false,

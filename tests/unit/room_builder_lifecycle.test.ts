@@ -8,8 +8,10 @@ import {
   InspectionState,
   ROOM_DEFINITIONS,
   ROOM_PORTAL_ACCENTS,
+  VESTIBULE_CANOPY_TOKENS,
 } from "../../src/experience/constants";
-import { StandId } from "../../src/shared/room-catalog";
+import { PARTNER_LOGOS } from "../../src/screens/constants";
+import { StandId, VESTIBULE_STATIC_ASSETS } from "../../src/shared/room-catalog";
 import type { RoomMediaProvider, StandMediaItem } from "../../src/experience/media-types";
 import {
   getSharedVideoController,
@@ -376,5 +378,98 @@ describe("ExhibitRoomBuilder Lifecycle", () => {
     expect(inspection.getState()).toBe(InspectionState.IDLE);
     expect(inspection.getActiveExhibit()).toBeNull();
     expect(ExhibitRoomBuilder.getActiveRoomId()).toBe(DEFAULT_ROOM_ID);
+  });
+
+  it("mounts static Vestibule stands with mode-specific assets regardless of dynamic RoomMediaProvider overrides", () => {
+    const scene = document.createElement("a-scene");
+    const overridingProvider: RoomMediaProvider = {
+      getStandItems: () => [
+        {
+          id: "override-1",
+          roomId: RoomId.LOBBY,
+          standId: StandId.BIENVENIDA,
+          mediaType: ExhibitMediaType.IMAGE_2D,
+          title: "Override",
+          creatorName: "Admin",
+          description: "Should be ignored",
+          mediaUrl: "https://cdn.example.com/override.webp",
+          sortOrder: 0,
+        },
+      ],
+    };
+
+    const vrRoom = ExhibitRoomBuilder.mountRoom(
+      scene,
+      RoomId.LOBBY,
+      "vr",
+      overridingProvider,
+    );
+    const vrBienvenida = vrRoom.querySelector("#stand-lobby-bienvenida") as
+      | (HTMLElement & { standItems?: StandMediaItem[] })
+      | null;
+    const vrNayarit = vrRoom.querySelector("#stand-lobby-nayarit") as
+      | (HTMLElement & { standItems?: StandMediaItem[] })
+      | null;
+
+    expect(vrBienvenida?.standItems).toHaveLength(1);
+    expect(vrBienvenida?.standItems?.[0]?.presentationMode).toBe("STATIC_SINGLE");
+    expect(vrBienvenida?.standItems?.[0]?.mediaUrl).toBe(
+      VESTIBULE_STATIC_ASSETS.BIENVENIDA_VR,
+    );
+    expect(vrNayarit?.standItems).toHaveLength(1);
+    expect(vrNayarit?.standItems?.[0]?.mediaUrl).toBe(
+      VESTIBULE_STATIC_ASSETS.NAYARIT_CULTURES,
+    );
+
+    const touchRoom = ExhibitRoomBuilder.mountRoom(
+      scene,
+      RoomId.LOBBY,
+      "2d",
+      overridingProvider,
+    );
+    const touchBienvenida = touchRoom.querySelector("#stand-lobby-bienvenida") as
+      | (HTMLElement & { standItems?: StandMediaItem[] })
+      | null;
+    expect(touchBienvenida?.standItems?.[0]?.mediaUrl).toBe(
+      VESTIBULE_STATIC_ASSETS.BIENVENIDA_2D,
+    );
+  });
+
+  it("mounts non-clickable suspended institutional partner canopy overhead in LOBBY only and omits it in cultural rooms", () => {
+    const scene = document.createElement("a-scene");
+    const lobbyRoom = ExhibitRoomBuilder.mountRoom(scene, RoomId.LOBBY, "vr");
+
+    const canopy = lobbyRoom.querySelector("#cv-vestibule-partner-canopy");
+    expect(canopy).not.toBeNull();
+    expect(canopy?.getAttribute("position")).toBe(
+      `0 ${VESTIBULE_CANOPY_TOKENS.ELEVATION_Y_M} ${VESTIBULE_CANOPY_TOKENS.OFFSET_Z_M}`,
+    );
+    expect(VESTIBULE_CANOPY_TOKENS.OFFSET_Z_M).toBeGreaterThan(0);
+    expect(canopy?.classList.contains("clickable")).toBe(false);
+    expect(canopy?.querySelectorAll(".clickable")).toHaveLength(0);
+
+    const logoPlanes = Array.from(
+      canopy?.querySelectorAll(".cv-vestibule-partner-logo") ?? [],
+    );
+    expect(logoPlanes).toHaveLength(PARTNER_LOGOS.length);
+    const renderedSrcs = logoPlanes.map((el) => el.getAttribute("src"));
+    for (const partner of PARTNER_LOGOS) {
+      expect(renderedSrcs).toContain(partner.src);
+    }
+
+    const cecanPlane = canopy?.querySelector('[data-partner-id="cecan-nayarit"]');
+    const solonPlane = canopy?.querySelector('[data-partner-id="solon-arguello"]');
+    const ittepicPlane = canopy?.querySelector('[data-partner-id="ittepic"]');
+    const getPosX = (el: Element | null | undefined) =>
+      Number((el?.getAttribute("position") ?? "0 0 0").split(" ")[0]);
+    expect(getPosX(cecanPlane)).toBeLessThan(getPosX(solonPlane));
+    expect(getPosX(solonPlane)).toBeLessThan(getPosX(ittepicPlane));
+
+    const emblemHalo = canopy?.querySelector(".cv-vestibule-partner-emblem-halo");
+    expect(emblemHalo).not.toBeNull();
+    expect(VESTIBULE_CANOPY_TOKENS.EMBLEM_HALO_OPACITY).toBeLessThanOrEqual(0.3);
+
+    const wixarikaRoom = ExhibitRoomBuilder.mountRoom(scene, RoomId.WIXARIKA, "vr");
+    expect(wixarikaRoom.querySelector("#cv-vestibule-partner-canopy")).toBeNull();
   });
 });

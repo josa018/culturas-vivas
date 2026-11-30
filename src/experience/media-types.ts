@@ -1,4 +1,9 @@
-import type { RoomId, StandId } from "../shared/room-catalog";
+import type {
+  RoomId,
+  StandId,
+  StandPresentationMode,
+  StandViewMode,
+} from "../shared/room-catalog";
 import { ExhibitMediaType } from "./constants";
 
 /**
@@ -22,6 +27,8 @@ export interface StandMediaItem {
   readonly creatorName: string;
   readonly description: string;
   readonly mediaUrl: string;
+  readonly mediaUrlByViewMode?: Partial<Record<StandViewMode, string>>;
+  readonly presentationMode?: StandPresentationMode;
   readonly posterUrl?: string;
   readonly width?: number;
   readonly height?: number;

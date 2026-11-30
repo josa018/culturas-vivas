@@ -890,6 +890,14 @@ describe("Admin UI Widgets & AdminController", () => {
     const roomSelect = mediaPanel.querySelector(
       '[data-media-filter="room"]',
     ) as HTMLSelectElement;
+    const roomOptionValues = Array.from(roomSelect.options).map((o) => o.value);
+    expect(roomOptionValues).not.toContain(RoomId.LOBBY);
+    expect(roomOptionValues).toEqual([
+      RoomId.WIXARIKA,
+      RoomId.NAAYERI,
+      RoomId.ODAM,
+      RoomId.MEXICANERO,
+    ]);
     const standSelect = mediaPanel.querySelector(
       '[data-media-filter="stand"]',
     ) as HTMLSelectElement;

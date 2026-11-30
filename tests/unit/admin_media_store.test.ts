@@ -668,4 +668,17 @@ describe("AdminMediaStore", () => {
       vi.useRealTimers();
     }
   });
+
+  it("defaults selectedRoomId to WIXARIKA and prevents selecting non-editable LOBBY stands", () => {
+    const store = new AdminMediaStore({
+      fetcher,
+      getToken: () => "jwt-token",
+      onUnauthorized,
+      processor,
+    });
+
+    expect(store.getState().selectedRoomId).toBe(RoomId.WIXARIKA);
+    store.setSelection(RoomId.LOBBY, StandId.BIENVENIDA);
+    expect(store.getState().selectedRoomId).toBe(RoomId.WIXARIKA);
+  });
 });

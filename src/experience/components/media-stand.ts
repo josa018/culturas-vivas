@@ -16,6 +16,7 @@ import {
 import { type ExhibitInspectionController } from "../inspection-controller";
 import { MediaCarouselController } from "../media-carousel-controller";
 import type { StandMediaItem } from "../media-types";
+import { resolveStandItemMediaUrl } from "../../shared/room-catalog";
 import {
   getSharedVideoController,
   type DisposableVideoTexture,
@@ -61,6 +62,7 @@ const STAND_VISUAL_TOKENS = {
   PLAY_BTN_X: 0.26,
   MUTE_BTN_X: 0.48,
   CLOSE_BTN_X: 0.74,
+  STATIC_CLOSE_BTN_POS: "0 0 0.02",
   COUNT_BADGE_POS: "0 0.685 0.03",
   HEADER_TEXT_POS: "0 0.795 0.03",
   MEDIA_GROUP_POS: `0 0 ${STAND_ANIMATION_TOKENS.MEDIA_RECESS_Z_M}`,
@@ -123,8 +125,8 @@ export interface MediaStandComponentInstance {
 
 interface StandDomElements {
   frame: HTMLElement;
-  headerBg: HTMLElement;
-  headerText: HTMLElement;
+  headerBg: HTMLElement | null;
+  headerText: HTMLElement | null;
   countBadge: HTMLElement;
   mediaGroup: HTMLElement;
   loadingSpinner: HTMLElement;
@@ -160,6 +162,13 @@ function formatItemCount(count: number): string {
       ? STAND_DICTIONARY.ITEM_COUNT_SINGULAR
       : STAND_DICTIONARY.ITEM_COUNT_PLURAL;
   return `${count} ${unit}`;
+}
+
+function isStaticSingleStand(instance: MediaStandComponentInstance): boolean {
+  return (
+    instance.carousel.getCount() === 1 &&
+    instance.carousel.getCurrentItem()?.presentationMode === "STATIC_SINGLE"
+  );
 }
 
 function setToggleClass(el: Element, className: string, enabled: boolean): void {
@@ -292,16 +301,31 @@ function buildStandDom(
   root: HTMLElement,
   accentColor: string,
   categoryLabel: string,
+  staticSingle: boolean = false,
 ): StandDomElements {
-  const frameWidth = STAND_DIMENSIONS.MAX_MEDIA_WIDTH_M + STAND_DIMENSIONS.FRAME_PADDING_M * 2;
-  const frameHeight = STAND_DIMENSIONS.MAX_MEDIA_HEIGHT_M + STAND_DIMENSIONS.FRAME_PADDING_M * 2;
+  const maxMediaWidth = staticSingle
+    ? STAND_DIMENSIONS.STATIC_MAX_MEDIA_WIDTH_M
+    : STAND_DIMENSIONS.MAX_MEDIA_WIDTH_M;
+  const maxMediaHeight = staticSingle
+    ? STAND_DIMENSIONS.STATIC_MAX_MEDIA_HEIGHT_M
+    : STAND_DIMENSIONS.MAX_MEDIA_HEIGHT_M;
+  const frameOffsetY = staticSingle ? STAND_DIMENSIONS.STATIC_FRAME_OFFSET_Y_M : 0;
+  const frameWidth = Number(
+    (maxMediaWidth + STAND_DIMENSIONS.FRAME_PADDING_M * 2).toFixed(3),
+  );
+  const frameHeight = Number(
+    (maxMediaHeight + STAND_DIMENSIONS.FRAME_PADDING_M * 2).toFixed(3),
+  );
 
   const frame = document.createElement("a-box");
   frame.setAttribute("class", "cv-stand-frame");
   frame.setAttribute("width", String(frameWidth));
   frame.setAttribute("height", String(frameHeight));
   frame.setAttribute("depth", String(STAND_ANIMATION_TOKENS.FRAME_BACKING_DEPTH_M));
-  frame.setAttribute("position", `0 0 ${STAND_ANIMATION_TOKENS.FRAME_BACKING_Z_M}`);
+  frame.setAttribute(
+    "position",
+    `0 ${frameOffsetY} ${STAND_ANIMATION_TOKENS.FRAME_BACKING_Z_M}`,
+  );
   frame.setAttribute("color", STAND_VISUAL_TOKENS.SURFACE_COLOR);
   frame.setAttribute("material", "shader: lambert");
 
@@ -326,31 +350,31 @@ function buildStandDom(
   const topRail = createBevelRail(
     frameWidth + railThickness * 2,
     railThickness,
-    `0 ${Number((halfH + railThickness / 2).toFixed(3))} ${railCenterZ}`,
+    `0 ${Number((frameOffsetY + halfH + railThickness / 2).toFixed(3))} ${railCenterZ}`,
   );
   const bottomRail = createBevelRail(
     frameWidth + railThickness * 2,
     railThickness,
-    `0 ${Number((-halfH - railThickness / 2).toFixed(3))} ${railCenterZ}`,
+    `0 ${Number((frameOffsetY - halfH - railThickness / 2).toFixed(3))} ${railCenterZ}`,
   );
   const leftRail = createBevelRail(
     railThickness,
     frameHeight,
-    `${Number((-halfW - railThickness / 2).toFixed(3))} 0 ${railCenterZ}`,
+    `${Number((-halfW - railThickness / 2).toFixed(3))} ${frameOffsetY} ${railCenterZ}`,
   );
   const rightRail = createBevelRail(
     railThickness,
     frameHeight,
-    `${Number((halfW + railThickness / 2).toFixed(3))} 0 ${railCenterZ}`,
+    `${Number((halfW + railThickness / 2).toFixed(3))} ${frameOffsetY} ${railCenterZ}`,
   );
 
   const cornerSize = STAND_ANIMATION_TOKENS.CORNER_ACCENT_SIZE_M;
   const cornerThick = STAND_ANIMATION_TOKENS.CORNER_ACCENT_THICKNESS_M;
   const cornerOffsets: Array<[number, number]> = [
-    [-halfW - railThickness / 2, halfH + railThickness / 2],
-    [halfW + railThickness / 2, halfH + railThickness / 2],
-    [-halfW - railThickness / 2, -halfH - railThickness / 2],
-    [halfW + railThickness / 2, -halfH - railThickness / 2],
+    [-halfW - railThickness / 2, frameOffsetY + halfH + railThickness / 2],
+    [halfW + railThickness / 2, frameOffsetY + halfH + railThickness / 2],
+    [-halfW - railThickness / 2, frameOffsetY - halfH - railThickness / 2],
+    [halfW + railThickness / 2, frameOffsetY - halfH - railThickness / 2],
   ];
   const cornerAccents = cornerOffsets.map(([cx, cy]) => {
     const accent = document.createElement("a-box");
@@ -367,30 +391,34 @@ function buildStandDom(
     return accent;
   });
 
-  const headerBg = document.createElement("a-plane");
-  headerBg.setAttribute("class", "cv-stand-header-bg");
-  headerBg.setAttribute("width", String(frameWidth));
-  headerBg.setAttribute("height", String(STAND_DIMENSIONS.HEADER_HEIGHT_M));
-  headerBg.setAttribute("position", `0 ${STAND_VISUAL_TOKENS.HEADER_OFFSET_Y} 0`);
-  headerBg.setAttribute("color", STAND_VISUAL_TOKENS.HEADER_BG_COLOR);
-  headerBg.setAttribute("material", "shader: flat");
+  let headerBg: HTMLElement | null = null;
+  let headerText: HTMLElement | null = null;
+  if (!staticSingle) {
+    headerBg = document.createElement("a-plane");
+    headerBg.setAttribute("class", "cv-stand-header-bg");
+    headerBg.setAttribute("width", String(frameWidth));
+    headerBg.setAttribute("height", String(STAND_DIMENSIONS.HEADER_HEIGHT_M));
+    headerBg.setAttribute("position", `0 ${STAND_VISUAL_TOKENS.HEADER_OFFSET_Y} 0`);
+    headerBg.setAttribute("color", STAND_VISUAL_TOKENS.HEADER_BG_COLOR);
+    headerBg.setAttribute("material", "shader: flat");
 
-  const headerText = createCanvasTextPlane({
-    className: "cv-stand-header",
-    value: categoryLabel,
-    align: "center",
-    baseline: "middle",
-    color: accentColor,
-    width: 1.5,
-    height: 0.12,
-    fontSizePx: 66,
-    fontWeight: "700",
-    canvasWidth: 960,
-    canvasHeight: 104,
-    maxLines: 1,
-    paddingY: 10,
-    position: STAND_VISUAL_TOKENS.HEADER_TEXT_POS,
-  });
+    headerText = createCanvasTextPlane({
+      className: "cv-stand-header",
+      value: categoryLabel,
+      align: "center",
+      baseline: "middle",
+      color: accentColor,
+      width: 1.5,
+      height: 0.12,
+      fontSizePx: 66,
+      fontWeight: "700",
+      canvasWidth: 960,
+      canvasHeight: 104,
+      maxLines: 1,
+      paddingY: 10,
+      position: STAND_VISUAL_TOKENS.HEADER_TEXT_POS,
+    });
+  }
 
   const countBadge = createCanvasTextPlane({
     className: "cv-stand-count-badge",
@@ -410,8 +438,8 @@ function buildStandDom(
   });
 
   const initialBadgePos = computeVideoBadgePosition(
-    STAND_DIMENSIONS.MAX_MEDIA_WIDTH_M,
-    STAND_DIMENSIONS.MAX_MEDIA_HEIGHT_M,
+    maxMediaWidth,
+    maxMediaHeight,
   );
   const videoBadge = createCanvasTextPlane({
     className: "cv-stand-video-badge",
@@ -445,13 +473,16 @@ function buildStandDom(
     canvasWidth: 896,
     canvasHeight: 166,
     maxLines: 2,
-    position: "0 0 0.03",
+    position: `0 ${frameOffsetY} 0.03`,
     visible: "false",
   });
 
   const mediaGroup = document.createElement("a-entity");
   mediaGroup.setAttribute("class", "cv-stand-media-group");
-  mediaGroup.setAttribute("position", STAND_VISUAL_TOKENS.MEDIA_GROUP_POS);
+  mediaGroup.setAttribute(
+    "position",
+    `0 ${frameOffsetY} ${STAND_ANIMATION_TOKENS.MEDIA_RECESS_Z_M}`,
+  );
   mediaGroup.setAttribute("cv-interactive-feedback", "hoverScale: 1.03; hoverZLift: 0.02");
 
   const leftPlane = createMediaEyePlane("cv-stand-left-plane");
@@ -523,9 +554,7 @@ function buildStandDom(
   reticleWakeBand.setAttribute(
     "width",
     String(
-      STAND_DIMENSIONS.MAX_MEDIA_WIDTH_M +
-        STAND_DIMENSIONS.FRAME_PADDING_M * 2 +
-        STAND_DIMENSIONS.RETICLE_WAKE_PAD_X_M,
+      frameWidth + STAND_DIMENSIONS.RETICLE_WAKE_PAD_X_M,
     ),
   );
   reticleWakeBand.setAttribute(
@@ -636,15 +665,18 @@ function buildStandDom(
     ),
   });
 
-  root.replaceChildren(
+  const rootChildren: HTMLElement[] = [
     frame,
     topRail,
     bottomRail,
     leftRail,
     rightRail,
     ...cornerAccents,
-    headerBg,
-    headerText,
+  ];
+  if (headerBg && headerText) {
+    rootChildren.push(headerBg, headerText);
+  }
+  rootChildren.push(
     countBadge,
     emptyPlaceholder,
     mediaGroup,
@@ -652,6 +684,7 @@ function buildStandDom(
     billboard,
     contactShadow,
   );
+  root.replaceChildren(...rootChildren);
 
   return {
     frame,
@@ -816,21 +849,27 @@ export function createMediaStandComponentDefinition(
       return;
     }
 
+    const staticSingle = isStaticSingleStand(instance);
+
     els.emptyPlaceholder.setAttribute("visible", "false");
-    els.countBadge.setAttribute("visible", "true");
-    setCanvasTextElement(els.countBadge, {
-      mode: "label",
-      value: formatItemCount(instance.carousel.getCount()),
-      align: "center",
-      baseline: "middle",
-      color: STAND_VISUAL_TOKENS.TEXT_MUTED,
-      fontSizePx: 44,
-      fontWeight: "600",
-      canvasWidth: 704,
-      canvasHeight: 60,
-      maxLines: 1,
-      paddingY: 4,
-    });
+    if (staticSingle) {
+      els.countBadge.setAttribute("visible", "false");
+    } else {
+      els.countBadge.setAttribute("visible", "true");
+      setCanvasTextElement(els.countBadge, {
+        mode: "label",
+        value: formatItemCount(instance.carousel.getCount()),
+        align: "center",
+        baseline: "middle",
+        color: STAND_VISUAL_TOKENS.TEXT_MUTED,
+        fontSizePx: 44,
+        fontWeight: "600",
+        canvasWidth: 704,
+        canvasHeight: 60,
+        maxLines: 1,
+        paddingY: 4,
+      });
+    }
 
     const isVideo = instance.carousel.isCurrentVideo();
     const isHalfSBS = instance.carousel.isCurrentHalfSBS();
@@ -844,11 +883,17 @@ export function createMediaStandComponentDefinition(
       String(isInspecting && isVideo && instance.isLoadingVideo),
     );
 
+    const maxMediaWidth = staticSingle
+      ? STAND_DIMENSIONS.STATIC_MAX_MEDIA_WIDTH_M
+      : STAND_DIMENSIONS.MAX_MEDIA_WIDTH_M;
+    const maxMediaHeight = staticSingle
+      ? STAND_DIMENSIONS.STATIC_MAX_MEDIA_HEIGHT_M
+      : STAND_DIMENSIONS.MAX_MEDIA_HEIGHT_M;
     const dims = computeContainDimensions(
       item.width ?? 0,
       item.height ?? 0,
-      STAND_DIMENSIONS.MAX_MEDIA_WIDTH_M,
-      STAND_DIMENSIONS.MAX_MEDIA_HEIGHT_M,
+      maxMediaWidth,
+      maxMediaHeight,
     );
 
     const badgePos = computeVideoBadgePosition(dims.width, dims.height);
@@ -871,29 +916,41 @@ export function createMediaStandComponentDefinition(
     els.rightPlane.setAttribute("visible", String(showRightPlane));
 
     if (!isInspecting || !isVideo || !instance.isPlayingLiveVideo) {
-      const staticSrc = isVideo ? (item.posterUrl ?? "") : item.mediaUrl;
+      const staticSrc = isVideo
+        ? (item.posterUrl ?? "")
+        : resolveStandItemMediaUrl(item, instance.data.viewMode);
       applyMaterialTexture(els.leftPlane, null, staticSrc);
       applyMaterialTexture(els.rightPlane, null, staticSrc);
     }
 
+    const showCarouselNav = isInspecting && !staticSingle;
     els.controlBar.setAttribute("visible", String(isInspecting));
-    setCanvasTextElement(els.counterText, {
-      mode: "label",
-      value: instance.carousel.getCounterLabel(),
-      align: "center",
-      baseline: "middle",
-      color: STAND_VISUAL_TOKENS.COUNTER_TEXT_COLOR,
-      fontSizePx: 54,
-      fontWeight: "600",
-      canvasWidth: 256,
-      canvasHeight: 96,
-      maxLines: 1,
-    });
-    els.prevBtn.setAttribute("visible", String(isInspecting));
-    els.nextBtn.setAttribute("visible", String(isInspecting));
+    els.counterText.setAttribute("visible", String(showCarouselNav));
+    if (showCarouselNav) {
+      setCanvasTextElement(els.counterText, {
+        mode: "label",
+        value: instance.carousel.getCounterLabel(),
+        align: "center",
+        baseline: "middle",
+        color: STAND_VISUAL_TOKENS.COUNTER_TEXT_COLOR,
+        fontSizePx: 54,
+        fontWeight: "600",
+        canvasWidth: 256,
+        canvasHeight: 96,
+        maxLines: 1,
+      });
+    }
+    els.prevBtn.setAttribute("visible", String(showCarouselNav));
+    els.nextBtn.setAttribute("visible", String(showCarouselNav));
+    els.closeBtn.setAttribute(
+      "position",
+      staticSingle
+        ? STAND_VISUAL_TOKENS.STATIC_CLOSE_BTN_POS
+        : `${STAND_VISUAL_TOKENS.CLOSE_BTN_X} 0 0.02`,
+    );
     els.closeBtn.setAttribute("visible", String(isInspecting));
-    setToggleClass(els.prevBtn, "clickable", isInspecting);
-    setToggleClass(els.nextBtn, "clickable", isInspecting);
+    setToggleClass(els.prevBtn, "clickable", showCarouselNav);
+    setToggleClass(els.nextBtn, "clickable", showCarouselNav);
     setToggleClass(els.closeBtn, "clickable", isInspecting);
 
     const showVideoControls = isInspecting && isVideo;
@@ -957,7 +1014,11 @@ export function createMediaStandComponentDefinition(
         : 0.17;
     const descCenterY = descTop - 0.145;
 
-    els.billboard.setAttribute("visible", String(isInspecting));
+    const showBillboard = isInspecting && !staticSingle;
+    els.billboard.setAttribute("visible", String(showBillboard));
+    if (!showBillboard) {
+      return;
+    }
     setCanvasTextElement(els.billboardTitle, {
       mode: "label",
       value: item.title,
@@ -1115,17 +1176,27 @@ export function createMediaStandComponentDefinition(
       instance.hidePanelTimer = null;
     }
     if (instance.elements && instance.panelInCompleteHandler) {
-      instance.elements.billboard.removeEventListener?.(
-        "animationcomplete__panel_in",
-        instance.panelInCompleteHandler,
-      );
+      for (const panel of [
+        instance.elements.controlBar,
+        instance.elements.billboard,
+      ]) {
+        panel.removeEventListener?.(
+          "animationcomplete__panel_in",
+          instance.panelInCompleteHandler,
+        );
+      }
       instance.panelInCompleteHandler = null;
     }
     if (instance.elements && instance.panelOutCompleteHandler) {
-      instance.elements.billboard.removeEventListener?.(
-        "animationcomplete__panel_out",
-        instance.panelOutCompleteHandler,
-      );
+      for (const panel of [
+        instance.elements.controlBar,
+        instance.elements.billboard,
+      ]) {
+        panel.removeEventListener?.(
+          "animationcomplete__panel_out",
+          instance.panelOutCompleteHandler,
+        );
+      }
       instance.panelOutCompleteHandler = null;
     }
   }
@@ -1212,14 +1283,22 @@ export function createMediaStandComponentDefinition(
     if (!els) {
       return;
     }
+    const staticSingle = isStaticSingleStand(instance);
+    const panels = staticSingle ? [els.controlBar] : [els.controlBar, els.billboard];
+    if (staticSingle) {
+      els.billboard.removeAttribute("animation__panel_in");
+      els.billboard.removeAttribute("animation__panel_out");
+      els.billboard.setAttribute("visible", "false");
+    }
     if (!isAFrameActive()) {
-      els.controlBar.setAttribute("scale", INSPECTION_TIMINGS.PANEL_VISIBLE_SCALE);
-      els.billboard.setAttribute("scale", INSPECTION_TIMINGS.PANEL_VISIBLE_SCALE);
+      for (const panel of panels) {
+        panel.setAttribute("scale", INSPECTION_TIMINGS.PANEL_VISIBLE_SCALE);
+      }
       return;
     }
 
     const panelInAttr = `property: scale; from: ${INSPECTION_TIMINGS.PANEL_HIDDEN_SCALE}; to: ${INSPECTION_TIMINGS.PANEL_VISIBLE_SCALE}; dur: ${INSPECTION_TIMINGS.PANEL_ANIMATION_DURATION_MS}; easing: ${INSPECTION_TIMINGS.PANEL_ANIMATION_EASING}`;
-    for (const panel of [els.controlBar, els.billboard]) {
+    for (const panel of panels) {
       panel.removeAttribute("animation__panel_out");
       panel.setAttribute("scale", INSPECTION_TIMINGS.PANEL_HIDDEN_SCALE);
       panel.setAttribute("visible", "true");
@@ -1238,18 +1317,14 @@ export function createMediaStandComponentDefinition(
         instance.panelSettleTimer = null;
       }
       instance.panelInCompleteHandler = null;
-      instance.elements.controlBar.setAttribute(
-        "scale",
-        INSPECTION_TIMINGS.PANEL_VISIBLE_SCALE,
-      );
-      instance.elements.billboard.setAttribute(
-        "scale",
-        INSPECTION_TIMINGS.PANEL_VISIBLE_SCALE,
-      );
+      for (const panel of panels) {
+        panel.setAttribute("scale", INSPECTION_TIMINGS.PANEL_VISIBLE_SCALE);
+      }
     };
 
+    const listenerTarget = staticSingle ? els.controlBar : els.billboard;
     instance.panelInCompleteHandler = settleVisible;
-    els.billboard.addEventListener?.("animationcomplete__panel_in", settleVisible, {
+    listenerTarget.addEventListener?.("animationcomplete__panel_in", settleVisible, {
       once: true,
     });
 
@@ -1262,8 +1337,9 @@ export function createMediaStandComponentDefinition(
       ) {
         return;
       }
-      instance.elements.controlBar.setAttribute("animation__panel_in", panelInAttr);
-      instance.elements.billboard.setAttribute("animation__panel_in", panelInAttr);
+      for (const panel of panels) {
+        panel.setAttribute("animation__panel_in", panelInAttr);
+      }
 
       instance.panelSettleTimer = setTimeout(
         settleVisible,
@@ -1282,8 +1358,16 @@ export function createMediaStandComponentDefinition(
       return;
     }
 
+    const staticSingle = isStaticSingleStand(instance);
+    const panels = staticSingle ? [els.controlBar] : [els.controlBar, els.billboard];
+    if (staticSingle) {
+      els.billboard.removeAttribute("animation__panel_in");
+      els.billboard.removeAttribute("animation__panel_out");
+      els.billboard.setAttribute("visible", "false");
+    }
+
     const panelOutAttr = `property: scale; from: ${INSPECTION_TIMINGS.PANEL_VISIBLE_SCALE}; to: ${INSPECTION_TIMINGS.PANEL_HIDDEN_SCALE}; dur: ${INSPECTION_TIMINGS.PANEL_EXIT_DURATION_MS}; easing: ${INSPECTION_TIMINGS.PANEL_EXIT_EASING}`;
-    for (const panel of [els.controlBar, els.billboard]) {
+    for (const panel of panels) {
       panel.removeAttribute("animation__panel_in");
       panel.setAttribute("visible", "true");
       panel.setAttribute("animation__panel_out", panelOutAttr);
@@ -1302,23 +1386,26 @@ export function createMediaStandComponentDefinition(
         instance.hidePanelTimer = null;
       }
       if (instance.panelOutCompleteHandler) {
-        instance.elements.billboard.removeEventListener?.(
-          "animationcomplete__panel_out",
-          instance.panelOutCompleteHandler,
-        );
+        for (const panel of [
+          instance.elements.controlBar,
+          instance.elements.billboard,
+        ]) {
+          panel.removeEventListener?.(
+            "animationcomplete__panel_out",
+            instance.panelOutCompleteHandler,
+          );
+        }
         instance.panelOutCompleteHandler = null;
       }
-      for (const panel of [
-        instance.elements.controlBar,
-        instance.elements.billboard,
-      ]) {
+      for (const panel of panels) {
         panel.setAttribute("scale", INSPECTION_TIMINGS.PANEL_HIDDEN_SCALE);
         panel.setAttribute("visible", "false");
       }
     };
 
+    const listenerTarget = staticSingle ? els.controlBar : els.billboard;
     instance.panelOutCompleteHandler = hidePanels;
-    els.billboard.addEventListener?.("animationcomplete__panel_out", hidePanels, {
+    listenerTarget.addEventListener?.("animationcomplete__panel_out", hidePanels, {
       once: true,
     });
     instance.hidePanelTimer = setTimeout(
@@ -1374,6 +1461,7 @@ export function createMediaStandComponentDefinition(
         this.el,
         this.data.accentColor,
         this.data.label,
+        isStaticSingleStand(this),
       );
 
       const bindClick = (el: HTMLElement, handler: () => void) => {

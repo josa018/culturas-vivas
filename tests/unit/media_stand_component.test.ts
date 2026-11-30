@@ -18,7 +18,12 @@ import {
   type DisposableVideoTexture,
   type VideoElementLike,
 } from "../../src/experience/shared-video-controller";
-import { RoomId, StandId } from "../../src/shared/room-catalog";
+import {
+  RoomId,
+  StandId,
+  VESTIBULE_STATIC_ASSETS,
+  getStaticStandItems,
+} from "../../src/shared/room-catalog";
 import { computeVideoBadgePosition } from "../../src/experience/media-stand-layout";
 
 function createMockVideoController() {
@@ -1093,6 +1098,91 @@ describe("cv-media-stand A-Frame Component", () => {
     await secondInspect;
     expect(spinner?.getAttribute("visible")).toBe("false");
 
+    instance.remove();
+  });
+
+  it("renders STATIC_SINGLE Vestibule stand without countBadge, billboard, or paginator, centers close button, and swaps texture on viewMode update", async () => {
+    (globalThis as unknown as { AFRAME?: unknown }).AFRAME = {};
+    const inspectionController = new ExhibitInspectionController();
+    const { controller: mockVideoController } = createMockVideoController();
+
+    const staticItems = getStaticStandItems(
+      RoomId.LOBBY,
+      StandId.BIENVENIDA,
+      "vr",
+    ) as unknown as readonly StandMediaItem[];
+
+    const { el, instance } = createStandHost(
+      staticItems,
+      StandId.BIENVENIDA,
+      RoomId.LOBBY,
+      {
+        inspectionController,
+        videoController: mockVideoController,
+      },
+    );
+    inspectionController.setExhibits([
+      {
+        id: `${RoomId.LOBBY}:${StandId.BIENVENIDA}`,
+        title: "Bienvenida",
+        description: "",
+        mediaType: ExhibitMediaType.IMAGE_2D,
+        galleryPosition: { x: -1.835, y: 1.76, z: 2.621 },
+        galleryRotation: { x: 0, y: 145, z: 0 },
+        autoRotate: false,
+        rotationSpeed: 0,
+      },
+    ]);
+
+    const leftPlane = el.querySelector(".cv-stand-left-plane")!;
+    const frame = el.querySelector(".cv-stand-frame")!;
+    const countBadge = el.querySelector(".cv-stand-count-badge")!;
+    const billboard = el.querySelector(".cv-stand-billboard")!;
+    const prevBtn = el.querySelector(".cv-stand-prev-btn")!;
+    const nextBtn = el.querySelector(".cv-stand-next-btn")!;
+    const counterText = el.querySelector(".cv-stand-counter")!;
+    const playBtn = el.querySelector(".cv-stand-play-btn")!;
+    const muteBtn = el.querySelector(".cv-stand-mute-btn")!;
+    const closeBtn = el.querySelector(".cv-stand-close-btn")!;
+
+    // IDLE: no header planes, enlarged frame/media bounds, countBadge hidden, VR guide image bound
+    expect(el.querySelector(".cv-stand-header")).toBeNull();
+    expect(el.querySelector(".cv-stand-header-bg")).toBeNull();
+    expect(Number(frame.getAttribute("width"))).toBeCloseTo(2.04, 2);
+    expect(Number(frame.getAttribute("height"))).toBeCloseTo(1.35, 2);
+    expect(Number(leftPlane.getAttribute("width"))).toBeCloseTo(1.878, 3);
+    expect(Number(leftPlane.getAttribute("height"))).toBeCloseTo(1.19, 3);
+    expect(countBadge.getAttribute("visible")).toBe("false");
+    expect(leftPlane.getAttribute("src")).toBe(
+      VESTIBULE_STATIC_ASSETS.BIENVENIDA_VR,
+    );
+    expect(leftPlane.classList.contains("clickable")).toBe(true);
+
+    // Live viewMode switch while IDLE updates image to 2D guide
+    instance.data.viewMode = "2d";
+    instance.update({ viewMode: "vr" });
+    expect(leftPlane.getAttribute("src")).toBe(
+      VESTIBULE_STATIC_ASSETS.BIENVENIDA_2D,
+    );
+
+    // INSPECTING: billboard stays hidden without panel animation, paginator hidden, closeBtn centered
+    await instance.inspect();
+    expect(countBadge.getAttribute("visible")).toBe("false");
+    expect(billboard.getAttribute("visible")).toBe("false");
+    expect(billboard.getAttribute("animation__panel_in")).toBeNull();
+    expect(prevBtn.getAttribute("visible")).toBe("false");
+    expect(nextBtn.getAttribute("visible")).toBe("false");
+    expect(counterText.getAttribute("visible")).toBe("false");
+    expect(playBtn.getAttribute("visible")).toBe("false");
+    expect(muteBtn.getAttribute("visible")).toBe("false");
+    expect(prevBtn.classList.contains("clickable")).toBe(false);
+    expect(nextBtn.classList.contains("clickable")).toBe(false);
+    expect(closeBtn.getAttribute("visible")).toBe("true");
+    expect(closeBtn.classList.contains("clickable")).toBe(true);
+    expect(closeBtn.getAttribute("position")).toBe("0 0 0.02");
+
+    instance.returnToGallery();
+    expect(billboard.getAttribute("visible")).toBe("false");
     instance.remove();
   });
 });

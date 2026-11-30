@@ -204,6 +204,27 @@ describe("Media Catalog & Admin Media CMS API", () => {
     );
     expect(badSlotMock.getStatus()).toBe(400);
 
+    // Non-editable static Vestibule stands (LOBBY, BIENVENIDA) & (LOBBY, NAYARIT)
+    for (const staticStandId of [StandId.BIENVENIDA, StandId.NAYARIT]) {
+      const staticMock = createMockResponse();
+      await presign(
+        {
+          method: "POST",
+          headers: { authorization: authHeader },
+          body: {
+            roomId: RoomId.LOBBY,
+            standId: staticStandId,
+            mediaKind: "IMAGE_2D",
+            mimeType: "image/webp",
+            fileSizeBytes: 25000,
+          },
+        },
+        staticMock.res,
+      );
+      expect(staticMock.getStatus()).toBe(400);
+    }
+    expect(storageProvider.createPresignedUpload).not.toHaveBeenCalled();
+
     // Valid upload under remaining quota
     const validMock = createMockResponse();
     await presign(
@@ -233,6 +254,32 @@ describe("Media Catalog & Admin Media CMS API", () => {
     expect(body.poster?.key).toMatch(/^rooms\/wixarika\/arte\/.+-poster\.webp$/);
     expect(body.storageUsageBytes).toBe(8_580_000_000);
     expect(body.maxStorageBytes).toBe(MEDIA_STORAGE_LIMITS.MAX_TOTAL_BYTES);
+
+    // Direct POST /api/admin/media also rejects static Vestibule stands
+    const adminMedia = createAdminMediaHandler({
+      resolveDb: () => db,
+      resolveStorage: () => storageProvider,
+    });
+    const postStaticMock = createMockResponse();
+    await adminMedia(
+      {
+        method: "POST",
+        headers: { authorization: authHeader },
+        body: {
+          roomId: RoomId.LOBBY,
+          standId: StandId.BIENVENIDA,
+          mediaKind: "IMAGE_2D",
+          title: "Intent",
+          creatorName: "",
+          description: "",
+          mediaKey: "rooms/lobby/bienvenida/x.webp",
+          mimeType: "image/webp",
+          fileSizeBytes: 2048,
+        },
+      },
+      postStaticMock.res,
+    );
+    expect(postStaticMock.getStatus()).toBe(400);
   });
 
   it("supports POST create, GET /api/media sorting + Cache-Control, PATCH edit + reorder, and DELETE cleanup", async () => {

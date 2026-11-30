@@ -478,8 +478,12 @@ describe("VR Hologram HUD Component", () => {
 
     // Switch to NAAYERI -> button becomes visible and .clickable; click dismisses HUD and emits event
     hud.setRoomTitle(RoomId.NAAYERI);
+    expect(VR_HUD_DICTIONARY.RETURN_LOBBY_LABEL).toBe("Volver al Vestíbulo");
     expect(lobbyBtn.getAttribute("visible")).toBe("true");
     expect(lobbyBtn.classList.contains("clickable")).toBe(true);
+    expect(
+      lobbyBtn.querySelector("[cv-canvas-text]")?.getAttribute("cv-canvas-text"),
+    ).toContain("Volver al Vestíbulo");
     lobbyBtn.dispatchEvent(new MouseEvent("click", { bubbles: true }));
     expect(hud.isOpen).toBe(false);
     expect(returnLobbyCount).toBe(1);

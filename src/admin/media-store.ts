@@ -5,10 +5,11 @@ import {
   type StandMediaType,
 } from "../experience/media-types";
 import {
-  DEFAULT_ROOM_ID,
+  CULTURE_ROOM_IDS,
   ROOM_CATALOG,
   RoomId,
   StandId,
+  isCultureRoom,
 } from "../shared/room-catalog";
 import { mapAdminErrorMessage } from "./admin-error-mapper";
 import {
@@ -123,8 +124,11 @@ export type AdminMediaListener = (state: AdminMediaState) => void;
 
 const HTTP_STATUS_UNAUTHORIZED = 401;
 
+const DEFAULT_EDITABLE_MEDIA_ROOM_ID: RoomId =
+  CULTURE_ROOM_IDS[0] ?? RoomId.WIXARIKA;
+
 function getDefaultStandForRoom(roomId: RoomId): StandId {
-  return ROOM_CATALOG[roomId].stands[0]?.standId ?? StandId.BIENVENIDA;
+  return ROOM_CATALOG[roomId].stands[0]?.standId ?? StandId.COSMOVISION;
 }
 
 export class AdminMediaStore {
@@ -144,8 +148,8 @@ export class AdminMediaStore {
     error: null,
     successMessage: null,
     itemSuccess: null,
-    selectedRoomId: DEFAULT_ROOM_ID,
-    selectedStandId: getDefaultStandForRoom(DEFAULT_ROOM_ID),
+    selectedRoomId: DEFAULT_EDITABLE_MEDIA_ROOM_ID,
+    selectedStandId: getDefaultStandForRoom(DEFAULT_EDITABLE_MEDIA_ROOM_ID),
     storageUsageBytes: 0,
     maxStorageBytes: ADMIN_MEDIA_LIMITS.MAX_TOTAL_BYTES,
   };
@@ -172,6 +176,9 @@ export class AdminMediaStore {
   }
 
   public setSelection(roomId: RoomId, standId?: StandId): void {
+    if (!isCultureRoom(roomId)) {
+      return;
+    }
     const validStandIds = ROOM_CATALOG[roomId].stands.map((s) => s.standId);
     const resolvedStandId =
       standId && validStandIds.includes(standId)

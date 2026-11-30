@@ -10,6 +10,13 @@ import {
   type ExhibitItemConfig,
 } from "./constants";
 import type { RoomId, RoomStandSlotConfig } from "./types";
+import {
+  getStaticStandItems,
+  resolveStandItemMediaUrl,
+  RoomId as SharedRoomId,
+} from "../shared/room-catalog";
+import { PARTNER_LOGOS } from "../screens/constants";
+import { createVestibulePartnerCanopyEntity } from "./vestibule-canopy";
 import { createPortalEntity } from "./components/portal-waypoint";
 import { getSharedInspectionController } from "./components/inspectable";
 import { emptyRoomMediaProvider, type RoomMediaProvider, type StandMediaItem } from "./media-types";
@@ -438,10 +445,20 @@ export class ExhibitRoomBuilder {
       ROOM_DEFINITIONS[roomId] ?? ROOM_DEFINITIONS[DEFAULT_ROOM_ID];
     this.activeRoomId = roomDef.id;
 
-    const standItemsBySlot = roomDef.stands.map((stand) => ({
-      stand,
-      items: mediaProvider.getStandItems(roomDef.id, stand.standId),
-    }));
+    const standItemsBySlot = roomDef.stands.map((stand) => {
+      const staticItems = getStaticStandItems(
+        roomDef.id,
+        stand.standId,
+        viewMode,
+      );
+      return {
+        stand,
+        items:
+          staticItems.length > 0
+            ? (staticItems as unknown as readonly StandMediaItem[])
+            : mediaProvider.getStandItems(roomDef.id, stand.standId),
+      };
+    });
 
     const standExhibits: ExhibitItemConfig[] = standItemsBySlot
       .filter(({ items }) => items.length > 0)
@@ -457,7 +474,7 @@ export class ExhibitRoomBuilder {
           galleryRotation: stand.rotation,
           autoRotate: false,
           rotationSpeed: 0,
-          mediaUrl: firstItem.mediaUrl,
+          mediaUrl: resolveStandItemMediaUrl(firstItem, viewMode),
           posterUrl: firstItem.posterUrl,
         };
       });
@@ -493,6 +510,12 @@ export class ExhibitRoomBuilder {
 
     for (const portal of roomDef.portals) {
       roomGroup.appendChild(createPortalEntity(portal, preset));
+    }
+
+    if (roomDef.id === SharedRoomId.LOBBY) {
+      roomGroup.appendChild(
+        createVestibulePartnerCanopyEntity(PARTNER_LOGOS, preset),
+      );
     }
 
     roomGroup.addEventListener("model-loaded", () => {

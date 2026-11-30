@@ -6,7 +6,12 @@ import {
   getCriticalRoomAssets,
   type PreloadProgress,
 } from "../../src/experience/preload-manager";
-import { RoomId, StandId } from "../../src/shared/room-catalog";
+import {
+  RoomId,
+  StandId,
+  VESTIBULE_STATIC_ASSETS,
+} from "../../src/shared/room-catalog";
+import { PARTNER_LOGOS } from "../../src/screens/constants";
 
 class MockImage {
   public static behavior: "load" | "decode-reject" | "error" | "hang" = "load";
@@ -231,13 +236,23 @@ describe("ScenePreloadManager", () => {
     expect(warnSpy).toHaveBeenCalledTimes(1);
   });
 
-  it("returns empty critical assets when Lobby stands are empty without legacy /scenes/*.webp paths", () => {
-    const assets = getCriticalRoomAssets();
-    expect(assets).toEqual([]);
-    expect(assets).toHaveLength(0);
+  it("returns static Vestibule guide assets for active viewMode plus partner logos when provider is empty", () => {
+    const vrAssets = getCriticalRoomAssets(undefined, "vr");
+    expect(vrAssets).toEqual([
+      VESTIBULE_STATIC_ASSETS.BIENVENIDA_VR,
+      VESTIBULE_STATIC_ASSETS.NAYARIT_CULTURES,
+      ...PARTNER_LOGOS.map((logo) => logo.src),
+    ]);
+
+    const touchAssets = getCriticalRoomAssets(undefined, "2d");
+    expect(touchAssets).toEqual([
+      VESTIBULE_STATIC_ASSETS.BIENVENIDA_2D,
+      VESTIBULE_STATIC_ASSETS.NAYARIT_CULTURES,
+      ...PARTNER_LOGOS.map((logo) => logo.src),
+    ]);
   });
 
-  it("includes unique Lobby stand cover images and video posters while excluding cultural room assets and skyboxes", () => {
+  it("includes static Vestibule assets and partner logos while excluding cultural room assets and skyboxes", () => {
     const provider: RoomMediaProvider = {
       getStandItems: (roomId, standId) => {
         if (roomId === RoomId.LOBBY && standId === StandId.BIENVENIDA) {
@@ -251,22 +266,6 @@ describe("ScenePreloadManager", () => {
               creatorName: "Museo",
               description: "Portada",
               mediaUrl: "https://pub-demo.r2.dev/rooms/lobby/bienvenida/cover.webp",
-              sortOrder: 0,
-            },
-          ];
-        }
-        if (roomId === RoomId.LOBBY && standId === StandId.NAYARIT) {
-          return [
-            {
-              id: "lobby-2",
-              roomId,
-              standId,
-              mediaType: ExhibitMediaType.VIDEO_2D,
-              title: "Intro Video",
-              creatorName: "",
-              description: "Video",
-              mediaUrl: "https://pub-demo.r2.dev/rooms/lobby/nayarit/intro.mp4",
-              posterUrl: "https://pub-demo.r2.dev/rooms/lobby/nayarit/poster.webp",
               sortOrder: 0,
             },
           ];
@@ -287,10 +286,14 @@ describe("ScenePreloadManager", () => {
       },
     };
 
-    const assets = getCriticalRoomAssets(provider);
+    const assets = getCriticalRoomAssets(provider, "vr");
     expect(assets).toEqual([
-      "https://pub-demo.r2.dev/rooms/lobby/bienvenida/cover.webp",
-      "https://pub-demo.r2.dev/rooms/lobby/nayarit/poster.webp",
+      VESTIBULE_STATIC_ASSETS.BIENVENIDA_VR,
+      VESTIBULE_STATIC_ASSETS.NAYARIT_CULTURES,
+      ...PARTNER_LOGOS.map((logo) => logo.src),
     ]);
+    expect(assets).not.toContain(
+      "https://pub-demo.r2.dev/rooms/wixarika/arte/excluded.webp",
+    );
   });
 });
