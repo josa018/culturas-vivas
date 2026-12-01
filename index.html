@@ -48,10 +48,10 @@
       "
     ></div>
 
-    <!-- 3D WebXR Canvas (Controlled by ExperienceScreenView & QA sensors) -->
+    <!-- 3D canvas: native WebXR or mobile Cardboard fallback -->
     <a-scene
       embedded
-      control-sensores-qa
+      cv-mobile-viewer
       cv-renderer-quality
       webxr="referenceSpaceType: local; requiredFeatures: local"
       renderer="antialias: true; anisotropy: 4; alpha: false; colorManagement: true; toneMapping: ACESFilmic; exposure: 1.05; foveationLevel: 0"

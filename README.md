@@ -24,6 +24,35 @@ npm run dev
 npm run build
 ```
 
+## Visores en iPhone y Android
+
+- Abre el sitio por **HTTPS** (en iPhone se recomienda Safari, no el navegador
+  integrado de WhatsApp/Instagram). Selecciona visor y pulsa el botón de inicio.
+- En iOS, acepta el permiso de movimiento y orientación. La solicitud se inicia
+  desde ese toque; no requiere permisos de cámara ni micrófono.
+- Los celulares sin WebXR usan dos vistas, una por ojo, con el giroscopio y las
+  mismas capas de contenido estéreo. Los visores WebXR mantienen su flujo nativo.
+- Desactiva el bloqueo de rotación y gira el teléfono horizontalmente. Safari
+  en iPhone puede no permitir pantalla completa ni bloqueo de orientación;
+  la vista doble funciona sin esas APIs.
+- Si deniegas el permiso, usa **Activar movimiento** para reintentar. Si Safari
+  conserva la denegación, revisa sus permisos del sitio o recarga. **Salir / modo
+  táctil** abre el menú de salida, donde puedes cambiar a 2D.
+
+### Validación manual en dispositivo real
+
+1. En Safari iOS, con permisos del sitio restablecidos, iniciar visor y comprobar
+   que aparece la solicitud nativa. Aceptar y comprobar que ambas vistas siguen
+   el movimiento, incluidos los cambios de orientación vertical/horizontal.
+2. Comprobar imágenes y videos SBS (una mitad por ojo), selección por mirada,
+   cambio de sala, salida, regreso al visor y cambio a 2D sin vista dividida residual.
+3. Repetir denegando permisos: debe aparecer una explicación, funcionar el botón
+   de reintento y permitir salir hacia modo táctil sin bloquear la navegación.
+4. Repetir en Chrome Android sin WebXR y en un visor WebXR compatible. La emulación
+   de escritorio no valida el diálogo nativo ni los sensores físicos de iOS.
+
+Pruebas automáticas: `npx vitest run tests/unit/mobile_viewer.test.ts`.
+
 ## Estructura
 - `src/`: código de la aplicación (componentes y escenas)
 - `public/assets/`: texturas 360°, íconos y audio

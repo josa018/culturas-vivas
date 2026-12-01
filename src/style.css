@@ -1,3 +1,37 @@
+.cv-mobile-viewer-controls {
+  position: fixed;
+  bottom: max(8px, env(safe-area-inset-bottom));
+  left: env(safe-area-inset-left, 0px);
+  right: env(safe-area-inset-right, 0px);
+  display: flex;
+  justify-content: center;
+  gap: 8px;
+  z-index: 10000;
+  pointer-events: none;
+}
+
+.cv-mobile-viewer-controls button {
+  pointer-events: auto;
+  background: #141923;
+  color: #EDE8DF;
+  border: 1px solid #9CA3AF;
+  border-radius: 8px;
+  padding: 8px 12px;
+  min-height: 44px;
+}
+
+.cv-mobile-viewer-rotate {
+  display: none;
+  color: #EDE8DF;
+  background: #141923;
+  padding: 8px;
+}
+
+@media (orientation: portrait) {
+  .cv-mobile-viewer-controls { flex-wrap: wrap; }
+  .cv-mobile-viewer-rotate { display: block; width: 100%; text-align: center; }
+}
+
 :root {
   /* Traditional Nayarit Mineral Pigment Tokens (Nierika & Cora Loom) */
   --cv-color-surface-base: #0B0F17;
