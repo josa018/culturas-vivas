@@ -3,11 +3,13 @@ import type { WebGLRenderer } from "three";
 // A-Frame 1.8 no longer provides Cardboard rendering without WebXR.
 // Keep the same scene/camera and eye layers, but render two views on phones.
 type RendererPort = Pick<WebGLRenderer,
-  "render" | "getSize" | "getViewport" | "getScissor" | "getScissorTest" |
+  "render" | "getDrawingBufferSize" | "getRenderTarget" | "getViewport" | "getScissor" | "getScissorTest" |
   "setViewport" | "setScissor" | "setScissorTest" | "setSize" | "xr">;
 export interface MobileViewerScene extends HTMLElement {
   renderer: RendererPort;
   camera?: import("three").PerspectiveCamera;
+  canvas?: HTMLCanvasElement;
+  play?: () => void;
   components: Record<string, { permissionGranted?: boolean }>;
   enterVR: () => Promise<unknown>;
   exitVR: () => Promise<unknown>;
@@ -19,7 +21,7 @@ export interface MobileViewerScene extends HTMLElement {
   addFullScreenStyles: () => void;
   removeFullScreenStyles: () => void;
 }
-type ThreePort = Pick<typeof import("three"), "StereoCamera" | "Vector2" | "Vector4">;
+type ThreePort = Pick<typeof import("three"), "StereoCamera" | "ArrayCamera" | "Vector2" | "Vector4">;
 
 export function isViewerPhone(): boolean {
   return /Android|iPhone|iPad|iPod|Mobile/i.test(navigator.userAgent) ||
@@ -75,27 +77,56 @@ export function installMobileViewer(
   let controls: HTMLElement | undefined;
   let session = 0;
   let ownsFullscreen = false;
+  let pendingEntry: Promise<unknown> | undefined;
+  const showStatus = (message: string) => {
+    const status = document.getElementById("vr-status-message");
+    if (status) {
+      status.textContent = message;
+      status.style.display = "block";
+    }
+  };
+  const resumeViewer = () => {
+    if (!restoreRender || document.visibilityState === "hidden") return;
+    scene.resize();
+    scene.play?.();
+  };
+  const onContextLost = (event: Event) => {
+    // Safari can suspend WebGL while displaying a system permission dialog.
+    // Opt into restoration instead of leaving a permanently black canvas.
+    event.preventDefault();
+    if (restoreRender) showStatus("El navegador pausó los gráficos. Recuperando el visor…");
+  };
+  const onContextRestored = () => {
+    if (!restoreRender) return;
+    resumeViewer();
+    const status = document.getElementById("vr-status-message");
+    if (status) status.style.display = "none";
+  };
   const onFullscreenChange = () => {
     if (ownsFullscreen && !document.fullscreenElement && restoreRender) {
       void scene.exitVR();
     }
   };
   document.addEventListener("fullscreenchange", onFullscreenChange);
+  document.addEventListener("visibilitychange", resumeViewer);
+  window.addEventListener("pageshow", resumeViewer);
+  window.addEventListener("resize", resumeViewer);
+  window.addEventListener("orientationchange", resumeViewer);
+  // Capture also works if A-Frame injects its canvas after component init.
+  scene.addEventListener("webglcontextlost", onContextLost, true);
+  scene.addEventListener("webglcontextrestored", onContextRestored, true);
 
-  scene.enterVR = function () {
-    if (!isViewerPhone() || supportsNativeVr()) {
-      return originalEnter.call(scene);
-    }
-    if (restoreRender) return Promise.resolve();
-
-    // Initiate the iOS prompt in the original click stack, not in enter-vr.
-    const currentSession = ++session;
+  const enterCardboard = (currentSession: number) => {
     const isActive = () => session === currentSession;
-    void requestViewerMotion(scene, isActive);
     const renderer = scene.renderer;
     const originalRender = renderer.render;
     const xrEnabled = renderer.xr.enabled;
     const stereo = new three.StereoCamera();
+    const cameraArray = new three.ArrayCamera([stereo.cameraL, stereo.cameraR]);
+    const leftViewport = new three.Vector4();
+    const rightViewport = new three.Vector4();
+    Object.assign(stereo.cameraL, { viewport: leftViewport });
+    Object.assign(stereo.cameraR, { viewport: rightViewport });
     const size = new three.Vector2();
     const viewport = new three.Vector4();
     const scissor = new three.Vector4();
@@ -104,23 +135,51 @@ export function installMobileViewer(
     // AR-only phones are not VR headsets. Keep look-controls using the gyro.
     scene.checkHeadsetConnected = () => false;
     renderer.render = function (world, camera) {
+      // Internal render-to-texture / postprocessing calls must not be stereo
+      // wrapped recursively (they can use orthographic or temporary cameras).
+      if (camera !== scene.camera || renderer.getRenderTarget() !== null) {
+        originalRender.call(renderer, world, camera);
+        return;
+      }
       // Update parent rig transforms before deriving the two eye matrices.
       world.updateMatrixWorld();
       camera.updateMatrixWorld();
-      stereo.update(camera as import("three").PerspectiveCamera);
-      renderer.getSize(size);
+      const perspective = camera as import("three").PerspectiveCamera;
+      stereo.update(perspective);
+      for (const eye of cameraArray.cameras) {
+        eye.matrixWorldInverse.copy(eye.matrixWorld).invert();
+        eye.projectionMatrixInverse.copy(eye.projectionMatrix).invert();
+        eye.near = perspective.near;
+        eye.far = perspective.far;
+      }
+      cameraArray.copy(perspective, false);
+      cameraArray.layers.enable(1);
+      cameraArray.layers.enable(2);
+      cameraArray.matrixAutoUpdate = false;
+      cameraArray.matrixWorldAutoUpdate = false;
+      // Three.js ArrayCamera viewports use drawing-buffer pixels, not CSS px.
+      renderer.getDrawingBufferSize(size);
       renderer.getViewport(viewport);
       renderer.getScissor(scissor);
       const scissorTest = renderer.getScissorTest();
-      const half = size.x / 2;
+      const half = Math.floor(size.x / 2);
+      leftViewport.set(0, 0, half, size.y);
+      rightViewport.set(half, 0, size.x - half, size.y);
       try {
-        renderer.setScissorTest(true);
-        renderer.setScissor(0, 0, half, size.y);
-        renderer.setViewport(0, 0, half, size.y);
-        originalRender.call(renderer, world, stereo.cameraL);
-        renderer.setScissor(half, 0, half, size.y);
-        renderer.setViewport(half, 0, half, size.y);
-        originalRender.call(renderer, world, stereo.cameraR);
+        // A single render clears/bakes shadows once, then draws both eyes,
+        // without interleaving two independent clear/scissor-state lifecycles.
+        renderer.setScissorTest(false);
+        originalRender.call(renderer, world, cameraArray);
+      } catch (error) {
+        console.error("[MobileViewer] Stereo rendering failed:", error);
+        // Restore the original renderer immediately; exit on the next microtask
+        // so navigation cannot mutate the scene during the current render.
+        renderer.render = originalRender;
+        queueMicrotask(() => {
+          if (!isActive()) return;
+          void scene.exitVR();
+          showStatus("No se pudo dibujar el visor. Puedes continuar en modo táctil desde el menú, sin recargar.");
+        });
       } finally {
         renderer.setViewport(viewport);
         renderer.setScissor(scissor);
@@ -168,8 +227,11 @@ export function installMobileViewer(
     scene.emit("enter-vr");
     scene.resize();
 
-    // Fullscreen/orientation lock are optional: iPhone Safari may reject both.
-    const fullscreen = document.fullscreenElement ? undefined :
+    // Avoid a second system transition after the iOS motion sheet. Safari on
+    // iPhone does not need fullscreen for Cardboard; use the normal viewport.
+    const isIOS = /iPhone|iPad|iPod/i.test(navigator.userAgent) ||
+      (navigator.platform === "MacIntel" && navigator.maxTouchPoints > 1);
+    const fullscreen = isIOS || document.fullscreenElement ? undefined :
       document.documentElement.requestFullscreen?.();
     void fullscreen?.then(() => {
       if (!isActive()) {
@@ -182,14 +244,40 @@ export function installMobileViewer(
       };
       return orientation?.lock?.("landscape");
     }).catch(() => {});
-    return Promise.resolve();
+  };
+
+  scene.enterVR = function () {
+    if (restoreRender) return Promise.resolve();
+    if (pendingEntry) return pendingEntry;
+    if (!isViewerPhone() || supportsNativeVr()) {
+      return originalEnter.call(scene);
+    }
+
+    // Initiate the iOS prompt in the original click stack, not in enter-vr.
+    const currentSession = ++session;
+    const isActive = () => session === currentSession;
+    const permission = requestViewerMotion(scene, isActive);
+    // Do not replace the renderer / resize the drawing buffer underneath iOS's
+    // permission sheet. Activate only after it has closed, including denial.
+    pendingEntry = permission.then(() => {
+      if (isActive()) enterCardboard(currentSession);
+    }).finally(() => {
+      if (isActive()) pendingEntry = undefined;
+    });
+    return pendingEntry;
   };
 
   scene.exitVR = function () {
+    if (pendingEntry && !restoreRender) {
+      session++;
+      pendingEntry = undefined;
+      return Promise.resolve();
+    }
     if (!restoreRender) return originalExit.call(scene);
     restoreRender();
     restoreRender = undefined;
     session++;
+    pendingEntry = undefined;
     controls?.remove();
     controls = undefined;
     const status = document.getElementById("vr-status-message");
@@ -208,9 +296,15 @@ export function installMobileViewer(
   };
 
   return () => {
-    if (restoreRender) void scene.exitVR();
+    if (restoreRender || pendingEntry) void scene.exitVR();
     scene.enterVR = originalEnter;
     scene.exitVR = originalExit;
     document.removeEventListener("fullscreenchange", onFullscreenChange);
+    document.removeEventListener("visibilitychange", resumeViewer);
+    window.removeEventListener("pageshow", resumeViewer);
+    window.removeEventListener("resize", resumeViewer);
+    window.removeEventListener("orientationchange", resumeViewer);
+    scene.removeEventListener("webglcontextlost", onContextLost, true);
+    scene.removeEventListener("webglcontextrestored", onContextRestored, true);
   };
 }

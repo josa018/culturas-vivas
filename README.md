@@ -30,6 +30,9 @@ npm run build
   integrado de WhatsApp/Instagram). Selecciona visor y pulsa el botón de inicio.
 - En iOS, acepta el permiso de movimiento y orientación. La solicitud se inicia
   desde ese toque; no requiere permisos de cámara ni micrófono.
+- El cambio a vista doble espera a que cierre el diálogo de permisos. En iOS no
+  se solicita pantalla completa al mismo tiempo. Las dos vistas se dibujan en
+  una sola pasada de Three.js, con resolución ajustada a la densidad de pantalla.
 - Los celulares sin WebXR usan dos vistas, una por ojo, con el giroscopio y las
   mismas capas de contenido estéreo. Los visores WebXR mantienen su flujo nativo.
 - Desactiva el bloqueo de rotación y gira el teléfono horizontalmente. Safari
@@ -47,7 +50,10 @@ npm run build
 2. Comprobar imágenes y videos SBS (una mitad por ojo), selección por mirada,
    cambio de sala, salida, regreso al visor y cambio a 2D sin vista dividida residual.
 3. Repetir denegando permisos: debe aparecer una explicación, funcionar el botón
-   de reintento y permitir salir hacia modo táctil sin bloquear la navegación.
+  de reintento y permitir salir hacia modo táctil sin bloquear la navegación.
+   Dejar abierto el diálogo varios segundos antes de aceptar y comprobar que el
+   visor inicia sin recargar. Repetir tras bloquear/desbloquear el teléfono o
+   cambiar de aplicación: el visor debe volver a dibujar al recuperar la página.
 4. Repetir en Chrome Android sin WebXR y en un visor WebXR compatible. La emulación
    de escritorio no valida el diálogo nativo ni los sensores físicos de iOS.
 

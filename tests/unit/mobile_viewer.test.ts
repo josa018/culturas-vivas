@@ -1,4 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import * as three from "three";
 import {
   installMobileViewer,
   isViewerPhone,
@@ -18,10 +19,12 @@ function createScene() {
   scene.resize = vi.fn();
   scene.addFullScreenStyles = vi.fn();
   scene.removeFullScreenStyles = vi.fn();
-  scene.camera = { aspect: 1, updateProjectionMatrix: vi.fn() } as never;
+  scene.camera = new three.PerspectiveCamera(80, 1, 0.1, 80);
+  scene.play = vi.fn();
   scene.renderer = {
     render: vi.fn(),
-    getSize: vi.fn((size) => Object.assign(size, { x: 844, y: 390 })),
+    getDrawingBufferSize: vi.fn((size) => Object.assign(size, { x: 1688, y: 780 })),
+    getRenderTarget: vi.fn(() => null),
     getViewport: vi.fn(),
     getScissor: vi.fn(),
     getScissorTest: vi.fn(() => false),
@@ -34,19 +37,6 @@ function createScene() {
   document.body.appendChild(scene);
   return scene;
 }
-
-class FakeStereoCamera {
-  aspect = 1;
-  // Three.js StereoCamera uses default layer 0 plus layers 1 / 2 per eye.
-  cameraL = { eye: "left" };
-  cameraR = { eye: "right" };
-  update = vi.fn();
-}
-const three = {
-  StereoCamera: FakeStereoCamera,
-  Vector2: class { x = 0; y = 0; },
-  Vector4: class {},
-} as unknown as Parameters<typeof installMobileViewer>[1];
 
 describe("mobile Cardboard viewer", () => {
   let cleanup: (() => void) | undefined;
@@ -106,13 +96,21 @@ describe("mobile Cardboard viewer", () => {
     expect(originalEnter).not.toHaveBeenCalled();
     expect(scene.renderer.xr.enabled).toBe(false);
     expect(scene.addState).toHaveBeenCalledWith("vr-mode");
-    const world = { updateMatrixWorld: vi.fn() };
-    const camera = { updateMatrixWorld: vi.fn() };
-    scene.renderer.render(world as never, camera as never);
-    expect(originalRender).toHaveBeenNthCalledWith(1, world, expect.objectContaining({ eye: "left" }));
-    expect(originalRender).toHaveBeenNthCalledWith(2, world, expect.objectContaining({ eye: "right" }));
-    expect(scene.renderer.setViewport).toHaveBeenCalledWith(0, 0, 422, 390);
-    expect(scene.renderer.setViewport).toHaveBeenCalledWith(422, 0, 422, 390);
+    const world = new three.Scene();
+    scene.camera!.position.set(0, 1.65, 2);
+    world.add(scene.camera!);
+    scene.renderer.render(world, scene.camera!);
+    expect(originalRender).toHaveBeenCalledTimes(1);
+    const arrayCamera = vi.mocked(originalRender).mock.calls[0][1] as three.ArrayCamera;
+    expect(arrayCamera.isArrayCamera).toBe(true);
+    expect(arrayCamera.cameras).toHaveLength(2);
+    expect(arrayCamera.cameras[0].viewport.toArray()).toEqual([0, 0, 844, 780]);
+    expect(arrayCamera.cameras[1].viewport.toArray()).toEqual([844, 0, 844, 780]);
+    expect(arrayCamera.cameras[0].matrixWorldInverse.elements[13]).toBeCloseTo(-1.65);
+    expect(arrayCamera.cameras[1].matrixWorldInverse.elements[13]).toBeCloseTo(-1.65);
+    expect(arrayCamera.cameras[0].layers.isEnabled(1)).toBe(true);
+    expect(arrayCamera.cameras[0].layers.isEnabled(2)).toBe(false);
+    expect(arrayCamera.cameras[1].layers.isEnabled(2)).toBe(true);
     expect(scene.renderer.setScissorTest).toHaveBeenLastCalledWith(false);
     await scene.exitVR();
     expect(scene.renderer.render).toBe(originalRender);
@@ -153,14 +151,14 @@ describe("mobile Cardboard viewer", () => {
     expect(scene.resize).toBe(originalResize);
   });
 
-  it("keeps split view when iPhone rejects optional fullscreen", async () => {
+  it("does not request fullscreen on iPhone after the motion permission sheet", async () => {
     const fullscreen = vi.fn().mockRejectedValue(new Error("Fullscreen unsupported"));
     Object.defineProperty(document.documentElement, "requestFullscreen", { configurable: true, value: fullscreen });
     const scene = createScene();
     cleanup = installMobileViewer(scene, three);
     await scene.enterVR();
     await Promise.resolve();
-    expect(fullscreen).toHaveBeenCalledTimes(1);
+    expect(fullscreen).not.toHaveBeenCalled();
     expect(document.querySelector(".cv-mobile-viewer-controls")).not.toBeNull();
     await scene.exitVR();
     Reflect.deleteProperty(document.documentElement, "requestFullscreen");
@@ -171,11 +169,13 @@ describe("mobile Cardboard viewer", () => {
     vi.mocked(scene.renderer.render).mockImplementation(() => { throw new Error("WebGL error"); });
     cleanup = installMobileViewer(scene, three);
     await scene.enterVR();
-    const world = { updateMatrixWorld: vi.fn() };
-    const camera = { updateMatrixWorld: vi.fn() };
-    expect(() => scene.renderer.render(world as never, camera as never)).toThrow("WebGL error");
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    expect(() => scene.renderer.render(new three.Scene(), scene.camera!)).not.toThrow();
     expect(scene.renderer.setScissorTest).toHaveBeenLastCalledWith(false);
     expect(scene.renderer.setViewport).toHaveBeenLastCalledWith(expect.anything());
+    await Promise.resolve();
+    expect(scene.emit).toHaveBeenCalledWith("exit-vr");
+    expect(document.getElementById("vr-status-message")?.textContent).toContain("sin recargar");
   });
 
   it("preserves native WebXR headsets and desktop behavior", async () => {
@@ -220,11 +220,88 @@ describe("mobile Cardboard viewer", () => {
     vi.stubGlobal("DeviceOrientationEvent", { requestPermission: () => new Promise<string>((r) => { resolve = r; }) });
     const scene = createScene();
     cleanup = installMobileViewer(scene, three);
-    await scene.enterVR();
+    const pending = scene.enterVR();
     await scene.exitVR();
     resolve("denied");
-    await Promise.resolve();
+    await pending;
     expect(document.getElementById("vr-status-message")?.style.display).toBe("none");
+  });
+
+  it("waits for the iOS permission sheet before changing renderer and VR state", async () => {
+    let resolve!: (value: string) => void;
+    vi.stubGlobal("DeviceOrientationEvent", { requestPermission: () => new Promise<string>((r) => { resolve = r; }) });
+    const scene = createScene();
+    const originalRender = scene.renderer.render;
+    cleanup = installMobileViewer(scene, three);
+    const pending = scene.enterVR();
+    expect(scene.renderer.render).toBe(originalRender);
+    expect(scene.addState).not.toHaveBeenCalled();
+    resolve("granted");
+    await pending;
+    expect(scene.renderer.render).not.toBe(originalRender);
+    expect(scene.addState).toHaveBeenCalledWith("vr-mode");
+  });
+
+  it("passes internal render targets and orthographic cameras straight through", async () => {
+    const scene = createScene();
+    const render = scene.renderer.render;
+    cleanup = installMobileViewer(scene, three);
+    await scene.enterVR();
+    const world = new three.Scene();
+    const ortho = new three.OrthographicCamera();
+    scene.renderer.render(world, ortho);
+    expect(render).toHaveBeenLastCalledWith(world, ortho);
+    vi.mocked(scene.renderer.getRenderTarget).mockReturnValue({} as never);
+    scene.renderer.render(world, scene.camera!);
+    expect(render).toHaveBeenLastCalledWith(world, scene.camera);
+  });
+
+  it("does not recursively stereo-wrap a postprocessing render inside the main render", async () => {
+    const scene = createScene();
+    const render = vi.mocked(scene.renderer.render);
+    const quad = new three.Mesh();
+    const ortho = new three.OrthographicCamera();
+    render.mockImplementation((_world, camera) => {
+      if ((camera as three.ArrayCamera).isArrayCamera) scene.renderer.render(quad, ortho);
+    });
+    cleanup = installMobileViewer(scene, three);
+    await scene.enterVR();
+    scene.renderer.render(new three.Scene(), scene.camera!);
+    expect(render).toHaveBeenCalledTimes(2);
+    expect(render).toHaveBeenLastCalledWith(quad, ortho);
+  });
+
+  it("deduplicates entry while a permission prompt is pending", async () => {
+    let resolve!: (value: string) => void;
+    const requestPermission = vi.fn(() => new Promise<string>((r) => { resolve = r; }));
+    vi.stubGlobal("DeviceOrientationEvent", { requestPermission });
+    const scene = createScene();
+    cleanup = installMobileViewer(scene, three);
+    const first = scene.enterVR();
+    const second = scene.enterVR();
+    expect(first).toBe(second);
+    expect(requestPermission).toHaveBeenCalledTimes(1);
+    resolve("granted");
+    await first;
+    expect(document.querySelectorAll(".cv-mobile-viewer-controls")).toHaveLength(1);
+  });
+
+  it("recovers rendering after Safari context restoration and visibility changes", async () => {
+    const scene = createScene();
+    cleanup = installMobileViewer(scene, three);
+    await scene.enterVR();
+    const canvas = document.createElement("canvas");
+    scene.appendChild(canvas);
+    const lost = new Event("webglcontextlost", { cancelable: true });
+    canvas.dispatchEvent(lost);
+    expect(lost.defaultPrevented).toBe(true);
+    expect(document.getElementById("vr-status-message")?.textContent).toContain("Recuperando");
+    canvas.dispatchEvent(new Event("webglcontextrestored"));
+    expect(scene.play).toHaveBeenCalled();
+    expect(document.getElementById("vr-status-message")?.style.display).toBe("none");
+    vi.mocked(scene.play!).mockClear();
+    document.dispatchEvent(new Event("visibilitychange"));
+    expect(scene.play).toHaveBeenCalled();
   });
 
   it("offers a user-gesture retry and an exit to the touch-mode selector", async () => {
