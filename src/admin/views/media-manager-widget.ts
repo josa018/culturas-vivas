@@ -24,9 +24,12 @@ import type {
   UploadProgressState,
 } from "../media-store";
 import {
+  createCompactActionFileButton,
   createCounterField,
+  createFormSectionGroup,
   createItemActionMenu,
   createLabeledField,
+  createListContextHeader,
   createModernFileInput,
   createStatusBanners,
   createUploadProgressBar,
@@ -88,6 +91,10 @@ export class MediaManagerWidget {
     null;
   private submitBtnEl: HTMLButtonElement | null = null;
   private listEl: HTMLElement | null = null;
+  private setStandContextHeaderFn:
+    | ((titleText: string, countText: string) => void)
+    | null = null;
+  private portalCoversSummaryEl: HTMLElement | null = null;
   private portalCoversGridEl: HTMLElement | null = null;
   private unsubscribe: (() => void) | null = null;
   private editingItemId: string | null = null;
@@ -141,10 +148,7 @@ export class MediaManagerWidget {
     const { errorBanner, successBanner, syncBanners } = createStatusBanners();
     this.syncBannersFn = syncBanners;
 
-    // Filters with visible labels
-    const filtersRow = document.createElement("div");
-    filtersRow.className = ADMIN_UI_CLASSES.MEDIA_FILTERS;
-
+    // Group 1: Destination (Room + Stand)
     const roomSelect = document.createElement("select");
     roomSelect.className = ADMIN_UI_CLASSES.INPUT_TEXT;
     roomSelect.setAttribute("data-media-filter", "room");
@@ -176,20 +180,24 @@ export class MediaManagerWidget {
       );
     });
 
-    filtersRow.append(
-      createLabeledField({
-        id: "cv-media-filter-room",
-        labelText: ADMIN_UI_TEXT.MEDIA_ROOM_LABEL,
-        control: roomSelect,
-      }),
-      createLabeledField({
-        id: "cv-media-filter-stand",
-        labelText: ADMIN_UI_TEXT.MEDIA_STAND_LABEL,
-        control: standSelect,
-      }),
-    );
+    const destinationGroup = createFormSectionGroup({
+      key: "destination",
+      legendText: ADMIN_UI_TEXT.MEDIA_FORM_GROUP_DESTINATION,
+      children: [
+        createLabeledField({
+          id: "cv-media-filter-room",
+          labelText: ADMIN_UI_TEXT.MEDIA_ROOM_LABEL,
+          control: roomSelect,
+        }),
+        createLabeledField({
+          id: "cv-media-filter-stand",
+          labelText: ADMIN_UI_TEXT.MEDIA_STAND_LABEL,
+          control: standSelect,
+        }),
+      ],
+    });
 
-    // Upload Form with visible labels and collapsible technical hint
+    // Upload Form organized in 3 groups
     const form = document.createElement("form");
     form.className = ADMIN_UI_CLASSES.MEDIA_FORM;
     form.noValidate = true;
@@ -226,6 +234,7 @@ export class MediaManagerWidget {
       id: "cv-media-upload-format",
       labelText: ADMIN_UI_TEXT.MEDIA_FORMAT_LABEL,
       control: formatSelect,
+      hintText: ADMIN_UI_TEXT.MEDIA_FORMAT_HINT,
       help: {
         toggleKey: "format",
         popoverId: "cv-media-format-help",
@@ -411,6 +420,18 @@ export class MediaManagerWidget {
       posterPreviewImg,
     );
 
+    const fileGroup = createFormSectionGroup({
+      key: "file",
+      legendText: ADMIN_UI_TEXT.MEDIA_FORM_GROUP_FILE,
+      children: [fileField, formatField, posterControls],
+    });
+
+    const detailsGroup = createFormSectionGroup({
+      key: "details",
+      legendText: ADMIN_UI_TEXT.MEDIA_FORM_GROUP_DETAILS,
+      children: [titleField.wrapper, creatorField.wrapper, descField.wrapper],
+    });
+
     const progressBar = createUploadProgressBar("media");
     this.syncProgressFn = progressBar.syncProgress;
 
@@ -420,15 +441,22 @@ export class MediaManagerWidget {
     submitBtn.textContent = ADMIN_UI_TEXT.MEDIA_UPLOAD_BTN;
 
     form.append(
-      fileField,
-      formatField,
-      titleField.wrapper,
-      creatorField.wrapper,
-      descField.wrapper,
-      posterControls,
+      destinationGroup,
+      fileGroup,
+      detailsGroup,
       progressBar.container,
       submitBtn,
     );
+
+    const restoreDestinationSelects = () => {
+      const state = this.store.getState();
+      roomSelect.value = state.selectedRoomId;
+      standSelect.value = state.selectedStandId;
+    };
+
+    form.addEventListener("reset", () => {
+      queueMicrotask(restoreDestinationSelects);
+    });
 
     form.addEventListener("submit", (event) => {
       event.preventDefault();
@@ -468,6 +496,7 @@ export class MediaManagerWidget {
         .then(() => {
           if (!this.store.getState().error) {
             form.reset();
+            restoreDestinationSelects();
             filePicker.syncFileName();
             customPosterPicker.syncFileName();
             titleField.syncCounter();
@@ -479,16 +508,26 @@ export class MediaManagerWidget {
         });
     });
 
+    const standListSection = document.createElement("div");
+    standListSection.className = ADMIN_UI_CLASSES.STAND_LIST_SECTION;
+
+    const standListHeader = createListContextHeader({
+      attrName: "data-stand-list-header",
+    });
+    this.setStandContextHeaderFn = standListHeader.setContext;
+
     const listEl = document.createElement("div");
     listEl.className = ADMIN_UI_CLASSES.MEDIA_LIST;
 
-    const portalCoversSection = document.createElement("div");
+    standListSection.append(standListHeader.header, listEl);
+
+    const portalCoversSection = document.createElement("details");
     portalCoversSection.className = ADMIN_UI_CLASSES.PORTAL_COVERS_SECTION;
     portalCoversSection.setAttribute("data-portal-covers-section", "true");
 
-    const portalHeading = document.createElement("h3");
-    portalHeading.className = ADMIN_UI_CLASSES.MEDIA_FIELD_LABEL;
-    portalHeading.textContent = ADMIN_UI_TEXT.PORTAL_COVERS_TITLE;
+    const portalSummary = document.createElement("summary");
+    portalSummary.className = ADMIN_UI_CLASSES.PORTAL_COVERS_SUMMARY;
+    portalSummary.textContent = `${ADMIN_UI_TEXT.PORTAL_COVERS_SUMMARY_PREFIX}0 / ${CULTURE_ROOM_IDS.length}${ADMIN_UI_TEXT.PORTAL_COVERS_SUMMARY_SUFFIX}`;
 
     const portalSub = document.createElement("p");
     portalSub.className = ADMIN_UI_CLASSES.MEDIA_FIELD_HINT;
@@ -497,16 +536,15 @@ export class MediaManagerWidget {
     const portalCoversGrid = document.createElement("div");
     portalCoversGrid.className = ADMIN_UI_CLASSES.PORTAL_COVERS_GRID;
 
-    portalCoversSection.append(portalHeading, portalSub, portalCoversGrid);
+    portalCoversSection.append(portalSummary, portalSub, portalCoversGrid);
 
     section.append(
       header,
       errorBanner,
       successBanner,
-      portalCoversSection,
-      filtersRow,
       form,
-      listEl,
+      standListSection,
+      portalCoversSection,
     );
     parent.appendChild(section);
 
@@ -517,6 +555,7 @@ export class MediaManagerWidget {
     this.standSelectEl = standSelect;
     this.submitBtnEl = submitBtn;
     this.listEl = listEl;
+    this.portalCoversSummaryEl = portalSummary;
     this.portalCoversGridEl = portalCoversGrid;
 
     this.unsubscribe = this.store.subscribe((state) => {
@@ -547,6 +586,8 @@ export class MediaManagerWidget {
     this.syncProgressFn = null;
     this.submitBtnEl = null;
     this.listEl = null;
+    this.setStandContextHeaderFn = null;
+    this.portalCoversSummaryEl = null;
     this.portalCoversGridEl = null;
     this.confirmingDeleteId = null;
     this.confirmingPortalDeleteRoomId = null;
@@ -602,8 +643,21 @@ export class MediaManagerWidget {
         : ADMIN_UI_TEXT.MEDIA_UPLOAD_BTN;
     }
 
+    const selectedItems = this.store.getSelectedItems();
+    const activeStand = ROOM_CATALOG[state.selectedRoomId].stands.find(
+      (s) => s.standId === state.selectedStandId,
+    );
+    const countUnit =
+      selectedItems.length === 1
+        ? ADMIN_UI_TEXT.MEDIA_LIST_COUNT_SINGULAR
+        : ADMIN_UI_TEXT.MEDIA_LIST_COUNT_PLURAL;
+    this.setStandContextHeaderFn?.(
+      `${ADMIN_UI_TEXT.MEDIA_LIST_HEADING_PREFIX}${ROOM_TITLES[state.selectedRoomId]} — ${activeStand?.label ?? state.selectedStandId}`,
+      `${selectedItems.length}${countUnit}`,
+    );
+
     this.renderPortalCovers(state.portalCovers, state.isUploading);
-    this.renderStandList(this.store.getSelectedItems());
+    this.renderStandList(selectedItems);
   }
 
   private renderPortalCovers(
@@ -615,14 +669,17 @@ export class MediaManagerWidget {
     }
 
     const coverByRoom = new Map(portalCovers.map((c) => [c.roomId, c]));
+    const configuredCount = CULTURE_ROOM_IDS.filter((id) =>
+      coverByRoom.has(id),
+    ).length;
+    if (this.portalCoversSummaryEl) {
+      this.portalCoversSummaryEl.textContent = `${ADMIN_UI_TEXT.PORTAL_COVERS_SUMMARY_PREFIX}${configuredCount} / ${CULTURE_ROOM_IDS.length}${ADMIN_UI_TEXT.PORTAL_COVERS_SUMMARY_SUFFIX}`;
+    }
+
     const cards = CULTURE_ROOM_IDS.map((roomId) => {
       const card = document.createElement("article");
       card.className = ADMIN_UI_CLASSES.PORTAL_COVER_CARD;
       card.setAttribute("data-portal-room", roomId);
-
-      const title = document.createElement("strong");
-      title.className = ADMIN_UI_CLASSES.MEDIA_FIELD_LABEL;
-      title.textContent = ROOM_TITLES[roomId];
 
       const existing = coverByRoom.get(roomId);
       const previewEl = document.createElement("div");
@@ -639,27 +696,37 @@ export class MediaManagerWidget {
         previewEl.appendChild(empty);
       }
 
-      const filePicker = createModernFileInput({
+      const body = document.createElement("div");
+      body.className = ADMIN_UI_CLASSES.PORTAL_COVER_BODY;
+
+      const title = document.createElement("strong");
+      title.className = ADMIN_UI_CLASSES.MEDIA_FIELD_LABEL;
+      title.textContent = ROOM_TITLES[roomId];
+
+      const statusHint = document.createElement("span");
+      statusHint.className = ADMIN_UI_CLASSES.MEDIA_FIELD_HINT;
+      statusHint.textContent = existing
+        ? ADMIN_UI_TEXT.PORTAL_COVER_READY_LABEL
+        : ADMIN_UI_TEXT.PORTAL_COVER_EMPTY;
+
+      const actionPicker = createCompactActionFileButton({
         id: `cv-portal-cover-file-${roomId.toLowerCase()}`,
         accept: "image/jpeg,image/png,image/webp",
+        buttonLabel: existing
+          ? ADMIN_UI_TEXT.PORTAL_COVER_REPLACE_BTN
+          : ADMIN_UI_TEXT.PORTAL_COVER_UPLOAD_BTN,
         dataAttrName: "data-portal-cover-input",
         dataAttrValue: roomId,
-      });
-      filePicker.input.disabled = isUploading;
-      filePicker.input.addEventListener("change", () => {
-        const file = filePicker.input.files?.[0];
-        if (!file) {
-          return;
-        }
-        this.confirmingPortalDeleteRoomId = null;
-        void this.store.uploadPortalCover(roomId, file).finally(() => {
-          filePicker.input.value = "";
-          filePicker.syncFileName();
-        });
+        disabled: isUploading,
+        onSelect: (file) => {
+          this.confirmingPortalDeleteRoomId = null;
+          void this.store.uploadPortalCover(roomId, file);
+        },
       });
 
       const actions = document.createElement("div");
       actions.className = ADMIN_UI_CLASSES.MEDIA_ITEM_ACTIONS;
+      actions.appendChild(actionPicker.wrapper);
 
       if (existing) {
         if (this.confirmingPortalDeleteRoomId === roomId) {
@@ -707,7 +774,8 @@ export class MediaManagerWidget {
         }
       }
 
-      card.append(title, previewEl, filePicker.wrapper, actions);
+      body.append(title, statusHint, actions);
+      card.append(previewEl, body);
       return card;
     });
 

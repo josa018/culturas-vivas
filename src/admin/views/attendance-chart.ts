@@ -29,6 +29,10 @@ const CHART_THEME_TOKENS = {
   TICK_COLOR: "#8d9199",
   TICK_FONT_SIZE: 12,
   TICK_FONT_FAMILY: "inherit",
+  AXIS_TITLE_COLOR: "#c8c5d0",
+  AXIS_TITLE_FONT_SIZE: 12,
+  AXIS_TITLE_FONT_WEIGHT: 600,
+  AXIS_TITLE_PADDING: 6,
   TOOLTIP_BG: "#282a2f",
   TOOLTIP_TITLE_COLOR: "#e6e1e5",
   TOOLTIP_BODY_COLOR: "#7ddcde",
@@ -37,14 +41,11 @@ const CHART_THEME_TOKENS = {
 } as const;
 
 export class AttendanceChartWidget {
-  private connectionElement: HTMLElement | null = null;
-  private connectionTextElement: HTMLElement | null = null;
   private container: HTMLElement | null = null;
   private canvasElement: HTMLCanvasElement | null = null;
   private titleElement: HTMLElement | null = null;
   private subtitleElement: HTMLElement | null = null;
   private rangeButtons = new Map<ChartTimeRange, HTMLButtonElement>();
-  private valueElement: HTMLElement | null = null;
   private peakElement: HTMLElement | null = null;
   private chartInstance: Chart | null = null;
   private unsubscribe: (() => void) | null = null;
@@ -62,7 +63,7 @@ export class AttendanceChartWidget {
     const card = document.createElement("section");
     card.className = `${ADMIN_UI_CLASSES.CARD} ${ADMIN_UI_CLASSES.CHART_WIDGET}`;
 
-    // Header: Title (left) + Peak badge (right)
+    // Header: Title (left) + Range selector + Peak badge (right)
     const header = document.createElement("header");
     header.className = ADMIN_UI_CLASSES.CARD_HEADER;
 
@@ -111,35 +112,6 @@ export class AttendanceChartWidget {
     headerMeta.append(rangeGroup, peakBadge);
     header.append(titleGroup, headerMeta);
 
-    // KPI Summary Row: Number + Label + Connection status
-    const kpiRow = document.createElement("div");
-    kpiRow.className = ADMIN_UI_CLASSES.CHART_KPI_GROUP;
-
-    const valueSpan = document.createElement("span");
-    valueSpan.className = ADMIN_UI_CLASSES.COUNTER_VALUE;
-    valueSpan.setAttribute("data-admin-metric", "active-online-users");
-    this.valueElement = valueSpan;
-
-    const labelSpan = document.createElement("span");
-    labelSpan.className = ADMIN_UI_CLASSES.COUNTER_LABEL;
-    labelSpan.textContent = ADMIN_UI_TEXT.COUNTER_LABEL;
-
-    const connectionStatus = document.createElement("div");
-    connectionStatus.className = `${ADMIN_UI_CLASSES.CONNECTION_STATUS} ${ADMIN_UI_CLASSES.CONNECTION_OFFLINE}`;
-    connectionStatus.setAttribute("data-admin-metric", "connection-status");
-
-    const connectionDot = document.createElement("span");
-    connectionDot.className = ADMIN_UI_CLASSES.CONNECTION_DOT;
-
-    const connectionText = document.createElement("span");
-    connectionText.className = ADMIN_UI_CLASSES.CONNECTION_TEXT;
-
-    connectionStatus.append(connectionDot, connectionText);
-    this.connectionElement = connectionStatus;
-    this.connectionTextElement = connectionText;
-
-    kpiRow.append(valueSpan, labelSpan, connectionStatus);
-
     // Body: Chart Container + Canvas
     const body = document.createElement("div");
     body.className = `${ADMIN_UI_CLASSES.CARD_BODY} ${ADMIN_UI_CLASSES.CHART_CONTAINER}`;
@@ -151,7 +123,7 @@ export class AttendanceChartWidget {
     this.canvasElement = canvas;
 
     body.appendChild(canvas);
-    card.append(header, kpiRow, body);
+    card.append(header, body);
     parent.appendChild(card);
     this.container = card;
 
@@ -163,13 +135,12 @@ export class AttendanceChartWidget {
       this.updateChart(
         state.hourlyAttendance.labels,
         state.hourlyAttendance.values,
+        state.selectedRange,
       );
     });
   }
 
   public unmount(): void {
-    this.connectionElement = null;
-    this.connectionTextElement = null;
     if (this.unsubscribe) {
       this.unsubscribe();
       this.unsubscribe = null;
@@ -186,7 +157,6 @@ export class AttendanceChartWidget {
     this.titleElement = null;
     this.subtitleElement = null;
     this.rangeButtons.clear();
-    this.valueElement = null;
     this.peakElement = null;
   }
 
@@ -213,9 +183,6 @@ export class AttendanceChartWidget {
       btn.setAttribute("aria-pressed", String(isSelected));
     }
 
-    if (this.valueElement) {
-      this.valueElement.textContent = String(state.activeVisitorsCount);
-    }
     if (this.peakElement) {
       const peak = Math.max(
         state.dailyPeak,
@@ -224,22 +191,6 @@ export class AttendanceChartWidget {
           : 0,
       );
       this.peakElement.textContent = `${ADMIN_UI_TEXT.PEAK_PREFIX_BY_RANGE[state.selectedRange]}${peak}${ADMIN_UI_TEXT.PEAK_LABEL_SUFFIX}`;
-    }
-
-    if (this.connectionElement && this.connectionTextElement) {
-      const isOffline = state.connectionStatus === "offline";
-      this.connectionElement.hidden = !isOffline;
-      this.connectionElement.classList.toggle(
-        ADMIN_UI_CLASSES.CONNECTION_ONLINE,
-        false,
-      );
-      this.connectionElement.classList.toggle(
-        ADMIN_UI_CLASSES.CONNECTION_OFFLINE,
-        isOffline,
-      );
-      this.connectionTextElement.textContent = isOffline
-        ? ADMIN_UI_TEXT.CONNECTION_OFFLINE
-        : "";
     }
   }
 
@@ -253,7 +204,8 @@ export class AttendanceChartWidget {
       return;
     }
 
-    const dataset = this.store.getState().hourlyAttendance;
+    const state = this.store.getState();
+    const dataset = state.hourlyAttendance;
 
     this.chartInstance = new Chart(this.canvasElement, {
       type: "bar",
@@ -288,6 +240,17 @@ export class AttendanceChartWidget {
             grid: {
               display: false,
             },
+            title: {
+              display: true,
+              text: ADMIN_UI_TEXT.CHART_AXIS_X_BY_RANGE[state.selectedRange],
+              color: CHART_THEME_TOKENS.AXIS_TITLE_COLOR,
+              padding: { top: CHART_THEME_TOKENS.AXIS_TITLE_PADDING },
+              font: {
+                family: CHART_THEME_TOKENS.TICK_FONT_FAMILY,
+                size: CHART_THEME_TOKENS.AXIS_TITLE_FONT_SIZE,
+                weight: CHART_THEME_TOKENS.AXIS_TITLE_FONT_WEIGHT,
+              },
+            },
             ticks: {
               color: CHART_THEME_TOKENS.TICK_COLOR,
               font: {
@@ -300,6 +263,17 @@ export class AttendanceChartWidget {
             beginAtZero: true,
             grid: {
               color: CHART_THEME_TOKENS.GRID_COLOR,
+            },
+            title: {
+              display: true,
+              text: ADMIN_UI_TEXT.CHART_AXIS_Y_LABEL,
+              color: CHART_THEME_TOKENS.AXIS_TITLE_COLOR,
+              padding: { bottom: CHART_THEME_TOKENS.AXIS_TITLE_PADDING },
+              font: {
+                family: CHART_THEME_TOKENS.TICK_FONT_FAMILY,
+                size: CHART_THEME_TOKENS.AXIS_TITLE_FONT_SIZE,
+                weight: CHART_THEME_TOKENS.AXIS_TITLE_FONT_WEIGHT,
+              },
             },
             ticks: {
               color: CHART_THEME_TOKENS.TICK_COLOR,
@@ -318,12 +292,19 @@ export class AttendanceChartWidget {
   private updateChart(
     newLabels: readonly string[],
     newValues: readonly number[],
+    selectedRange: ChartTimeRange,
   ): void {
     if (!this.chartInstance) {
       return;
     }
     this.chartInstance.data.labels = [...newLabels];
     this.chartInstance.data.datasets[0].data = [...newValues];
+    const xScale = this.chartInstance.options.scales?.x as
+      | { title?: { text?: string } }
+      | undefined;
+    if (xScale?.title) {
+      xScale.title.text = ADMIN_UI_TEXT.CHART_AXIS_X_BY_RANGE[selectedRange];
+    }
     this.chartInstance.update();
   }
 }

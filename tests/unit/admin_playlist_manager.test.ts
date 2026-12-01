@@ -342,6 +342,32 @@ describe("AdminAudioStore & PlaylistManagerWidget", () => {
     widget.mount(root);
     await store.fetchPlaylist(RoomId.LOBBY);
 
+    // Three <fieldset> groups inside the audio upload form
+    const audioForm = root.querySelector("form") as HTMLFormElement;
+    const fieldsets = Array.from(audioForm.querySelectorAll("fieldset"));
+    expect(fieldsets.map((fs) => fs.getAttribute("data-form-group"))).toEqual([
+      "destination",
+      "file",
+      "details",
+    ]);
+    for (const fs of fieldsets) {
+      expect(fs.querySelector("legend")?.textContent?.trim().length).toBeGreaterThan(0);
+    }
+
+    // Reactive room track list header contains active room heading, track count, and playbackMode control
+    const listHeader = root.querySelector(
+      '[data-audio-list-header="true"]',
+    ) as HTMLElement;
+    expect(listHeader).not.toBeNull();
+    expect(listHeader.textContent).toContain("Vestíbulo");
+    expect(listHeader.textContent).toContain("2");
+    expect(
+      listHeader.querySelector('select[data-audio-control="playback-mode"]'),
+    ).not.toBeNull();
+    expect(
+      audioForm.querySelector('select[data-audio-control="playback-mode"]'),
+    ).toBeNull();
+
     // Visible labels for filters & inputs
     const labelsText = Array.from(root.querySelectorAll("label")).map(
       (l) => l.textContent,
@@ -386,6 +412,15 @@ describe("AdminAudioStore & PlaylistManagerWidget", () => {
     const form = root.querySelector("form") as HTMLFormElement;
     form.dispatchEvent(new Event("submit", { bubbles: true, cancelable: true }));
     expect(root.textContent).toContain(ADMIN_UI_TEXT.AUDIO_MISSING_FILE_ERROR);
+
+    // Resetting form preserves active room selection
+    await store.setRoom(RoomId.WIXARIKA);
+    form.reset();
+    await Promise.resolve();
+    expect(
+      (root.querySelector('[data-audio-filter="room"]') as HTMLSelectElement)
+        .value,
+    ).toBe(RoomId.WIXARIKA);
 
     // Compact overflow menu hides Edit/Download/Delete until clicked; two-step delete cancel restores compact strip
     const t1MoreBtn = root.querySelector(

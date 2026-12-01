@@ -4,6 +4,7 @@ vi.mock("chart.js", () => {
   class MockChart {
     static register = vi.fn();
     data: { labels: string[]; datasets: Array<{ data: number[] }> };
+    options: Record<string, unknown>;
     update = vi.fn();
     destroy = vi.fn();
 
@@ -11,9 +12,11 @@ vi.mock("chart.js", () => {
       _canvas: unknown,
       config: {
         data: { labels: string[]; datasets: Array<{ data: number[] }> };
+        options?: Record<string, unknown>;
       },
     ) {
       this.data = config.data;
+      this.options = config.options ?? {};
     }
   }
   return {
@@ -38,6 +41,7 @@ import {
   ADMIN_UI_TEXT,
   AdminLoginModalView,
   AdminHeaderWidget,
+  LiveVisitorsWidget,
   SurveysTableWidget,
   AttendanceChartWidget,
   AdminDashboardView,
@@ -345,7 +349,49 @@ describe("Admin UI Widgets & AdminController", () => {
     vi.restoreAllMocks();
   });
 
-  it("AttendanceChartWidget syncs labels, values, peak badge, hides connection indicator until offline, and switches chart ranges", async () => {
+  it("LiveVisitorsWidget renders active visitor count outside the chart and reveals connection indicator only when offline", async () => {
+    const parent = document.createElement("div");
+    document.body.appendChild(parent);
+    const fetcher = new StubAdminFetcher();
+    const store = new AdminDashboardStore({
+      getToken: () => "jwt-token",
+      fetcher,
+    });
+
+    const liveWidget = new LiveVisitorsWidget(store);
+    liveWidget.mount(parent);
+
+    const el = liveWidget.getElement()!;
+    const countEl = el.querySelector(
+      '[data-admin-metric="active-online-users"]',
+    ) as HTMLElement;
+    const statusEl = el.querySelector(
+      '[data-admin-metric="connection-status"]',
+    ) as HTMLElement;
+    expect(countEl).not.toBeNull();
+    expect(el.textContent).toContain(ADMIN_UI_TEXT.COUNTER_LABEL);
+    expect(statusEl.hidden).toBe(true);
+
+    await store.fetchStats();
+    expect(countEl.textContent).toBe("4");
+    expect(statusEl.hidden).toBe(true);
+
+    fetcher.statsResult = new AdminHttpError(503, "Offline");
+    await store.fetchStats();
+    expect(statusEl.hidden).toBe(false);
+    expect(
+      statusEl.classList.contains(ADMIN_UI_CLASSES.CONNECTION_OFFLINE),
+    ).toBe(true);
+    expect(statusEl.textContent).toBe(ADMIN_UI_TEXT.CONNECTION_OFFLINE);
+
+    fetcher.statsResult = new StubAdminFetcher().statsResult;
+    await store.fetchStats();
+    expect(statusEl.hidden).toBe(true);
+
+    liveWidget.unmount();
+  });
+
+  it("AttendanceChartWidget omits live counter, renders X/Y axis titles, syncs labels/values/peak badge, and switches chart ranges", async () => {
     const parent = document.createElement("div");
     document.body.appendChild(parent);
     const fetcher = new StubAdminFetcher();
@@ -358,23 +404,35 @@ describe("Admin UI Widgets & AdminController", () => {
     chartWidget.mount(parent);
 
     const el = chartWidget.getElement()!;
-    const statusEl = el.querySelector(
-      '[data-admin-metric="connection-status"]',
-    ) as HTMLElement;
-    // Hidden during initial connecting state
-    expect(statusEl.hidden).toBe(true);
+    expect(
+      el.querySelector('[data-admin-metric="active-online-users"]'),
+    ).toBeNull();
+    expect(
+      el.querySelector('[data-admin-metric="connection-status"]'),
+    ).toBeNull();
 
     await store.fetchStats();
 
-    // Remains hidden while online
-    expect(statusEl.hidden).toBe(true);
-
     const chart = chartWidget.getChartInstance() as unknown as {
       data: { labels: string[]; datasets: Array<{ data: number[] }> };
+      options: {
+        scales: {
+          x: { title?: { display?: boolean; text?: string } };
+          y: { title?: { display?: boolean; text?: string } };
+        };
+      };
       update: ReturnType<typeof vi.fn>;
     };
     expect(chart.data.labels).toHaveLength(24);
     expect(chart.data.datasets[0].data[11]).toBe(9);
+    expect(chart.options.scales.y.title).toMatchObject({
+      display: true,
+      text: "Visitas",
+    });
+    expect(chart.options.scales.x.title).toMatchObject({
+      display: true,
+      text: "Hora del día",
+    });
     expect(chart.update).toHaveBeenCalled();
 
     const peakBadge = el.querySelector(
@@ -382,17 +440,7 @@ describe("Admin UI Widgets & AdminController", () => {
     ) as HTMLElement;
     expect(peakBadge.textContent).toContain("9");
 
-    // Visible only when offline
-    const savedStats = fetcher.statsResult;
-    fetcher.statsResult = new AdminHttpError(503, "Offline");
-    await store.fetchStats();
-    expect(statusEl.hidden).toBe(false);
-    expect(
-      statusEl.classList.contains(ADMIN_UI_CLASSES.CONNECTION_OFFLINE),
-    ).toBe(true);
-    expect(statusEl.textContent).toBe(ADMIN_UI_TEXT.CONNECTION_OFFLINE);
-
-    // Clicking week timeframe requests ?range=week and hides offline indicator on recovery
+    // Clicking week timeframe requests ?range=week and updates X-axis legend
     fetcher.statsResult = {
       activeSessions: 2,
       range: "week",
@@ -415,12 +463,11 @@ describe("Admin UI Widgets & AdminController", () => {
         true,
       );
       expect(weekBtn.getAttribute("aria-pressed")).toBe("true");
-      expect(statusEl.hidden).toBe(true);
       expect(chart.data.labels).toHaveLength(7);
+      expect(chart.options.scales.x.title?.text).toBe("Día");
       expect(peakBadge.textContent).toContain("8");
     });
 
-    fetcher.statsResult = savedStats;
     chartWidget.unmount();
   });
 
@@ -501,6 +548,13 @@ describe("Admin UI Widgets & AdminController", () => {
     await store.fetchStats();
 
     const el = tableWidget.getElement()!;
+    const modeFilterLabel = el.querySelector(
+      'label[for="cv-survey-filter-mode"]',
+    ) as HTMLLabelElement;
+    const modeColHeader = el.querySelectorAll("thead th")[1] as HTMLElement;
+    expect(modeFilterLabel.textContent).toBe("Modalidad");
+    expect(modeColHeader.textContent).toBe("Modalidad");
+
     const modeSelect = el.querySelector(
       '[data-survey-filter="mode"]',
     ) as HTMLSelectElement;
@@ -1387,6 +1441,22 @@ describe("Admin UI Widgets & AdminController", () => {
     );
     expect(telemetryGrid).not.toBeNull();
 
+    const telemetryStack = telemetryGrid?.querySelector(
+      `.${ADMIN_UI_CLASSES.TELEMETRY_STACK}`,
+    );
+    expect(telemetryStack).not.toBeNull();
+    expect(telemetryStack?.children).toHaveLength(2);
+    expect(
+      telemetryStack?.children[0]?.contains(
+        dashboardView.getLiveVisitorsWidget()?.getElement() ?? null,
+      ),
+    ).toBe(true);
+    expect(
+      telemetryStack?.children[1]?.contains(
+        dashboardView.getChartWidget()?.getElement() ?? null,
+      ),
+    ).toBe(true);
+
     dashboardView.unmount();
   });
 
@@ -1506,6 +1576,27 @@ describe("Admin UI Widgets & AdminController", () => {
     await mediaStore.fetchCatalog();
     mediaStore.setSelection(RoomId.WIXARIKA, StandId.ARTE);
 
+    // Three <fieldset> groups inside the upload form
+    const uploadFormEl = parent.querySelector("form") as HTMLFormElement;
+    const fieldsets = Array.from(uploadFormEl.querySelectorAll("fieldset"));
+    expect(fieldsets.map((fs) => fs.getAttribute("data-form-group"))).toEqual([
+      "destination",
+      "file",
+      "details",
+    ]);
+    for (const fs of fieldsets) {
+      expect(fs.querySelector("legend")?.textContent?.trim().length).toBeGreaterThan(0);
+    }
+
+    // Reactive selected-stand list header above the stand media list
+    const listHeader = parent.querySelector(
+      '[data-stand-list-header="true"]',
+    ) as HTMLElement;
+    expect(listHeader).not.toBeNull();
+    expect(listHeader.textContent).toContain("Wixárika");
+    expect(listHeader.textContent).toContain("Arte");
+    expect(listHeader.textContent).toContain("2");
+
     // Visible labels for filters & inputs
     const labelsText = Array.from(parent.querySelectorAll("label")).map(
       (l) => l.textContent,
@@ -1554,7 +1645,7 @@ describe("Admin UI Widgets & AdminController", () => {
     fileInput.dispatchEvent(new Event("change", { bubbles: true }));
     expect(pickerName.textContent).toContain("foto-ceremonial.jpg");
 
-    // Resetting clears selected filename label back to empty placeholder
+    // Resetting clears selected filename label back to empty placeholder while preserving selected room/stand
     Object.defineProperty(fileInput, "files", {
       value: [],
       configurable: true,
@@ -1563,9 +1654,27 @@ describe("Admin UI Widgets & AdminController", () => {
     formEl.reset();
     await Promise.resolve();
     expect(pickerName.textContent).toBe(ADMIN_UI_TEXT.FILE_PICKER_EMPTY);
+    expect(
+      (parent.querySelector('[data-media-filter="room"]') as HTMLSelectElement)
+        .value,
+    ).toBe(RoomId.WIXARIKA);
+    expect(
+      (parent.querySelector('[data-media-filter="stand"]') as HTMLSelectElement)
+        .value,
+    ).toBe(StandId.ARTE);
 
-    // No bottom <details> hint in MediaManagerWidget; format help sits beside label as hover-only popover
-    expect(parent.querySelector("details")).toBeNull();
+    // No <details> hint inside the media form; format field shows visible inline hint + hover-only popover
+    expect(formEl.querySelector("details")).toBeNull();
+    const formatSelectEl = parent.querySelector(
+      '[data-upload-field="format"]',
+    ) as HTMLSelectElement;
+    const formatFieldWrapper = formatSelectEl.closest(
+      ".cv-admin-media-field",
+    ) as HTMLElement;
+    expect(
+      formatFieldWrapper.querySelector(`.${ADMIN_UI_CLASSES.MEDIA_FIELD_HINT}`)
+        ?.textContent?.trim().length,
+    ).toBeGreaterThan(0);
     const helpBtn = parent.querySelector(
       '[data-help-toggle="format"]',
     ) as HTMLButtonElement;
@@ -1927,23 +2036,47 @@ describe("Admin UI Widgets & AdminController", () => {
     widget.mount(parent);
     await mediaStore.fetchCatalog();
 
-    const portalSection = parent.querySelector('[data-portal-covers-section="true"]');
+    const portalSection = parent.querySelector(
+      '[data-portal-covers-section="true"]',
+    ) as HTMLElement;
+    const standListEl = parent.querySelector(
+      `.${ADMIN_UI_CLASSES.MEDIA_LIST}`,
+    ) as HTMLElement;
     expect(portalSection).not.toBeNull();
-    expect(portalSection?.textContent).toContain("720 × 1476 px");
+    expect(portalSection.tagName).toBe("DETAILS");
+    expect(
+      Boolean(
+        standListEl.compareDocumentPosition(portalSection) &
+          Node.DOCUMENT_POSITION_FOLLOWING,
+      ),
+    ).toBe(true);
+    expect(portalSection.querySelector("summary")?.textContent).toContain(
+      "1 / 4",
+    );
+    expect(portalSection.textContent).toContain("720 × 1476 px");
+    expect(portalSection.textContent).not.toContain(
+      ADMIN_UI_TEXT.FILE_PICKER_EMPTY,
+    );
 
-    const slots = portalSection?.querySelectorAll("[data-portal-room]");
+    const slots = portalSection.querySelectorAll("[data-portal-room]");
     expect(slots).toHaveLength(4);
 
-    const wixarikaSlot = portalSection?.querySelector(
+    const wixarikaSlot = portalSection.querySelector(
       '[data-portal-room="WIXARIKA"]',
     );
-    const naayeriSlot = portalSection?.querySelector(
+    const naayeriSlot = portalSection.querySelector(
       '[data-portal-room="NAAYERI"]',
     );
     expect(wixarikaSlot?.querySelector("img")?.getAttribute("src")).toBe(
       "https://pub.r2.dev/portals/wixarika/cover.webp",
     );
+    expect(wixarikaSlot?.textContent).toContain(
+      ADMIN_UI_TEXT.PORTAL_COVER_REPLACE_BTN,
+    );
     expect(naayeriSlot?.querySelector("img")).toBeNull();
+    expect(naayeriSlot?.textContent).toContain(
+      ADMIN_UI_TEXT.PORTAL_COVER_UPLOAD_BTN,
+    );
 
     const removeBtn = wixarikaSlot?.querySelector(
       '[data-action="remove-portal-cover"]',

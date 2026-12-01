@@ -77,6 +77,7 @@ export { AdminHeaderWidget } from "./views/admin-header";
 export type { AdminHeaderOptions } from "./views/admin-header";
 
 export { AttendanceChartWidget } from "./views/attendance-chart";
+export { LiveVisitorsWidget } from "./views/live-visitors-widget";
 
 export { SurveysTableWidget } from "./views/surveys-table";
 
