@@ -1,8 +1,13 @@
 import { describe, it, expect, vi } from "vitest";
 import {
+  INTERACTION_ANIMATION_TOKENS,
   PORTAL_ANIMATION_TOKENS,
   PORTAL_DIMENSIONS,
 } from "../../src/experience/constants";
+import {
+  createInteractiveFeedbackComponentDefinition,
+  type InteractiveFeedbackComponentInstance,
+} from "../../src/experience/components/interactive-feedback";
 import {
   createPortalComponentDefinition,
   createPortalEntity,
@@ -148,6 +153,120 @@ describe("PortalWaypoint Component", () => {
     });
     expect(withoutCover.querySelector(".cv-portal-cover-image")).toBeNull();
     expect(withoutCover.querySelector(".cv-portal-cover-vignette")).toBeNull();
+  });
+
+  it("configures non-occluding aperture hover feedback (zero Z-lift, unit scale) and strict Z-depth ordering", () => {
+    const portalEl = createPortalEntity({
+      id: "portal-z-order",
+      targetRoomId: RoomId.WIXARIKA,
+      title: "Wixárika",
+      position: { x: 0, y: 1.6, z: -3.2 },
+      rotation: { x: 0, y: 0, z: 0 },
+      accentColor: "#D99B26",
+      coverImageUrl: "https://cdn.example.com/portals/wixarika.webp",
+    });
+
+    const dims = PORTAL_DIMENSIONS as Record<string, number>;
+    expect(dims.APERTURE_Z_M).toBe(0.01);
+    expect(dims.COVER_Z_M).toBe(0.012);
+    expect(dims.VIGNETTE_Z_M).toBe(0.014);
+    expect(dims.GLOW_RING_Z_M).toBe(0.015);
+    expect(dims.INNER_BORDER_Z_M).toBe(0.024);
+    expect(dims.PULSE_CHEVRON_Z_M).toBe(0.026);
+    expect(dims.APERTURE_HOVER_SCALE).toBe(1);
+    expect(dims.APERTURE_HOVER_Z_LIFT_M).toBe(0);
+
+    const aperture = portalEl.querySelector("a-plane.clickable");
+    expect(aperture?.getAttribute("cv-interactive-feedback")).toBe(
+      "hoverScale: 1; hoverZLift: 0",
+    );
+
+    const parseZ = (selector: string) => {
+      const pos = portalEl.querySelector(selector)?.getAttribute("position") ?? "";
+      return Number(pos.trim().split(/\s+/)[2]);
+    };
+
+    const apertureZ = parseZ("a-plane.clickable");
+    const coverZ = parseZ(".cv-portal-cover-image");
+    const vignetteZ = parseZ(".cv-portal-cover-vignette");
+    const glowZ = parseZ(".cv-portal-glow-ring");
+    const innerBorderZ = parseZ(".cv-portal-inner-border a-plane");
+    const chevronZ = parseZ(".cv-portal-pulse-chevron");
+
+    expect(apertureZ).toBeLessThan(coverZ);
+    expect(coverZ).toBeLessThan(vignetteZ);
+    expect(vignetteZ).toBeLessThan(glowZ);
+    expect(glowZ).toBeLessThan(innerBorderZ);
+    expect(innerBorderZ).toBeLessThan(chevronZ);
+  });
+
+  it("keeps portal aperture behind cover image across cv-interactive-feedback mouseenter and mouseleave", () => {
+    const portalEl = createPortalEntity({
+      id: "portal-hover-seam",
+      targetRoomId: RoomId.WIXARIKA,
+      title: "Wixárika",
+      position: { x: 0, y: 1.6, z: -3.2 },
+      rotation: { x: 0, y: 0, z: 0 },
+      accentColor: "#D99B26",
+      coverImageUrl: "https://cdn.example.com/portals/wixarika.webp",
+    });
+
+    const aperture = portalEl.querySelector("a-plane.clickable") as HTMLElement;
+    const coverImg = portalEl.querySelector(".cv-portal-cover-image") as HTMLElement;
+    expect(aperture).not.toBeNull();
+    expect(coverImg).not.toBeNull();
+
+    const feedbackAttr = aperture.getAttribute("cv-interactive-feedback") ?? "";
+    const parsedConfig = Object.fromEntries(
+      feedbackAttr
+        .split(";")
+        .map((entry) => entry.trim())
+        .filter(Boolean)
+        .map((entry) => {
+          const [key, val] = entry.split(":").map((part) => part.trim());
+          return [key, Number(val)];
+        }),
+    );
+
+    const prevAframe = (globalThis as unknown as { AFRAME?: unknown }).AFRAME;
+    (globalThis as unknown as { AFRAME?: unknown }).AFRAME = { components: {} };
+    try {
+      const def = createInteractiveFeedbackComponentDefinition();
+      const instance = Object.create(def) as InteractiveFeedbackComponentInstance;
+      instance.el = aperture;
+      instance.data = {
+        hoverScale: parsedConfig.hoverScale ?? PORTAL_DIMENSIONS.APERTURE_HOVER_SCALE,
+        hoverZLift: parsedConfig.hoverZLift ?? PORTAL_DIMENSIONS.APERTURE_HOVER_Z_LIFT_M,
+        pressScale: INTERACTION_ANIMATION_TOKENS.PRESS_SCALE,
+      };
+      instance.init();
+
+      aperture.dispatchEvent(new Event("mouseenter"));
+      const hoverPosAttr = aperture.getAttribute("animation__fb_hover_pos") ?? "";
+      const hoverScaleAttr = aperture.getAttribute("animation__fb_hover_scale") ?? "";
+      const targetPosMatch = hoverPosAttr.match(/to:\s*([^\s;]+)\s+([^\s;]+)\s+([^\s;]+)/);
+      expect(targetPosMatch).not.toBeNull();
+      const hoverZ = Number(targetPosMatch![3]);
+      const coverZ = Number((coverImg.getAttribute("position") ?? "").trim().split(/\s+/)[2]);
+
+      expect(hoverZ).toBe(PORTAL_DIMENSIONS.APERTURE_Z_M);
+      expect(hoverZ).toBeLessThan(coverZ);
+      expect(hoverScaleAttr).toContain("to: 1 1 1");
+
+      aperture.dispatchEvent(new Event("mouseleave"));
+      expect(aperture.getAttribute("animation__fb_hover_pos")).toContain(
+        `to: 0 ${PORTAL_DIMENSIONS.APERTURE_CENTER_Y} ${PORTAL_DIMENSIONS.APERTURE_Z_M}`,
+      );
+      expect(aperture.getAttribute("animation__fb_hover_scale")).toContain("to: 1 1 1");
+
+      instance.remove();
+    } finally {
+      if (prevAframe === undefined) {
+        delete (globalThis as unknown as { AFRAME?: unknown }).AFRAME;
+      } else {
+        (globalThis as unknown as { AFRAME?: unknown }).AFRAME = prevAframe;
+      }
+    }
   });
 
   it("generates a soft rectangular border vignette (transparent center, faded edges, no oval radial gradient)", () => {

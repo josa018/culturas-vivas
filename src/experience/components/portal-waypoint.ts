@@ -209,15 +209,18 @@ export function createPortalEntity(
   const frameColor = config.accentColor ?? PORTAL_COLORS.FRAME;
   const archwayParts = createMonumentalPortalParts(config, preset);
 
-  // Portal gateway aperture plane (interactive target)
+  // Portal gateway aperture plane (interactive target; stays behind cover layers on hover)
   const aperture = document.createElement("a-plane");
   aperture.setAttribute("class", "clickable");
-  aperture.setAttribute("cv-interactive-feedback", "hoverScale: 1.04; hoverZLift: 0.03");
+  aperture.setAttribute(
+    "cv-interactive-feedback",
+    `hoverScale: ${PORTAL_DIMENSIONS.APERTURE_HOVER_SCALE}; hoverZLift: ${PORTAL_DIMENSIONS.APERTURE_HOVER_Z_LIFT_M}`,
+  );
   aperture.setAttribute("width", String(PORTAL_DIMENSIONS.FRAME_WIDTH));
   aperture.setAttribute("height", String(PORTAL_DIMENSIONS.APERTURE_HEIGHT_M));
   aperture.setAttribute(
     "position",
-    `0 ${PORTAL_DIMENSIONS.APERTURE_CENTER_Y} 0.01`,
+    `0 ${PORTAL_DIMENSIONS.APERTURE_CENTER_Y} ${PORTAL_DIMENSIONS.APERTURE_Z_M}`,
   );
   aperture.setAttribute("color", PORTAL_COLORS.PORTAL_INNER);
   aperture.setAttribute("opacity", "0.85");
@@ -234,7 +237,7 @@ export function createPortalEntity(
     coverImg.setAttribute("color", "#ffffff");
     coverImg.setAttribute(
       "position",
-      `0 ${PORTAL_DIMENSIONS.APERTURE_CENTER_Y} 0.012`,
+      `0 ${PORTAL_DIMENSIONS.APERTURE_CENTER_Y} ${PORTAL_DIMENSIONS.COVER_Z_M}`,
     );
     coverImg.setAttribute(
       "material",
@@ -248,7 +251,7 @@ export function createPortalEntity(
     vignette.setAttribute("height", String(PORTAL_DIMENSIONS.APERTURE_HEIGHT_M));
     vignette.setAttribute(
       "position",
-      `0 ${PORTAL_DIMENSIONS.APERTURE_CENTER_Y} 0.014`,
+      `0 ${PORTAL_DIMENSIONS.APERTURE_CENTER_Y} ${PORTAL_DIMENSIONS.VIGNETTE_Z_M}`,
     );
     const vignetteUrl = createPortalVignetteDataUrl();
     if (vignetteUrl) {
@@ -276,7 +279,7 @@ export function createPortalEntity(
   );
   glowRing.setAttribute(
     "position",
-    `0 ${PORTAL_DIMENSIONS.APERTURE_CENTER_Y} 0.015`,
+    `0 ${PORTAL_DIMENSIONS.APERTURE_CENTER_Y} ${PORTAL_DIMENSIONS.GLOW_RING_Z_M}`,
   );
   glowRing.setAttribute(
     "material",
@@ -306,7 +309,7 @@ export function createPortalEntity(
     const strip = document.createElement("a-plane");
     strip.setAttribute("width", String(seg.w));
     strip.setAttribute("height", String(seg.h));
-    strip.setAttribute("position", `${seg.x} ${seg.y} 0.024`);
+    strip.setAttribute("position", `${seg.x} ${seg.y} ${PORTAL_DIMENSIONS.INNER_BORDER_Z_M}`);
     strip.setAttribute(
       "material",
       `shader: flat; color: ${frameColor}; transparent: true; opacity: ${PORTAL_DIMENSIONS.INNER_BORDER_OPACITY}; side: double; depthWrite: false`,
@@ -328,7 +331,7 @@ export function createPortalEntity(
   pulseChevron.setAttribute("segments-theta", "32");
   pulseChevron.setAttribute(
     "position",
-    `0 ${PORTAL_DIMENSIONS.APERTURE_CENTER_Y} 0.026`,
+    `0 ${PORTAL_DIMENSIONS.APERTURE_CENTER_Y} ${PORTAL_DIMENSIONS.PULSE_CHEVRON_Z_M}`,
   );
   pulseChevron.setAttribute(
     "material",
