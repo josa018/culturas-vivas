@@ -590,4 +590,75 @@ describe("ExhibitRoomBuilder Lifecycle", () => {
     expect(await readyPromise).toBe(true);
     expect(resolved).toBe(true);
   });
+
+  it("mounts physical VR menu pedestal in LOBBY ahead of initial spawn and in cultural rooms beside return portal synced to viewMode", async () => {
+    const { VR_MENU_PEDESTAL_TOKENS } = await import(
+      "../../src/experience/constants"
+    );
+    const {
+      resolveVrMenuPedestalPlacement,
+      VR_MENU_PEDESTAL_ACTIVATED_EVENT,
+      createVrMenuPedestalComponentDefinition,
+    } = await import("../../src/experience/components/vr-menu-pedestal");
+
+    expect(resolveVrMenuPedestalPlacement(RoomId.LOBBY)).toEqual({
+      position: { x: 0, y: 0, z: VR_MENU_PEDESTAL_TOKENS.LOBBY_RADIUS_M },
+      rotation: { x: 0, y: 180, z: 0 },
+    });
+
+    const wixarikaPlacement = resolveVrMenuPedestalPlacement(RoomId.WIXARIKA);
+    expect(wixarikaPlacement.position.z).toBeGreaterThan(2.0);
+    expect(wixarikaPlacement.position.x).toBeGreaterThan(0.8);
+
+    const scene = document.createElement("a-scene");
+    const lobbyVr = ExhibitRoomBuilder.mountRoom(scene, RoomId.LOBBY, "vr");
+    const lobbyPedestal = lobbyVr.querySelector(
+      `#${VR_MENU_PEDESTAL_TOKENS.CONTAINER_ID}`,
+    );
+    const lobbyBtn = lobbyVr.querySelector(
+      `#${VR_MENU_PEDESTAL_TOKENS.BUTTON_ID}`,
+    );
+    expect(lobbyPedestal).not.toBeNull();
+    expect(lobbyPedestal?.getAttribute("visible")).toBe("true");
+    expect(lobbyPedestal?.getAttribute("position")).toBe(
+      `0 0 ${VR_MENU_PEDESTAL_TOKENS.LOBBY_RADIUS_M}`,
+    );
+    expect(lobbyBtn?.classList.contains("clickable")).toBe(true);
+    expect(lobbyBtn?.querySelector("[cv-canvas-text]")?.getAttribute("value")).toBe(
+      VR_MENU_PEDESTAL_TOKENS.LABEL_TEXT,
+    );
+
+    const wixarikaVr = ExhibitRoomBuilder.mountRoom(scene, RoomId.WIXARIKA, "vr");
+    const culturePedestal = wixarikaVr.querySelector(
+      `#${VR_MENU_PEDESTAL_TOKENS.CONTAINER_ID}`,
+    );
+    const cultureBtn = wixarikaVr.querySelector(
+      `#${VR_MENU_PEDESTAL_TOKENS.BUTTON_ID}`,
+    );
+    expect(culturePedestal).not.toBeNull();
+    expect(culturePedestal?.getAttribute("visible")).toBe("true");
+    expect(cultureBtn?.classList.contains("clickable")).toBe(true);
+
+    // Component click emits VR_MENU_PEDESTAL_ACTIVATED_EVENT
+    const def = createVrMenuPedestalComponentDefinition();
+    const compInstance = Object.create(def);
+    compInstance.el = cultureBtn as HTMLElement;
+    compInstance.init();
+    let activatedCount = 0;
+    wixarikaVr.addEventListener(VR_MENU_PEDESTAL_ACTIVATED_EVENT, () => {
+      activatedCount += 1;
+    });
+    cultureBtn?.dispatchEvent(new MouseEvent("click", { bubbles: true }));
+    expect(activatedCount).toBe(1);
+    compInstance.remove();
+
+    // 2D mode hides pedestal and removes .clickable
+    const lobby2d = ExhibitRoomBuilder.mountRoom(scene, RoomId.LOBBY, "2d");
+    const pedestal2d = lobby2d.querySelector(
+      `#${VR_MENU_PEDESTAL_TOKENS.CONTAINER_ID}`,
+    );
+    const btn2d = lobby2d.querySelector(`#${VR_MENU_PEDESTAL_TOKENS.BUTTON_ID}`);
+    expect(pedestal2d?.getAttribute("visible")).toBe("false");
+    expect(btn2d?.classList.contains("clickable")).toBe(false);
+  });
 });

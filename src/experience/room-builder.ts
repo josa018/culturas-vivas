@@ -35,6 +35,10 @@ import {
   createModelPedestalEntity,
   createStandPlinthEntity,
 } from "./station-architecture";
+import {
+  createVrMenuPedestalEntity,
+  setVrMenuPedestalViewMode,
+} from "./components/vr-menu-pedestal";
 import { disposeObject3DResources } from "./three-disposal";
 
 async function awaitPortalCoverTextures(
@@ -583,6 +587,10 @@ export class ExhibitRoomBuilder {
       );
     }
 
+    roomGroup.appendChild(
+      createVrMenuPedestalEntity(roomDef.id, preset, viewMode),
+    );
+
     roomGroup.addEventListener("model-loaded", () => {
       bakeRoomShadowMap(sceneEl);
     });
@@ -618,6 +626,7 @@ export class ExhibitRoomBuilder {
 
       propagateViewMode("[cv-stereo-media]", "cv-stereo-media");
       propagateViewMode("[cv-media-stand]", "cv-media-stand");
+      setVrMenuPedestalViewMode(existing, viewMode);
       return existing as HTMLElement;
     }
 

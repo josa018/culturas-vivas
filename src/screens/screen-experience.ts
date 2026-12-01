@@ -31,12 +31,14 @@ import { ensureSpatialAudioListener } from "../experience/components/spatial-aud
 import { getSharedInspectionController } from "../experience/components/inspectable";
 import {
   ensureVrHologramHud,
-  VR_HUD_RETURN_LOBBY_EVENT,
   type VrHologramHudComponentInstance,
 } from "../experience/components/vr-hologram-hud";
 import {
+  VR_MENU_PEDESTAL_ACTIVATED_EVENT,
+  setVrMenuPedestalViewMode,
+} from "../experience/components/vr-menu-pedestal";
+import {
   ensureVrTapTrigger,
-  VR_TAP_HUD_TOGGLE_EVENT,
   VR_TAP_OUTSIDE_HUD_EVENT,
   type VrTapTriggerComponentInstance,
 } from "../experience/components/vr-tap-trigger";
@@ -110,9 +112,8 @@ export class ExperienceScreenView implements ScreenView {
   private isProgrammaticExit: boolean = false;
   private exitVRHandler: (() => void) | null = null;
   private portalHandler: ((evt: Event) => void) | null = null;
-  private tapHudToggleHandler: (() => void) | null = null;
+  private menuPedestalHandler: (() => void) | null = null;
   private tapOutsideHudHandler: (() => void) | null = null;
-  private hudReturnLobbyHandler: (() => void) | null = null;
   private readonly transitionStateMachine: RoomTransitionStateMachine;
   private readonly roomAssetCache: RoomAssetCache;
   private readonly mediaProvider: RoomMediaProvider;
@@ -189,12 +190,6 @@ export class ExperienceScreenView implements ScreenView {
         ).components?.["cv-vr-hologram-hud"];
         if (hudComp && typeof hudComp.setRoomTitle === "function") {
           hudComp.setRoomTitle(roomId);
-        }
-        const roomChip = hudEl.querySelector(
-          `#${VR_HUD_ELEMENT_IDS.ROOM_CHIP}`,
-        );
-        if (roomChip) {
-          roomChip.setAttribute("value", roomDef.title);
         }
       }
 
@@ -704,8 +699,8 @@ export class ExperienceScreenView implements ScreenView {
       scene.addEventListener(PORTAL_ACTIVATED_EVENT, this.portalHandler);
     }
 
-    if (!this.tapHudToggleHandler) {
-      this.tapHudToggleHandler = () => {
+    if (!this.menuPedestalHandler) {
+      this.menuPedestalHandler = () => {
         if (
           this.viewMode !== "vr" ||
           this.transitionStateMachine.getState() !== RoomTransitionState.IDLE
@@ -729,7 +724,10 @@ export class ExperienceScreenView implements ScreenView {
           hudEl.setAttribute("visible", isVisible ? "false" : "true");
         }
       };
-      scene.addEventListener(VR_TAP_HUD_TOGGLE_EVENT, this.tapHudToggleHandler);
+      scene.addEventListener(
+        VR_MENU_PEDESTAL_ACTIVATED_EVENT,
+        this.menuPedestalHandler,
+      );
     }
 
     if (!this.tapOutsideHudHandler) {
@@ -750,21 +748,6 @@ export class ExperienceScreenView implements ScreenView {
       scene.addEventListener(
         VR_TAP_OUTSIDE_HUD_EVENT,
         this.tapOutsideHudHandler,
-      );
-    }
-
-    if (!this.hudReturnLobbyHandler) {
-      this.hudReturnLobbyHandler = () => {
-        if (
-          this.viewMode === "vr" &&
-          ExhibitRoomBuilder.getActiveRoomId() !== RoomId.LOBBY
-        ) {
-          this.transitionToRoom(RoomId.LOBBY);
-        }
-      };
-      scene.addEventListener(
-        VR_HUD_RETURN_LOBBY_EVENT,
-        this.hudReturnLobbyHandler,
       );
     }
   }
@@ -788,12 +771,12 @@ export class ExperienceScreenView implements ScreenView {
       this.portalHandler = null;
     }
 
-    if (this.tapHudToggleHandler) {
+    if (this.menuPedestalHandler) {
       scene.removeEventListener(
-        VR_TAP_HUD_TOGGLE_EVENT,
-        this.tapHudToggleHandler,
+        VR_MENU_PEDESTAL_ACTIVATED_EVENT,
+        this.menuPedestalHandler,
       );
-      this.tapHudToggleHandler = null;
+      this.menuPedestalHandler = null;
     }
 
     if (this.tapOutsideHudHandler) {
@@ -802,14 +785,6 @@ export class ExperienceScreenView implements ScreenView {
         this.tapOutsideHudHandler,
       );
       this.tapOutsideHudHandler = null;
-    }
-
-    if (this.hudReturnLobbyHandler) {
-      scene.removeEventListener(
-        VR_HUD_RETURN_LOBBY_EVENT,
-        this.hudReturnLobbyHandler,
-      );
-      this.hudReturnLobbyHandler = null;
     }
   }
 
@@ -1178,9 +1153,12 @@ export class ExperienceScreenView implements ScreenView {
       ).components?.["cv-touch-raycaster"];
       touchComp?.setEnabled(enableTouch);
     }
+
+    setVrMenuPedestalViewMode(scene, isVr ? ViewMode.VR : ViewMode.TOUCH_2D);
   }
 
   private disablePointerMode(scene: AFrameSceneElement): void {
+    setVrMenuPedestalViewMode(scene, ViewMode.TOUCH_2D);
     const cursor = scene.querySelector("a-cursor");
     if (cursor) {
       cursor.setAttribute("raycaster", "objects: none");

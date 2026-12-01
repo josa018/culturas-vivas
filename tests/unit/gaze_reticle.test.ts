@@ -5,7 +5,7 @@ import {
   CURTAIN_RENDER_ORDER,
   INSPECTION_TIMINGS,
   InspectionState,
-  RETICLE_SIZE_PRESETS,
+  RETICLE_SLIDER_TOKENS,
   RETICLE_TOKENS,
 } from "../../src/experience/constants";
 import {
@@ -31,10 +31,10 @@ describe("Gaze-Fuse Radial Progress Reticle (cv-gaze-reticle)", () => {
 
   it("computes clamped normalized dwell fraction across boundary elapsed times", () => {
     const fuseMs = INSPECTION_TIMINGS.FUSE_TIMEOUT_MS;
-    expect(fuseMs).toBe(1500);
+    expect(fuseMs).toBe(2000);
     expect(computeReticleProgress(0, fuseMs)).toBe(0);
-    expect(computeReticleProgress(750, fuseMs)).toBe(0.5);
-    expect(computeReticleProgress(1800, fuseMs)).toBe(1);
+    expect(computeReticleProgress(1000, fuseMs)).toBe(0.5);
+    expect(computeReticleProgress(2200, fuseMs)).toBe(1);
     expect(computeReticleProgress(-50, fuseMs)).toBe(0);
     expect(computeReticleProgress(500, 0)).toBe(1);
   });
@@ -88,7 +88,7 @@ describe("Gaze-Fuse Radial Progress Reticle (cv-gaze-reticle)", () => {
     cursorEl.dispatchEvent(new Event("fusing"));
     expect(instance.reticleState.isFusing).toBe(true);
 
-    now = 1750;
+    now = 2000;
     instance.tick();
     expect(instance.progressRingEl?.getAttribute("geometry")).toContain(
       "thetaLength: 180",
@@ -108,7 +108,7 @@ describe("Gaze-Fuse Radial Progress Reticle (cv-gaze-reticle)", () => {
     // Re-fuse then leave target
     now = 2000;
     cursorEl.dispatchEvent(new Event("fusing"));
-    now = 2375;
+    now = 2500;
     instance.tick();
     expect(instance.progressRingEl?.getAttribute("geometry")).toContain(
       "thetaLength: 90",
@@ -163,10 +163,11 @@ describe("Gaze-Fuse Radial Progress Reticle (cv-gaze-reticle)", () => {
     instance.remove();
   });
 
-  it("index.html attaches cv-gaze-reticle to a-cursor with origin position 0 0 0", () => {
+  it("index.html attaches cv-gaze-reticle to a-cursor with origin position 0 0 0 and 2000 ms fuse-timeout", () => {
     const html = readFileSync(resolve(process.cwd(), "index.html"), "utf8");
     expect(html).toContain("cv-gaze-reticle");
     expect(html).toMatch(/<a-cursor[^>]*position="0 0 0"/);
+    expect(html).toMatch(/<a-cursor[^>]*fuse-timeout="2000"/);
   });
 
   it("updates reticle group depth/scale dynamically and applies Cinema Mode auto-hide and wake transitions in tick()", () => {
@@ -494,15 +495,19 @@ describe("Gaze-Fuse Radial Progress Reticle (cv-gaze-reticle)", () => {
   });
 
   it("scales reticle depth transform by sizeMultiplier and evaluates CINEMA_DIM when idleBehavior is DIM", () => {
-    expect(computeReticleDepthTransform(1.43, RETICLE_SIZE_PRESETS.SMALL)).toEqual({
+    expect(
+      computeReticleDepthTransform(1.43, RETICLE_SLIDER_TOKENS.SIZE_MIN_MULTIPLIER),
+    ).toEqual({
       depthM: 1.41,
       z: -1.41,
-      scale: 1.0575,
+      scale: 0.987,
     });
-    expect(computeReticleDepthTransform(1.43, RETICLE_SIZE_PRESETS.LARGE)).toEqual({
+    expect(
+      computeReticleDepthTransform(1.43, RETICLE_SLIDER_TOKENS.SIZE_MAX_MULTIPLIER),
+    ).toEqual({
       depthM: 1.41,
       z: -1.41,
-      scale: 1.9035,
+      scale: 1.833,
     });
 
     expect(
@@ -545,7 +550,7 @@ describe("Gaze-Fuse Radial Progress Reticle (cv-gaze-reticle)", () => {
     let clickableDistance: number | null = null;
     const cursorEl = document.createElement("a-cursor") as unknown as GazeReticleEntity;
     cursorEl.setAttribute("fuse", "true");
-    cursorEl.setAttribute("fuse-timeout", "1500");
+    cursorEl.setAttribute("fuse-timeout", "2000");
 
     const def = createGazeReticleComponentDefinition({
       nowMs: () => now,
@@ -563,8 +568,8 @@ describe("Gaze-Fuse Radial Progress Reticle (cv-gaze-reticle)", () => {
     };
     instance.init();
 
-    prefsStore.setSizePreset("SMALL");
-    prefsStore.setFusePreset("FAST");
+    prefsStore.setSizeMultiplier(0.7);
+    prefsStore.setFuseTimeoutMs(1000);
 
     expect(cursorEl.getAttribute("fuse-timeout")).toBe("1000");
     expect(instance.data.fuseTimeout).toBe(1000);
@@ -574,7 +579,7 @@ describe("Gaze-Fuse Radial Progress Reticle (cv-gaze-reticle)", () => {
     instance.tick();
     expect(instance.visibilityMode).toBe("CINEMA_DIM");
     expect(instance.containerEl?.getAttribute("visible")).toBe("true");
-    expect(instance.containerEl?.getAttribute("scale")).toBe("2.1 2.1 2.1");
+    expect(instance.containerEl?.getAttribute("scale")).toBe("1.96 1.96 1.96");
     expect(instance.idleDotEl?.getAttribute("material")).toContain(
       `opacity: ${RETICLE_TOKENS.DIM_OPACITY}`,
     );
@@ -585,7 +590,7 @@ describe("Gaze-Fuse Radial Progress Reticle (cv-gaze-reticle)", () => {
     expect(instance.visibilityMode).toBe("CINEMA_HIDDEN");
     expect(instance.containerEl?.getAttribute("visible")).toBe("false");
 
-    // Fuse timing reflects FAST (1000 ms)
+    // Fuse timing reflects 1000 ms
     clickableDistance = 1.5;
     now = 2000;
     instance.tick();
@@ -597,7 +602,7 @@ describe("Gaze-Fuse Radial Progress Reticle (cv-gaze-reticle)", () => {
     );
 
     instance.remove();
-    prefsStore.setFusePreset("SLOW");
+    prefsStore.setFuseTimeoutMs(3000);
     expect(cursorEl.getAttribute("fuse-timeout")).toBe("1000");
   });
 
