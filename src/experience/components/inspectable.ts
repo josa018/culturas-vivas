@@ -374,7 +374,7 @@ export function createInspectableComponentDefinition() {
         baseline: "middle",
         width: 0.11,
         height: 0.11,
-        fontSizePx: 64,
+        fontSizePx: 76,
         fontWeight: "700",
         canvasWidth: 128,
         canvasHeight: 128,

@@ -209,4 +209,87 @@ describe("2D Direct Touch & Mouse Raycaster (cv-touch-raycaster)", () => {
 
     instance.remove();
   });
+
+  it("dispatches passive cv-stand-media-wake on clean non-clickable tap over [data-stand-media-wake='true'] without pointer hover cursor", () => {
+    const sceneEl = document.createElement("a-scene") as unknown as HTMLElement & {
+      canvas?: HTMLElement;
+    };
+    const canvas = document.createElement("canvas");
+    sceneEl.canvas = canvas;
+    sceneEl.appendChild(canvas);
+
+    const mediaPlane = document.createElement("a-plane");
+    mediaPlane.setAttribute("data-stand-media-wake", "true");
+    sceneEl.appendChild(mediaPlane);
+
+    const onWake = vi.fn();
+    mediaPlane.addEventListener("cv-stand-media-wake", onWake);
+
+    let clickableAtPoint: Element | null = null;
+    let wakeAtPoint: Element | null = mediaPlane;
+    const def = createTouchRaycasterComponentDefinition({
+      nowMs: () => 2000,
+      pickClickableAtClientPoint: () => clickableAtPoint,
+      pickMediaWakeAtClientPoint: () => wakeAtPoint,
+    });
+    const hostEl = document.createElement("a-entity") as unknown as TouchRaycasterEntity;
+    hostEl.sceneEl = sceneEl;
+    const instance = Object.create(def) as TouchRaycasterComponentInstance;
+    instance.el = hostEl;
+    instance.data = { enabled: true };
+    instance.init();
+
+    // Pointer move does NOT turn cursor to pointer on passive wake surface
+    dispatchPointerEvent(canvas, "pointermove", {
+      clientX: 300,
+      clientY: 200,
+      pointerType: "mouse",
+    });
+    expect(canvas.style.cursor).toBe("");
+
+    // Clean tap emits cv-stand-media-wake
+    dispatchPointerEvent(canvas, "pointerdown", {
+      clientX: 300,
+      clientY: 200,
+      pointerType: "touch",
+    });
+    dispatchPointerEvent(canvas, "pointerup", {
+      clientX: 305,
+      clientY: 204,
+      pointerType: "touch",
+    });
+    expect(onWake).toHaveBeenCalledTimes(1);
+
+    // Drag > 12px ignores media wake
+    dispatchPointerEvent(canvas, "pointerdown", {
+      clientX: 300,
+      clientY: 200,
+      pointerType: "touch",
+    });
+    dispatchPointerEvent(canvas, "pointerup", {
+      clientX: 330,
+      clientY: 200,
+      pointerType: "touch",
+    });
+    expect(onWake).toHaveBeenCalledTimes(1);
+
+    // Clickable target takes precedence over passive wake
+    const btn = document.createElement("a-entity");
+    btn.classList.add("clickable");
+    sceneEl.appendChild(btn);
+    clickableAtPoint = btn;
+    dispatchPointerEvent(canvas, "pointerdown", {
+      clientX: 300,
+      clientY: 200,
+      pointerType: "touch",
+    });
+    dispatchPointerEvent(canvas, "pointerup", {
+      clientX: 300,
+      clientY: 200,
+      pointerType: "touch",
+    });
+    expect(onWake).toHaveBeenCalledTimes(1);
+
+    instance.remove();
+  });
 });

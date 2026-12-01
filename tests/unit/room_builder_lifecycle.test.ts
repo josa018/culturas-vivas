@@ -8,6 +8,7 @@ import {
   InspectionState,
   ROOM_DEFINITIONS,
   ROOM_PORTAL_ACCENTS,
+  ROOM_SIGNAGE_TOKENS,
   VESTIBULE_CANOPY_TOKENS,
 } from "../../src/experience/constants";
 import { PARTNER_LOGOS } from "../../src/screens/constants";
@@ -495,6 +496,10 @@ describe("ExhibitRoomBuilder Lifecycle", () => {
     const headingText = portalsCanopy?.querySelector("[cv-canvas-text]");
     expect(headingText).not.toBeNull();
     expect(headingText?.getAttribute("value")).toBe("Culturas Vivas de Nayarit");
+    expect(ROOM_SIGNAGE_TOKENS.VESTIBULE_PORTALS.ELEVATION_Y_M).toBe(3.55);
+    expect(ROOM_SIGNAGE_TOKENS.VESTIBULE_PORTALS.HEIGHT_M).toBe(0.67);
+    expect(ROOM_SIGNAGE_TOKENS.VESTIBULE_PORTALS.FONT_SIZE_PX).toBe(91);
+    expect(ROOM_SIGNAGE_TOKENS.VESTIBULE_PORTALS.CANVAS_HEIGHT).toBe(268);
 
     const wixarikaRoom = ExhibitRoomBuilder.mountRoom(scene, RoomId.WIXARIKA, "vr");
     expect(wixarikaRoom.querySelector("#cv-vestibule-portals-canopy")).toBeNull();
@@ -514,13 +519,21 @@ describe("ExhibitRoomBuilder Lifecycle", () => {
       const cultureRoom = ExhibitRoomBuilder.mountRoom(scene, roomId, "vr");
       const canopy = cultureRoom.querySelector("#cv-room-entrance-canopy");
       expect(canopy).not.toBeNull();
-      expect(canopy?.getAttribute("position")).toBe("0 3.45 -2.25");
+      expect(canopy?.getAttribute("position")).toBe("0 2.9 -2.25");
       expect(canopy?.getAttribute("rotation")).toBe("30 0 0");
+      expect(ROOM_SIGNAGE_TOKENS.CULTURE_ENTRANCE.ELEVATION_Y_M).toBe(2.9);
+      expect(ROOM_SIGNAGE_TOKENS.CULTURE_ENTRANCE.HEIGHT_M).toBe(0.72);
+      expect(ROOM_SIGNAGE_TOKENS.CULTURE_ENTRANCE.FONT_SIZE_PX).toBe(91);
+      expect(ROOM_SIGNAGE_TOKENS.CULTURE_ENTRANCE.CANVAS_HEIGHT).toBe(268);
+      expect(ROOM_SIGNAGE_TOKENS.CULTURE_ENTRANCE.SUSPENSION_ROD_HEIGHT_M).toBe(1.4);
       expect(canopy?.classList.contains("clickable")).toBe(false);
       expect(canopy?.querySelectorAll(".clickable")).toHaveLength(0);
       expect(canopy?.querySelector("[cv-canvas-text]")?.getAttribute("value")).toBe(
         expectedTitle,
       );
+      expect(
+        canopy?.querySelector("[cv-canvas-text]")?.getAttribute("cv-canvas-text"),
+      ).toContain("fontSizePx: 91");
     }
   });
 
@@ -576,5 +589,86 @@ describe("ExhibitRoomBuilder Lifecycle", () => {
     await vi.runAllTimersAsync();
     expect(await readyPromise).toBe(true);
     expect(resolved).toBe(true);
+  });
+
+  it("mounts physical VR menu pedestal in LOBBY ahead of initial spawn and in cultural rooms beside return portal synced to viewMode", async () => {
+    const { VR_MENU_PEDESTAL_TOKENS } = await import(
+      "../../src/experience/constants"
+    );
+    const {
+      resolveVrMenuPedestalPlacement,
+      VR_MENU_PEDESTAL_ACTIVATED_EVENT,
+      createVrMenuPedestalComponentDefinition,
+    } = await import("../../src/experience/components/vr-menu-pedestal");
+
+    expect(resolveVrMenuPedestalPlacement(RoomId.LOBBY)).toEqual({
+      position: { x: 0, y: 0, z: VR_MENU_PEDESTAL_TOKENS.LOBBY_RADIUS_M },
+      rotation: { x: 0, y: 180, z: 0 },
+    });
+
+    const wixarikaPlacement = resolveVrMenuPedestalPlacement(RoomId.WIXARIKA);
+    expect(wixarikaPlacement.position.z).toBeGreaterThan(2.0);
+    expect(wixarikaPlacement.position.x).toBeGreaterThan(0.8);
+
+    const scene = document.createElement("a-scene");
+    const lobbyVr = ExhibitRoomBuilder.mountRoom(scene, RoomId.LOBBY, "vr");
+    const lobbyPedestal = lobbyVr.querySelector(
+      `#${VR_MENU_PEDESTAL_TOKENS.CONTAINER_ID}`,
+    );
+    const lobbyBtn = lobbyVr.querySelector(
+      `#${VR_MENU_PEDESTAL_TOKENS.BUTTON_ID}`,
+    );
+    expect(lobbyPedestal).not.toBeNull();
+    expect(lobbyPedestal?.getAttribute("visible")).toBe("true");
+    expect(lobbyPedestal?.getAttribute("position")).toBe(
+      `0 0 ${VR_MENU_PEDESTAL_TOKENS.LOBBY_RADIUS_M}`,
+    );
+    expect(lobbyBtn?.classList.contains("clickable")).toBe(true);
+    expect(lobbyBtn?.getAttribute("material")).not.toContain("opacity:");
+    const lobbyLabel = lobbyBtn?.querySelector("[cv-canvas-text]");
+    expect(lobbyLabel?.getAttribute("value")).toBe("Ajustes");
+    expect(lobbyLabel?.getAttribute("material")).toContain("depthWrite: false");
+
+    // Pedestal blocks and contact shadow are removed, leaving only the enlarged floating button
+    expect(lobbyPedestal?.querySelector(".cv-vr-menu-pedestal-base")).toBeNull();
+    expect(lobbyPedestal?.querySelector(".cv-vr-menu-pedestal-shaft")).toBeNull();
+    expect(lobbyPedestal?.querySelector(".cv-vr-menu-pedestal-cap")).toBeNull();
+    expect(lobbyPedestal?.querySelector(".cv-vr-menu-pedestal-riser")).toBeNull();
+    expect(lobbyPedestal?.querySelector(".cv-contact-shadow")).toBeNull();
+    expect(VR_MENU_PEDESTAL_TOKENS.BUTTON_WIDTH_M).toBeGreaterThanOrEqual(0.6);
+    expect(VR_MENU_PEDESTAL_TOKENS.BUTTON_HEIGHT_M).toBeGreaterThanOrEqual(0.26);
+
+    const wixarikaVr = ExhibitRoomBuilder.mountRoom(scene, RoomId.WIXARIKA, "vr");
+    const culturePedestal = wixarikaVr.querySelector(
+      `#${VR_MENU_PEDESTAL_TOKENS.CONTAINER_ID}`,
+    );
+    const cultureBtn = wixarikaVr.querySelector(
+      `#${VR_MENU_PEDESTAL_TOKENS.BUTTON_ID}`,
+    );
+    expect(culturePedestal).not.toBeNull();
+    expect(culturePedestal?.getAttribute("visible")).toBe("true");
+    expect(cultureBtn?.classList.contains("clickable")).toBe(true);
+
+    // Component click emits VR_MENU_PEDESTAL_ACTIVATED_EVENT
+    const def = createVrMenuPedestalComponentDefinition();
+    const compInstance = Object.create(def);
+    compInstance.el = cultureBtn as HTMLElement;
+    compInstance.init();
+    let activatedCount = 0;
+    wixarikaVr.addEventListener(VR_MENU_PEDESTAL_ACTIVATED_EVENT, () => {
+      activatedCount += 1;
+    });
+    cultureBtn?.dispatchEvent(new MouseEvent("click", { bubbles: true }));
+    expect(activatedCount).toBe(1);
+    compInstance.remove();
+
+    // 2D mode hides pedestal and removes .clickable
+    const lobby2d = ExhibitRoomBuilder.mountRoom(scene, RoomId.LOBBY, "2d");
+    const pedestal2d = lobby2d.querySelector(
+      `#${VR_MENU_PEDESTAL_TOKENS.CONTAINER_ID}`,
+    );
+    const btn2d = lobby2d.querySelector(`#${VR_MENU_PEDESTAL_TOKENS.BUTTON_ID}`);
+    expect(pedestal2d?.getAttribute("visible")).toBe("false");
+    expect(btn2d?.classList.contains("clickable")).toBe(false);
   });
 });

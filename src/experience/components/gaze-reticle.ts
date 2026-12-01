@@ -5,6 +5,7 @@ import {
   InspectionState,
   RENDERER_QUALITY_TOKENS,
   RETICLE_TOKENS,
+  STAND_CONTROLS_WAKE_EVENT,
   type ReticleIdleBehavior,
 } from "../constants";
 import {
@@ -13,11 +14,13 @@ import {
   computeThetaLengthDeg,
   createInitialGazeReticleState,
   evaluateReticleVisibilityMode,
+  evaluateWakeZoneHover,
   resetGazeReticleFuse,
   startGazeReticleFuse,
   type GazeReticleState,
   type ReticleVisibilityMode,
 } from "../gaze-reticle-state";
+import { findMatchingElementFromThreeObject } from "../touch-raycaster";
 import {
   getSharedReticlePreferencesStore,
   type ReticlePreferencesStore,
@@ -30,12 +33,18 @@ import { StereoTextureMapper } from "../stereo-mapper";
 const RAYCASTER_COMPONENT_NAME = "raycaster";
 const COMPONENT_CHANGED_EVENT = "componentchanged";
 
+export interface WakeZoneHit {
+  readonly distance: number;
+  readonly target: Element | null;
+}
+
 export interface GazeReticleDependencies {
   readonly nowMs?: () => number;
   readonly getViewMode?: () => string;
   readonly getInspectionState?: () => InspectionState;
   readonly getRaycasterIntersection?: () => number | null;
   readonly getWakeIntersection?: () => number | null;
+  readonly getWakeHit?: () => WakeZoneHit | null;
   readonly reticlePreferencesStore?: ReticlePreferencesStore;
 }
 
@@ -53,7 +62,7 @@ interface RaycasterComponentLike {
     intersectObjects?: (
       objects: unknown[],
       recursive?: boolean,
-    ) => Array<{ distance?: number }>;
+    ) => Array<{ distance?: number; object?: unknown }>;
   };
 }
 
@@ -78,6 +87,7 @@ export interface GazeReticleComponentInstance {
   sizeMultiplier: number;
   idleBehavior: ReticleIdleBehavior;
   nonInteractiveSinceMs: number | null;
+  hoveredWakeTarget: Element | null;
   containerEl: HTMLElement | null;
   idleDotEl: HTMLElement | null;
   idleHaloEl: HTMLElement | null;
@@ -142,7 +152,7 @@ function readDefaultClickableDistance(el: GazeReticleEntity): number | null {
   return typeof dist === "number" && Number.isFinite(dist) && dist > 0 ? dist : null;
 }
 
-function readDefaultWakeDistance(el: GazeReticleEntity): number | null {
+function readDefaultWakeHit(el: GazeReticleEntity): WakeZoneHit | null {
   const threeRaycaster = el.components?.raycaster?.raycaster;
   const root: ParentNode | null = el.sceneEl ?? (typeof document !== "undefined" ? document : null);
   if (
@@ -165,8 +175,28 @@ function readDefaultWakeDistance(el: GazeReticleEntity): number | null {
     return null;
   }
   const hits = threeRaycaster.intersectObjects(wakeObjects, true);
-  const dist = hits?.[0]?.distance;
-  return typeof dist === "number" && Number.isFinite(dist) && dist > 0 ? dist : null;
+  const firstHit = hits?.[0];
+  const dist = firstHit?.distance;
+  if (typeof dist !== "number" || !Number.isFinite(dist) || dist <= 0) {
+    return null;
+  }
+  const target = firstHit?.object
+    ? findMatchingElementFromThreeObject(firstHit.object, (node) =>
+        node.getAttribute("data-reticle-wake") === "true"
+          ? node
+          : node.closest("[data-reticle-wake='true']"),
+      )
+    : null;
+  return { distance: dist, target };
+}
+
+function dispatchControlsWakeEvent(target: Element, active: boolean): void {
+  target.dispatchEvent(
+    new CustomEvent(STAND_CONTROLS_WAKE_EVENT, {
+      detail: { active },
+      bubbles: true,
+    }),
+  );
 }
 
 function applyVisibilityStyle(
@@ -234,6 +264,7 @@ export function createGazeReticleComponentDefinition(
       this.idleBehavior = initialResolved.idleBehavior ?? DEFAULT_RETICLE_PREFERENCES.idleBehavior;
       this.nonInteractiveSinceMs =
         this.viewMode === ViewMode.VR ? resolveNowMs() : null;
+      this.hoveredWakeTarget = null;
       this.confirmResetTimer = null;
       this.unsubscribeReticlePrefs = null;
       this.cleanupListeners = [];
@@ -426,6 +457,10 @@ export function createGazeReticleComponentDefinition(
     ) {
       this.viewMode = viewMode;
       if (viewMode !== ViewMode.VR) {
+        if (this.hoveredWakeTarget) {
+          dispatchControlsWakeEvent(this.hoveredWakeTarget, false);
+          this.hoveredWakeTarget = null;
+        }
         this.nonInteractiveSinceMs = null;
         this.resetFuse();
         this.visibilityMode = "HIDDEN";
@@ -449,13 +484,32 @@ export function createGazeReticleComponentDefinition(
         : readDefaultClickableDistance(this.el);
       const hasClickableHit = clickableDist !== null;
 
-      let wakeDist: number | null = null;
-      if (activeViewMode === ViewMode.VR && !hasClickableHit) {
-        wakeDist = deps.getWakeIntersection
-          ? deps.getWakeIntersection()
-          : readDefaultWakeDistance(this.el);
-      }
+      const wakeHit: WakeZoneHit | null =
+        activeViewMode === ViewMode.VR
+          ? deps.getWakeHit
+            ? deps.getWakeHit()
+            : deps.getWakeIntersection
+              ? (() => {
+                  const d = deps.getWakeIntersection();
+                  return d !== null ? { distance: d, target: null } : null;
+                })()
+              : readDefaultWakeHit(this.el)
+          : null;
+      const wakeDist = !hasClickableHit && wakeHit ? wakeHit.distance : null;
       const hasWakeZoneHit = wakeDist !== null;
+      const nextWakeTarget =
+        activeViewMode === ViewMode.VR && wakeHit ? wakeHit.target : null;
+      const wakeTransition = evaluateWakeZoneHover(
+        this.hoveredWakeTarget,
+        nextWakeTarget,
+      );
+      if (wakeTransition.leaveTarget) {
+        dispatchControlsWakeEvent(wakeTransition.leaveTarget, false);
+      }
+      if (wakeTransition.enterTarget) {
+        dispatchControlsWakeEvent(wakeTransition.enterTarget, true);
+      }
+      this.hoveredWakeTarget = nextWakeTarget;
 
       if (
         activeViewMode === ViewMode.VR &&
@@ -524,6 +578,10 @@ export function createGazeReticleComponentDefinition(
     },
 
     remove: function (this: GazeReticleComponentInstance) {
+      if (this.hoveredWakeTarget) {
+        dispatchControlsWakeEvent(this.hoveredWakeTarget, false);
+        this.hoveredWakeTarget = null;
+      }
       if (this.confirmResetTimer !== null) {
         clearTimeout(this.confirmResetTimer);
         this.confirmResetTimer = null;

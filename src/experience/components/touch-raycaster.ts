@@ -1,8 +1,9 @@
-import { RETICLE_TOKENS } from "../constants";
+import { RETICLE_TOKENS, STAND_MEDIA_WAKE_EVENT } from "../constants";
 import {
   computeNormalizedDeviceCoords,
   evaluateTouchPointerTap,
   findClickableElementFromThreeObject,
+  findMediaWakeElementFromThreeObject,
   isSceneElementVisible,
 } from "../touch-raycaster";
 import { computeDragDistancePx, type PointerPoint2D } from "./vr-tap-trigger";
@@ -10,6 +11,10 @@ import { computeDragDistancePx, type PointerPoint2D } from "./vr-tap-trigger";
 export interface TouchRaycasterDependencies {
   readonly nowMs?: () => number;
   readonly pickClickableAtClientPoint?: (
+    clientX: number,
+    clientY: number,
+  ) => Element | null;
+  readonly pickMediaWakeAtClientPoint?: (
     clientX: number,
     clientY: number,
   ) => Element | null;
@@ -31,6 +36,7 @@ export interface TouchRaycasterComponentInstance {
   enabled: boolean;
   hoveredEl: Element | null;
   downEl: Element | null;
+  downWakeEl: Element | null;
   downPoint: PointerPoint2D | null;
   lastActivationTimestampMs: number;
   boundCanvas: HTMLElement | null;
@@ -63,11 +69,13 @@ function dispatchElementEvent(target: Element, type: string): void {
   target.dispatchEvent(new Event(type, { bubbles: true, cancelable: true }));
 }
 
-function pickLiveClickableAtPoint(
+function pickLiveElementAtPoint(
   sceneEl: TouchRaycasterEntity["sceneEl"],
   canvas: HTMLElement,
   clientX: number,
   clientY: number,
+  selector: string,
+  resolveMatch: (threeObj: unknown) => Element | null,
 ): Element | null {
   if (!sceneEl?.camera) {
     return null;
@@ -87,11 +95,11 @@ function pickLiveClickableAtPoint(
     return null;
   }
 
-  const clickableEls = Array.from(sceneEl.querySelectorAll(".clickable"));
+  const candidateEls = Array.from(sceneEl.querySelectorAll(selector));
   const raycastTargets: unknown[] = [];
-  for (const clickableEl of clickableEls) {
-    const obj3d = (clickableEl as unknown as { object3D?: unknown }).object3D;
-    if (obj3d && isSceneElementVisible(clickableEl)) {
+  for (const candidateEl of candidateEls) {
+    const obj3d = (candidateEl as unknown as { object3D?: unknown }).object3D;
+    if (obj3d && isSceneElementVisible(candidateEl)) {
       raycastTargets.push(obj3d);
     }
   }
@@ -103,12 +111,44 @@ function pickLiveClickableAtPoint(
   raycaster.setFromCamera(ndc, sceneEl.camera);
   const hits = raycaster.intersectObjects(raycastTargets, true);
   for (const hit of hits) {
-    const owner = findClickableElementFromThreeObject(hit.object);
+    const owner = resolveMatch(hit.object);
     if (owner) {
       return owner;
     }
   }
   return null;
+}
+
+function pickLiveClickableAtPoint(
+  sceneEl: TouchRaycasterEntity["sceneEl"],
+  canvas: HTMLElement,
+  clientX: number,
+  clientY: number,
+): Element | null {
+  return pickLiveElementAtPoint(
+    sceneEl,
+    canvas,
+    clientX,
+    clientY,
+    ".clickable",
+    findClickableElementFromThreeObject,
+  );
+}
+
+function pickLiveMediaWakeAtPoint(
+  sceneEl: TouchRaycasterEntity["sceneEl"],
+  canvas: HTMLElement,
+  clientX: number,
+  clientY: number,
+): Element | null {
+  return pickLiveElementAtPoint(
+    sceneEl,
+    canvas,
+    clientX,
+    clientY,
+    "[data-stand-media-wake='true']",
+    findMediaWakeElementFromThreeObject,
+  );
 }
 
 /**
@@ -128,6 +168,7 @@ export function createTouchRaycasterComponentDefinition(
       this.enabled = this.data?.enabled !== false;
       this.hoveredEl = null;
       this.downEl = null;
+      this.downWakeEl = null;
       this.downPoint = null;
       this.lastActivationTimestampMs = -Infinity;
       this.boundCanvas = null;
@@ -167,6 +208,7 @@ export function createTouchRaycasterComponentDefinition(
       this.enabled = enabled;
       if (!enabled) {
         this.downEl = null;
+        this.downWakeEl = null;
         this.downPoint = null;
         this.clearHover();
       }
@@ -187,6 +229,12 @@ export function createTouchRaycasterComponentDefinition(
         }
         return pickLiveClickableAtPoint(sceneEl, canvas, clientX, clientY);
       };
+      const pickMediaWakeTarget = (clientX: number, clientY: number): Element | null => {
+        if (deps.pickMediaWakeAtClientPoint) {
+          return deps.pickMediaWakeAtClientPoint(clientX, clientY);
+        }
+        return pickLiveMediaWakeAtPoint(sceneEl, canvas, clientX, clientY);
+      };
 
       const bindCanvas = (eventName: string, handler: (evt: Event) => void) => {
         canvas.addEventListener(eventName, handler);
@@ -205,6 +253,7 @@ export function createTouchRaycasterComponentDefinition(
         }
         this.downPoint = { x: evt.clientX, y: evt.clientY };
         this.downEl = pickTarget(evt.clientX, evt.clientY);
+        this.downWakeEl = this.downEl === null ? pickMediaWakeTarget(evt.clientX, evt.clientY) : null;
       });
 
       bindCanvas("pointermove", (rawEvt: Event) => {
@@ -232,6 +281,7 @@ export function createTouchRaycasterComponentDefinition(
       bindCanvas("pointerup", (rawEvt: Event) => {
         if (!this.enabled) {
           this.downEl = null;
+          this.downWakeEl = null;
           this.downPoint = null;
           return;
         }
@@ -248,17 +298,41 @@ export function createTouchRaycasterComponentDefinition(
           elapsedSinceLastTapMs: now - this.lastActivationTimestampMs,
         });
 
+        const downWake = this.downWakeEl;
+        const hadDownClickable = this.downEl !== null;
         this.downEl = null;
+        this.downWakeEl = null;
         this.downPoint = null;
 
         if (outcome === "ACTIVATE" && upEl) {
           this.lastActivationTimestampMs = now;
           dispatchElementEvent(upEl, "click");
+          return;
+        }
+
+        if (!hadDownClickable && upEl === null && downWake !== null) {
+          const upWake = pickMediaWakeTarget(evt.clientX, evt.clientY);
+          const wakeOutcome = evaluateTouchPointerTap({
+            downTarget: downWake,
+            upTarget: upWake,
+            dragDistancePx,
+            elapsedSinceLastTapMs: now - this.lastActivationTimestampMs,
+          });
+          if (wakeOutcome === "ACTIVATE" && upWake) {
+            this.lastActivationTimestampMs = now;
+            upWake.dispatchEvent(
+              new CustomEvent(STAND_MEDIA_WAKE_EVENT, {
+                bubbles: true,
+                cancelable: true,
+              }),
+            );
+          }
         }
       });
 
       bindCanvas("pointercancel", () => {
         this.downEl = null;
+        this.downWakeEl = null;
         this.downPoint = null;
         this.clearHover();
       });
@@ -278,6 +352,7 @@ export function createTouchRaycasterComponentDefinition(
       this.cleanupRenderStartListener?.();
       this.cleanupRenderStartListener = null;
       this.downEl = null;
+      this.downWakeEl = null;
       this.downPoint = null;
     },
   };

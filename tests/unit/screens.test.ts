@@ -692,4 +692,15 @@ describe("Screen Views & Interactions", () => {
     expect(root.querySelector('[data-action="request-exit"]')).not.toBeNull();
     exp.unmount();
   });
+
+  it("scales EXPERIENCE_3D 2D HUD topbar, badge, icon, and modal text sizes +20% without altering splash/tutorial styles", () => {
+    const cssPath = path.resolve(process.cwd(), "src", "style.css");
+    const styleCss = fs.readFileSync(cssPath, "utf8");
+
+    expect(styleCss).toMatch(/\.cv-badge\s*\{[^}]*font-size:\s*16px/);
+    expect(styleCss).toMatch(/\.cv-hud-topbar\s+\.cv-btn\s*\{[^}]*font-size:\s*17px/);
+    expect(styleCss).toMatch(/\.cv-hud-exit-btn,\s*\.cv-hud-settings-btn\s*\{[^}]*font-size:\s*17px\s*!important/);
+    expect(styleCss).toMatch(/\.cv-btn-icon\s*\{[^}]*font-size:\s*22px/);
+    expect(styleCss).toMatch(/\.cv-modal-backdrop\s+\.cv-description\s*\{[^}]*font-size:\s*18px/);
+  });
 });

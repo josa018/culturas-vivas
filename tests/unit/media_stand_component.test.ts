@@ -26,7 +26,10 @@ import {
   getStaticStandItems,
 } from "../../src/shared/room-catalog";
 import {
+  computeCenteredMediaCenterY,
+  computeSplitControlBarLayout,
   computeStandCloseButtonPosition,
+  computeStandFrameLayout,
   computeVideoBadgePosition,
 } from "../../src/experience/media-stand-layout";
 
@@ -148,7 +151,8 @@ describe("cv-media-stand A-Frame Component", () => {
     expect(placeholder?.getAttribute("visible")).toBe("true");
     expect(placeholder?.getAttribute("value")).toBe(STAND_DICTIONARY.EMPTY_PLACEHOLDER);
     expect(countBadge).toBeNull();
-    expect(el.querySelector(".cv-stand-control-bar")?.getAttribute("visible")).toBe("false");
+    expect(el.querySelector(".cv-stand-control-bar-left")?.getAttribute("visible")).toBe("false");
+    expect(el.querySelector(".cv-stand-control-bar-right")?.getAttribute("visible")).toBe("false");
     expect(prevBtn?.getAttribute("visible")).toBe("false");
     expect(prevBtn?.classList.contains("clickable")).toBe(false);
     expect(nextBtn?.getAttribute("visible")).toBe("false");
@@ -226,17 +230,30 @@ describe("cv-media-stand A-Frame Component", () => {
     const muteBtn = el.querySelector(".cv-stand-mute-btn")!;
     const closeBtn = el.querySelector(".cv-stand-close-btn")!;
     const counter = el.querySelector(".cv-stand-counter")!;
-    const controlBar = el.querySelector(".cv-stand-control-bar")!;
+    const controlBarLeft = el.querySelector(".cv-stand-control-bar-left")!;
+    const controlBarRight = el.querySelector(".cv-stand-control-bar-right")!;
+    const backdropLeft = el.querySelector(".cv-stand-overlay-backdrop-left")!;
+    const backdropRight = el.querySelector(".cv-stand-overlay-backdrop-right")!;
     const billboardContent = el.querySelector(".cv-stand-billboard-content")!;
 
-    // IDLE assertions: countBadge removed, pagination visible at first glance (non-clickable until INSPECTING)
+    // IDLE assertions: countBadge removed, left pagination visible at first glance, right video cluster hidden
     expect(el.querySelector(".cv-stand-count-badge")).toBeNull();
     expect(leftPlane.getAttribute("width")).toBe("1.5");
     expect(leftPlane.getAttribute("height")).toBe("0.844");
+    expect(leftPlane.getAttribute("position")).toBe("0 0.06 0");
     expect(rightPlane.getAttribute("visible")).toBe("false");
-    expect(controlBar.getAttribute("visible")).toBe("true");
+    expect(controlBarLeft.getAttribute("visible")).toBe("true");
+    expect(backdropLeft.getAttribute("width")).toBe("0.62");
+    expect(backdropLeft.getAttribute("position")).toBe("-0.46 0 -0.01");
+    expect(controlBarRight.getAttribute("visible")).toBe("false");
+    expect(backdropRight.getAttribute("visible")).toBe("false");
     expect(counter.getAttribute("visible")).toBe("true");
     expect(counter.getAttribute("value")).toBe("1 / 2");
+    expect(counter.getAttribute("width")).toBe("0.28");
+    expect(counter.getAttribute("height")).toBe("0.12");
+    expect(counter.getAttribute("cv-canvas-text")).toContain("fontSizePx: 64");
+    expect(counter.getAttribute("cv-canvas-text")).toContain("canvasWidth: 280");
+    expect(counter.getAttribute("cv-canvas-text")).toContain("canvasHeight: 120");
     expect(prevBtn.getAttribute("visible")).toBe("true");
     expect(prevBtn.classList.contains("clickable")).toBe(false);
     expect(nextBtn.getAttribute("visible")).toBe("true");
@@ -253,6 +270,8 @@ describe("cv-media-stand A-Frame Component", () => {
     expect(nextBtn.classList.contains("clickable")).toBe(true);
     expect(closeBtn.getAttribute("visible")).toBe("true");
     expect(closeBtn.classList.contains("clickable")).toBe(true);
+    expect(controlBarRight.getAttribute("visible")).toBe("false");
+    expect(backdropRight.getAttribute("visible")).toBe("false");
     expect(playBtn.getAttribute("visible")).toBe("false");
     expect(muteBtn.getAttribute("visible")).toBe("false");
     expect(counter.getAttribute("value")).toBe("1 / 2");
@@ -264,14 +283,19 @@ describe("cv-media-stand A-Frame Component", () => {
     // Advance to item 1 (VIDEO_2D with empty creatorName)
     await instance.nextSlide();
     expect(counter.getAttribute("value")).toBe("2 / 2");
+    expect(controlBarRight.getAttribute("visible")).toBe("true");
+    expect(backdropRight.getAttribute("visible")).toBe("true");
+    expect(backdropRight.getAttribute("width")).toBe("0.36");
+    expect(backdropRight.getAttribute("position")).toBe("0.595 0 -0.01");
     expect(playBtn.getAttribute("visible")).toBe("true");
     expect(playBtn.classList.contains("clickable")).toBe(true);
     expect(muteBtn.getAttribute("visible")).toBe("true");
     expect(muteBtn.classList.contains("clickable")).toBe(true);
     expect(billboardContent.getAttribute("cv-canvas-text")).toContain("creatorName: ;");
-    expect(leftPlane.getAttribute("width")).toBe("0.534");
-    expect(leftPlane.getAttribute("height")).toBe("0.95");
-    expect(el.querySelector(".cv-stand-video-badge")?.getAttribute("position")).toBe("0.057 0.383 0.025");
+    expect(leftPlane.getAttribute("width")).toBe("0.602");
+    expect(leftPlane.getAttribute("height")).toBe("1.07");
+    expect(leftPlane.getAttribute("position")).toBe("0 0.06 0");
+    expect(el.querySelector(".cv-stand-video-badge")?.getAttribute("position")).toBe("0.091 0.503 0.025");
     expect(videoController.playVideo).toHaveBeenCalledWith("https://cdn.example.com/art-2.mp4");
     expect(prefetched).toEqual([
       "https://cdn.example.com/art-2-poster.jpg",
@@ -284,11 +308,13 @@ describe("cv-media-stand A-Frame Component", () => {
     instance.toggleMute();
     expect(videoController.toggleMute).toHaveBeenCalledTimes(1);
 
-    // Return to gallery stops video, keeps pagination visible at first glance, and hides inspection controls
+    // Return to gallery stops video, keeps left pagination visible at first glance, and hides right cluster + inspection controls
     instance.returnToGallery();
     expect(instance.getLocalState()).toBe(InspectionState.IDLE);
     expect(videoController.stopAndRelease).toHaveBeenCalled();
-    expect(controlBar.getAttribute("visible")).toBe("true");
+    expect(controlBarLeft.getAttribute("visible")).toBe("true");
+    expect(controlBarRight.getAttribute("visible")).toBe("false");
+    expect(backdropRight.getAttribute("visible")).toBe("false");
     expect(counter.getAttribute("value")).toBe("1 / 2");
     expect(prevBtn.getAttribute("visible")).toBe("true");
     expect(prevBtn.classList.contains("clickable")).toBe(false);
@@ -315,7 +341,11 @@ describe("cv-media-stand A-Frame Component", () => {
     const { el, instance } = createStandHost(items, StandId.GASTRONOMIA, RoomId.NAAYERI, {
       inspectionController,
     });
-    expect(el.querySelector(".cv-stand-control-bar")?.getAttribute("visible")).toBe("true");
+    expect(el.querySelector(".cv-stand-control-bar-left")?.getAttribute("visible")).toBe("true");
+    expect(el.querySelector(".cv-stand-control-bar-right")?.getAttribute("visible")).toBe("false");
+    expect(el.querySelector(".cv-stand-overlay-backdrop-left")?.getAttribute("width")).toBe("0.32");
+    expect(el.querySelector(".cv-stand-overlay-backdrop-left")?.getAttribute("position")).toBe("-0.61 0 -0.01");
+    expect(el.querySelector(".cv-stand-counter")?.getAttribute("position")).toBe("-0.61 0 0.02");
     expect(el.querySelector(".cv-stand-counter")?.getAttribute("visible")).toBe("true");
     expect(el.querySelector(".cv-stand-counter")?.getAttribute("value")).toBe("1 / 1");
     expect(el.querySelector(".cv-stand-prev-btn")?.getAttribute("visible")).toBe("false");
@@ -421,9 +451,10 @@ describe("cv-media-stand A-Frame Component", () => {
     expect(parseX(header?.getAttribute("position"))).toBe(0);
     expect(header?.getAttribute("cv-canvas-text")).toContain("color: #EDE8DF");
     expect(header?.getAttribute("width")).toBe("1.2");
-    expect(header?.getAttribute("height")).toBe("0.14");
+    expect(header?.getAttribute("height")).toBe("0.168");
+    expect(header?.getAttribute("cv-canvas-text")).toContain("fontSizePx: 82");
     expect(header?.getAttribute("cv-canvas-text")).toContain("canvasWidth: 1080");
-    expect(header?.getAttribute("cv-canvas-text")).toContain("canvasHeight: 126");
+    expect(header?.getAttribute("cv-canvas-text")).toContain("canvasHeight: 152");
 
     // Planes initialize with dark surface color (#0f172a) so they never flash white
     const leftPlane = el.querySelector(".cv-stand-left-plane");
@@ -529,7 +560,7 @@ describe("cv-media-stand A-Frame Component", () => {
     expect(contentPlane.getAttribute("cv-canvas-text")).toContain("color: #FDE68A");
     expect(contentPlane.getAttribute("cv-canvas-text")).toContain("backgroundColor: #0f172a");
     expect(contentPlane.getAttribute("cv-canvas-text")).toContain("canvasWidth: 1560");
-    expect(contentPlane.getAttribute("cv-canvas-text")).toContain("canvasHeight: 540");
+    expect(contentPlane.getAttribute("cv-canvas-text")).toContain("canvasHeight: 680");
     expect(contentPlane.getAttribute("cv-canvas-text")).toContain(
       "Colectivo de Maestras y Maestros Artesanos",
     );
@@ -761,27 +792,33 @@ describe("cv-media-stand A-Frame Component", () => {
     const parsePosZ = (node: Element) => Number((node.getAttribute("position") ?? "0 0 0").split(/\s+/)[2]);
     const parseHeight = (node: Element) => Number(node.getAttribute("height") ?? 0);
     expect(el.querySelector(".cv-stand-count-badge")).toBeNull();
-    expect(parsePosX(el.querySelector(".cv-stand-prev-btn")!)).toBeCloseTo(-0.46, 5);
-    expect(parsePosX(el.querySelector(".cv-stand-counter")!)).toBeCloseTo(-0.26, 5);
-    expect(parsePosX(el.querySelector(".cv-stand-next-btn")!)).toBeCloseTo(-0.06, 5);
-    expect(parsePosX(el.querySelector(".cv-stand-play-btn")!)).toBeCloseTo(0.26, 5);
-    expect(parsePosX(el.querySelector(".cv-stand-mute-btn")!)).toBeCloseTo(0.44, 5);
+    expect(parsePosX(el.querySelector(".cv-stand-prev-btn")!)).toBeCloseTo(-0.68, 5);
+    expect(parsePosX(el.querySelector(".cv-stand-counter")!)).toBeCloseTo(-0.46, 5);
+    expect(parsePosX(el.querySelector(".cv-stand-next-btn")!)).toBeCloseTo(-0.24, 5);
+    expect(parsePosX(el.querySelector(".cv-stand-play-btn")!)).toBeCloseTo(0.51, 5);
+    expect(parsePosX(el.querySelector(".cv-stand-mute-btn")!)).toBeCloseTo(0.68, 5);
+    expect(el.querySelector(".cv-stand-prev-btn [cv-canvas-text]")?.getAttribute("cv-canvas-text")).toContain(
+      "fontSizePx: 76",
+    );
     expect(closeBtn.parentElement).toBe(el);
     expect(parsePosX(closeBtn)).toBeCloseTo(0.72, 5);
-    expect(parsePosY(closeBtn)).toBeCloseTo(0.72, 5);
+    expect(parsePosY(closeBtn)).toBeCloseTo(0.818, 5);
     expect(parsePosZ(closeBtn)).toBeCloseTo(0.03, 5);
 
     const topRailTopEdge = parsePosY(topRail) + parseHeight(topRail) / 2;
     const bottomRailTopEdge = parsePosY(bottomRail) + parseHeight(bottomRail) / 2;
     const bottomRailBottomEdge = parsePosY(bottomRail) - parseHeight(bottomRail) / 2;
     const headerBottomEdge = parsePosY(headerBg) - parseHeight(headerBg) / 2;
-    expect(parseHeight(headerBg)).toBeCloseTo(0.2, 5);
-    expect(parsePosY(headerBg)).toBeCloseTo(0.72, 5);
+    expect(bottomRailTopEdge).toBeCloseTo(-0.555, 5);
+    expect(topRailTopEdge).toBeCloseTo(0.711, 5);
+    expect(parseHeight(headerBg)).toBeCloseTo(0.195, 5);
+    expect(parsePosY(headerBg)).toBeCloseTo(0.818, 5);
     expect(headerBottomEdge).toBeGreaterThan(topRailTopEdge);
-    expect(parsePosY(headerLabel)).toBeCloseTo(0.72, 5);
-    expect(parseHeight(headerLabel)).toBeCloseTo(0.14, 5);
+    expect(parsePosY(headerLabel)).toBeCloseTo(0.818, 5);
+    expect(parseHeight(headerLabel)).toBeCloseTo(0.168, 5);
+    expect(headerLabel.getAttribute("cv-canvas-text")).toContain("fontSizePx: 82");
     expect(headerLabel.getAttribute("cv-canvas-text")).toContain("canvasWidth: 1080");
-    expect(headerLabel.getAttribute("cv-canvas-text")).toContain("canvasHeight: 126");
+    expect(headerLabel.getAttribute("cv-canvas-text")).toContain("canvasHeight: 152");
 
     expect(el.querySelectorAll(".cv-stand-bevel-rail").length).toBeGreaterThanOrEqual(4);
     expect(el.querySelectorAll(".cv-stand-corner-accent").length).toBe(4);
@@ -804,14 +841,18 @@ describe("cv-media-stand A-Frame Component", () => {
     );
     expect(el.getAttribute("animation__stand_inspect")).toContain("to: 1.45 1.65 0");
 
-    const controlBar = el.querySelector(".cv-stand-control-bar")!;
-    const overlayBackdrop = controlBar.querySelector(".cv-stand-overlay-backdrop")!;
+    const controlBarLeft = el.querySelector(".cv-stand-control-bar-left")!;
+    const controlBarRight = el.querySelector(".cv-stand-control-bar-right")!;
+    const overlayBackdropLeft = controlBarLeft.querySelector(".cv-stand-overlay-backdrop-left")!;
     const billboard = el.querySelector(".cv-stand-billboard")!;
-    const overlayBottomEdge = parsePosY(controlBar) - parseHeight(overlayBackdrop) / 2;
+    const overlayBottomEdge = parsePosY(controlBarLeft) - parseHeight(overlayBackdropLeft) / 2;
     const billboardPlane = billboard.querySelector("a-plane")!;
     const billboardTopEdge = parsePosY(billboard) + parseHeight(billboardPlane) / 2;
-    expect(parsePosY(controlBar)).toBeCloseTo(-0.42, 5);
-    expect(parsePosZ(controlBar)).toBeCloseTo(0.03, 5);
+    expect(parsePosY(controlBarLeft)).toBeCloseTo(-0.46, 5);
+    expect(parsePosZ(controlBarLeft)).toBeCloseTo(0.03, 5);
+    expect(parsePosY(controlBarRight)).toBeCloseTo(-0.46, 5);
+    expect(parsePosZ(controlBarRight)).toBeCloseTo(0.03, 5);
+    expect(overlayBottomEdge).toBeCloseTo(-0.545, 5);
     expect(overlayBottomEdge).toBeGreaterThan(bottomRailTopEdge);
     expect(billboard.getAttribute("rotation")).toBe("-12 0 0");
     expect(parsePosY(billboard) + parseHeight(billboardPlane) / 2).toBeCloseTo(
@@ -854,8 +895,8 @@ describe("cv-media-stand A-Frame Component", () => {
     expect(instance.getLocalState()).toBe(InspectionState.INSPECTING);
     expect(billboard.getAttribute("visible")).toBe("true");
     expect(billboard.getAttribute("scale")).toBe("1 1 1");
-    expect(controlBar.getAttribute("visible")).toBe("true");
-    expect(controlBar.getAttribute("scale")).toBe("1 1 1");
+    expect(controlBarLeft.getAttribute("visible")).toBe("true");
+    expect(controlBarLeft.getAttribute("scale")).toBe("1 1 1");
     expect(closeBtn.getAttribute("visible")).toBe("true");
     expect(closeBtn.getAttribute("scale")).toBe("1 1 1");
     expect(el.querySelector(".cv-stand-next-btn")?.classList.contains("clickable")).toBe(true);
@@ -870,21 +911,21 @@ describe("cv-media-stand A-Frame Component", () => {
       "shader: flat",
     );
 
-    // Normal full return completes hide after 260ms for billboard and closeBtn while keeping overlaid pagination visible
+    // Normal full return completes hide after 260ms for billboard and closeBtn while keeping overlaid left pagination visible
     instance.returnToGallery();
     await vi.advanceTimersByTimeAsync(270);
     expect(billboard.getAttribute("visible")).toBe("false");
     expect(closeBtn.getAttribute("visible")).toBe("false");
-    expect(controlBar.getAttribute("visible")).toBe("true");
-    expect(controlBar.getAttribute("scale")).toBe("1 1 1");
+    expect(controlBarLeft.getAttribute("visible")).toBe("true");
+    expect(controlBarLeft.getAttribute("scale")).toBe("1 1 1");
 
     instance.remove();
   });
 
-  it("computes top-right close button positions and Option B layout dimension tokens", () => {
+  it("computes top-right close button positions, upward-expanded stand frame layout, and top-aligned media coordinates", () => {
     expect(computeStandCloseButtonPosition(false)).toEqual({
       x: 0.72,
-      y: 0.72,
+      y: 0.818,
       z: 0.03,
     });
     expect(computeStandCloseButtonPosition(true)).toEqual({
@@ -892,11 +933,50 @@ describe("cv-media-stand A-Frame Component", () => {
       y: 0.72,
       z: 0.03,
     });
-    expect(STAND_DIMENSIONS.HEADER_HEIGHT_M).toBe(0.2);
-    expect(STAND_DIMENSIONS.CONTROL_BAR_OFFSET_Y).toBe(-0.42);
-    expect(STAND_DIMENSIONS.CONTROL_BTN_SIZE_M).toBe(0.14);
+    expect(computeStandFrameLayout(false)).toEqual({
+      maxMediaWidth: 1.5,
+      maxMediaHeight: 1.07,
+      frameWidth: 1.66,
+      frameHeight: 1.23,
+      frameCenterY: 0.06,
+      cavityTopY: 0.675,
+      cavityBottomY: -0.555,
+    });
+    expect(computeStandFrameLayout(true)).toEqual({
+      maxMediaWidth: 1.88,
+      maxMediaHeight: 1.19,
+      frameWidth: 2.04,
+      frameHeight: 1.35,
+      frameCenterY: 0.12,
+      cavityTopY: 0.795,
+      cavityBottomY: -0.555,
+    });
+    expect(computeCenteredMediaCenterY(0.675, -0.555)).toBe(0.06);
+    expect(computeCenteredMediaCenterY(0.795, -0.555)).toBe(0.12);
+    expect(computeSplitControlBarLayout(true, false)).toEqual({
+      showArrows: true,
+      showRightCluster: false,
+      counterX: -0.46,
+      leftBackdropX: -0.46,
+      leftBackdropWidth: 0.62,
+      rightBackdropX: 0.595,
+      rightBackdropWidth: 0.36,
+    });
+    expect(computeSplitControlBarLayout(false, true)).toEqual({
+      showArrows: false,
+      showRightCluster: true,
+      counterX: -0.61,
+      leftBackdropX: -0.61,
+      leftBackdropWidth: 0.32,
+      rightBackdropX: 0.595,
+      rightBackdropWidth: 0.36,
+    });
+    expect(STAND_DIMENSIONS.MAX_MEDIA_HEIGHT_M).toBe(1.07);
+    expect(STAND_DIMENSIONS.HEADER_HEIGHT_M).toBe(0.195);
+    expect(STAND_DIMENSIONS.HEADER_OFFSET_Y_M).toBe(0.818);
+    expect(STAND_DIMENSIONS.CONTROL_BAR_OFFSET_Y).toBe(-0.46);
     expect(STAND_DIMENSIONS.BILLBOARD_OFFSET_Y).toBe(-0.93);
-    expect(STAND_DIMENSIONS.BILLBOARD_HEIGHT_M).toBe(0.58);
+    expect(STAND_DIMENSIONS.BILLBOARD_HEIGHT_M).toBe(0.72);
   });
 
   it("computes aspect-aware VIDEO badge positions inside media plane bounds", () => {
@@ -905,14 +985,14 @@ describe("cv-media-stand A-Frame Component", () => {
       y: 0.33,
       z: 0.025,
     });
-    expect(computeVideoBadgePosition(0.534, 0.95)).toEqual({
-      x: 0.057,
-      y: 0.383,
+    expect(computeVideoBadgePosition(0.602, 1.07)).toEqual({
+      x: 0.091,
+      y: 0.443,
       z: 0.025,
     });
-    expect(computeVideoBadgePosition(0.95, 0.95)).toEqual({
-      x: 0.265,
-      y: 0.383,
+    expect(computeVideoBadgePosition(1.07, 1.07)).toEqual({
+      x: 0.325,
+      y: 0.443,
       z: 0.025,
     });
   });
@@ -934,11 +1014,18 @@ describe("cv-media-stand A-Frame Component", () => {
     const { el, instance } = createStandHost(items, StandId.ARTE, RoomId.WIXARIKA, {
       inspectionController,
     });
-    const wakeBand = el.querySelector(".cv-stand-control-bar .cv-stand-reticle-wake");
-    expect(wakeBand).not.toBeNull();
-    expect(wakeBand?.getAttribute("data-reticle-wake")).toBe("true");
-    expect(wakeBand?.classList.contains("clickable")).toBe(false);
-    expect(wakeBand?.getAttribute("material")).toContain("opacity: 0");
+    const wakeLeft = el.querySelector(".cv-stand-control-bar-left .cv-stand-reticle-wake-left");
+    const wakeRight = el.querySelector(".cv-stand-control-bar-right .cv-stand-reticle-wake-right");
+    expect(wakeLeft).not.toBeNull();
+    expect(wakeLeft?.getAttribute("data-reticle-wake")).toBe("true");
+    expect(wakeLeft?.classList.contains("clickable")).toBe(false);
+    expect(wakeLeft?.getAttribute("material")).toContain("opacity: 0");
+    expect(wakeLeft?.getAttribute("material")).toContain("depthWrite: false");
+    expect(wakeRight).not.toBeNull();
+    expect(wakeRight?.getAttribute("data-reticle-wake")).toBe("true");
+    expect(wakeRight?.classList.contains("clickable")).toBe(false);
+    expect(wakeRight?.getAttribute("material")).toContain("opacity: 0");
+    expect(wakeRight?.getAttribute("material")).toContain("depthWrite: false");
     instance.remove();
   });
 
@@ -1138,6 +1225,19 @@ describe("cv-media-stand A-Frame Component", () => {
       },
     ];
 
+    inspectionController.setExhibits([
+      {
+        id: `${RoomId.WIXARIKA}:${StandId.ARTE}`,
+        title: "Arte",
+        description: "Desc",
+        mediaType: ExhibitMediaType.VIDEO_2D,
+        galleryPosition: { x: 0, y: 1.76, z: -3.2 },
+        galleryRotation: { x: 0, y: 0, z: 0 },
+        autoRotate: false,
+        rotationSpeed: 0,
+      },
+    ]);
+
     const { el, instance } = createStandHost(items, StandId.ARTE, RoomId.WIXARIKA, {
       inspectionController,
       videoController,
@@ -1193,11 +1293,11 @@ describe("cv-media-stand A-Frame Component", () => {
     leftSetAttrSpy.mockClear();
     rightSetAttrSpy.mockClear();
     await instance.nextSlide();
-    expect(leftPlane.getAttribute("geometry")).toContain("width: 0.534");
-    expect(leftPlane.getAttribute("geometry")).toContain("height: 0.95");
+    expect(leftPlane.getAttribute("geometry")).toContain("width: 0.602");
+    expect(leftPlane.getAttribute("geometry")).toContain("height: 1.07");
     expect(leftPlane.getAttribute("geometry")).toContain("skipCache: true");
-    expect(rightPlane.getAttribute("geometry")).toContain("width: 0.534");
-    expect(rightPlane.getAttribute("geometry")).toContain("height: 0.95");
+    expect(rightPlane.getAttribute("geometry")).toContain("width: 0.602");
+    expect(rightPlane.getAttribute("geometry")).toContain("height: 1.07");
     expect(rightPlane.getAttribute("geometry")).toContain("skipCache: true");
     expect(rightPlane.getAttribute("visible")).toBe("true");
     expect(leftSetAttrSpy).not.toHaveBeenCalledWith("src", "");
@@ -1253,6 +1353,19 @@ describe("cv-media-stand A-Frame Component", () => {
         sortOrder: 0,
       },
     ];
+
+    inspectionController.setExhibits([
+      {
+        id: `${RoomId.WIXARIKA}:${StandId.ARTE}`,
+        title: "Arte",
+        description: "Desc",
+        mediaType: ExhibitMediaType.VIDEO_2D,
+        galleryPosition: { x: 0, y: 1.76, z: -3.2 },
+        galleryRotation: { x: 0, y: 0, z: 0 },
+        autoRotate: false,
+        rotationSpeed: 0,
+      },
+    ]);
 
     const { el, instance } = createStandHost(items, StandId.ARTE, RoomId.WIXARIKA, {
       inspectionController,
@@ -1346,7 +1459,8 @@ describe("cv-media-stand A-Frame Component", () => {
     const leftPlane = el.querySelector(".cv-stand-left-plane")!;
     const frame = el.querySelector(".cv-stand-frame")!;
     const billboard = el.querySelector(".cv-stand-billboard")!;
-    const controlBar = el.querySelector(".cv-stand-control-bar")!;
+    const controlBarLeft = el.querySelector(".cv-stand-control-bar-left")!;
+    const controlBarRight = el.querySelector(".cv-stand-control-bar-right")!;
     const prevBtn = el.querySelector(".cv-stand-prev-btn")!;
     const nextBtn = el.querySelector(".cv-stand-next-btn")!;
     const counterText = el.querySelector(".cv-stand-counter")!;
@@ -1358,7 +1472,8 @@ describe("cv-media-stand A-Frame Component", () => {
     expect(el.querySelector(".cv-stand-header")).toBeNull();
     expect(el.querySelector(".cv-stand-header-bg")).toBeNull();
     expect(el.querySelector(".cv-stand-count-badge")).toBeNull();
-    expect(controlBar.getAttribute("visible")).toBe("false");
+    expect(controlBarLeft.getAttribute("visible")).toBe("false");
+    expect(controlBarRight.getAttribute("visible")).toBe("false");
     expect(Number(frame.getAttribute("width"))).toBeCloseTo(2.04, 2);
     expect(Number(frame.getAttribute("height"))).toBeCloseTo(1.35, 2);
     expect(Number(leftPlane.getAttribute("width"))).toBeCloseTo(1.878, 3);
@@ -1375,11 +1490,12 @@ describe("cv-media-stand A-Frame Component", () => {
       VESTIBULE_STATIC_ASSETS.BIENVENIDA_2D,
     );
 
-    // INSPECTING: billboard & controlBar stay hidden, closeBtn at top-right frame corner
+    // INSPECTING: billboard & controlBar clusters stay hidden, closeBtn at top-right frame corner
     await instance.inspect();
     expect(billboard.getAttribute("visible")).toBe("false");
     expect(billboard.getAttribute("animation__panel_in")).toBeNull();
-    expect(controlBar.getAttribute("visible")).toBe("false");
+    expect(controlBarLeft.getAttribute("visible")).toBe("false");
+    expect(controlBarRight.getAttribute("visible")).toBe("false");
     expect(prevBtn.getAttribute("visible")).toBe("false");
     expect(nextBtn.getAttribute("visible")).toBe("false");
     expect(counterText.getAttribute("visible")).toBe("false");
@@ -1393,6 +1509,159 @@ describe("cv-media-stand A-Frame Component", () => {
 
     instance.returnToGallery();
     expect(billboard.getAttribute("visible")).toBe("false");
+    instance.remove();
+  });
+
+  it("auto-dims overlaid controls after 3000ms INSPECTING inactivity and wakes on media tap or hover without dimming IDLE or close button", async () => {
+    vi.useFakeTimers();
+    const { controller: videoController } = createMockVideoController();
+    const items: StandMediaItem[] = [
+      {
+        id: "dim-vid",
+        roomId: RoomId.WIXARIKA,
+        standId: StandId.ARTE,
+        mediaType: ExhibitMediaType.VIDEO_2D,
+        title: "Danza",
+        creatorName: "Artista",
+        description: "Desc",
+        mediaUrl: "https://cdn.example.com/dance.mp4",
+        posterUrl: "https://cdn.example.com/dance-poster.jpg",
+        sortOrder: 0,
+      },
+      {
+        id: "dim-img",
+        roomId: RoomId.WIXARIKA,
+        standId: StandId.ARTE,
+        mediaType: ExhibitMediaType.IMAGE_2D,
+        title: "Foto",
+        creatorName: "Artista",
+        description: "Desc 2",
+        mediaUrl: "https://cdn.example.com/photo.jpg",
+        sortOrder: 1,
+      },
+    ];
+
+    inspectionController.setExhibits([
+      {
+        id: `${RoomId.WIXARIKA}:${StandId.ARTE}`,
+        title: "Arte",
+        description: "Desc",
+        mediaType: ExhibitMediaType.VIDEO_2D,
+        galleryPosition: { x: 0, y: 1.76, z: -3.2 },
+        galleryRotation: { x: 0, y: 0, z: 0 },
+        autoRotate: false,
+        rotationSpeed: 0,
+      },
+    ]);
+
+    const { el, instance } = createStandHost(items, StandId.ARTE, RoomId.WIXARIKA, {
+      inspectionController,
+      videoController,
+    });
+
+    const leftPlane = el.querySelector(".cv-stand-left-plane")!;
+    const prevBtn = el.querySelector(".cv-stand-prev-btn")!;
+    const playBtn = el.querySelector(".cv-stand-play-btn")!;
+    const closeBtn = el.querySelector(".cv-stand-close-btn")!;
+    const counter = el.querySelector(".cv-stand-counter")! as HTMLElement & {
+      getObject3D?: (type: string) => { material: { map: unknown; opacity: number; transparent: boolean; needsUpdate: boolean } } | null;
+    };
+    const prevLabel = prevBtn.querySelector("[cv-canvas-text]")! as HTMLElement & {
+      getObject3D?: (type: string) => { material: { map: unknown; opacity: number; transparent: boolean; needsUpdate: boolean } } | null;
+    };
+    const mockCounterTex = { id: "counter-tex" };
+    const mockPrevTex = { id: "prev-tex" };
+    const counterMat = { map: mockCounterTex, opacity: 1, transparent: true, needsUpdate: false };
+    const prevLabelMat = { map: mockPrevTex, opacity: 1, transparent: true, needsUpdate: false };
+    counter.getObject3D = (t) => (t === "mesh" ? { material: counterMat } : null);
+    prevLabel.getObject3D = (t) => (t === "mesh" ? { material: prevLabelMat } : null);
+    const counterMatAttrBefore = counter.getAttribute("material");
+    const prevLabelMatAttrBefore = prevLabel.getAttribute("material");
+    const backdropLeft = el.querySelector(".cv-stand-overlay-backdrop-left")!;
+    const wakeRight = el.querySelector(".cv-stand-reticle-wake-right")!;
+
+    // IDLE never starts dim timer and leftPlane has no passive wake attribute
+    expect(el.getAttribute("data-controls-dimmed")).toBe("false");
+    expect(leftPlane.hasAttribute("data-stand-media-wake")).toBe(false);
+    await vi.advanceTimersByTimeAsync(5000);
+    expect(el.getAttribute("data-controls-dimmed")).toBe("false");
+    expect(prevBtn.getAttribute("material")).not.toContain("opacity: 0.25");
+
+    // Enter INSPECTING -> leftPlane gains data-stand-media-wake="true", full opacity initially
+    await instance.inspect();
+    expect(leftPlane.getAttribute("data-stand-media-wake")).toBe("true");
+    expect(el.getAttribute("data-controls-dimmed")).toBe("false");
+    expect(counterMat.map).toBe(mockCounterTex);
+    expect(prevLabelMat.map).toBe(mockPrevTex);
+
+    // Advance 3000ms -> overlaid controls dim semi-transparently (0.25) WITHOUT wiping canvas-text material/map
+    await vi.advanceTimersByTimeAsync(STAND_ANIMATION_TOKENS.CONTROLS_DIM_DELAY_MS);
+    expect(el.getAttribute("data-controls-dimmed")).toBe("true");
+    expect(prevBtn.getAttribute("material")).toContain("opacity: 0.25");
+    expect(prevBtn.getAttribute("material")).toContain("transparent: true");
+    expect(prevBtn.getAttribute("material")).toContain("depthWrite: false");
+    expect(playBtn.getAttribute("material")).toContain("opacity: 0.25");
+    expect(counter.getAttribute("data-opacity")).toBe("0.25");
+    expect(prevLabel.getAttribute("data-opacity")).toBe("0.25");
+    expect(counterMat.opacity).toBe(0.25);
+    expect(prevLabelMat.opacity).toBe(0.25);
+    expect(counterMat.map).toBe(mockCounterTex);
+    expect(prevLabelMat.map).toBe(mockPrevTex);
+    expect(counter.getAttribute("material")).toBe(counterMatAttrBefore);
+    expect(prevLabel.getAttribute("material")).toBe(prevLabelMatAttrBefore);
+    expect(backdropLeft.getAttribute("material")).toContain("opacity: 0.195");
+    expect(closeBtn.getAttribute("material")).not.toContain("opacity: 0.25");
+
+    // Passive media tap wake restores 1.0 (preserving canvas textures) and restarts 3000ms timer
+    leftPlane.dispatchEvent(new CustomEvent("cv-stand-media-wake", { bubbles: true }));
+    expect(el.getAttribute("data-controls-dimmed")).toBe("false");
+    expect(prevBtn.getAttribute("material")).toContain("opacity: 1");
+    expect(prevBtn.getAttribute("material")).toContain("transparent: false");
+    expect(prevBtn.getAttribute("material")).toContain("depthWrite: true");
+    expect(counter.getAttribute("data-opacity")).toBe("1");
+    expect(counterMat.opacity).toBe(1);
+    expect(prevLabelMat.opacity).toBe(1);
+    expect(counterMat.map).toBe(mockCounterTex);
+    expect(prevLabelMat.map).toBe(mockPrevTex);
+    expect(backdropLeft.getAttribute("material")).toContain("opacity: 0.78");
+
+    // Wait 3000ms to dim again, then test reticle hover wake pausing timer
+    await vi.advanceTimersByTimeAsync(STAND_ANIMATION_TOKENS.CONTROLS_DIM_DELAY_MS);
+    expect(el.getAttribute("data-controls-dimmed")).toBe("true");
+    wakeRight.dispatchEvent(
+      new CustomEvent("cv-stand-controls-wake", {
+        detail: { active: true },
+        bubbles: true,
+      }),
+    );
+    expect(el.getAttribute("data-controls-dimmed")).toBe("false");
+    await vi.advanceTimersByTimeAsync(4000);
+    expect(el.getAttribute("data-controls-dimmed")).toBe("false");
+
+    // Leaving wake zone resumes 3000ms inactivity timer
+    wakeRight.dispatchEvent(
+      new CustomEvent("cv-stand-controls-wake", {
+        detail: { active: false },
+        bubbles: true,
+      }),
+    );
+    await vi.advanceTimersByTimeAsync(STAND_ANIMATION_TOKENS.CONTROLS_DIM_DELAY_MS);
+    expect(el.getAttribute("data-controls-dimmed")).toBe("true");
+
+    // Mouse hover on button wakes and pauses until mouseleave
+    playBtn.dispatchEvent(new Event("mouseenter"));
+    expect(el.getAttribute("data-controls-dimmed")).toBe("false");
+    await vi.advanceTimersByTimeAsync(4000);
+    expect(el.getAttribute("data-controls-dimmed")).toBe("false");
+    playBtn.dispatchEvent(new Event("mouseleave"));
+
+    // Returning to gallery clears pending dim timer, removes wake attribute, and restores IDLE opacity 1.0
+    instance.returnToGallery();
+    expect(leftPlane.hasAttribute("data-stand-media-wake")).toBe(false);
+    expect(el.getAttribute("data-controls-dimmed")).toBe("false");
+    await vi.advanceTimersByTimeAsync(4000);
+    expect(el.getAttribute("data-controls-dimmed")).toBe("false");
+
     instance.remove();
   });
 });

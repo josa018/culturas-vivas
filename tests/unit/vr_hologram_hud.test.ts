@@ -196,21 +196,21 @@ describe("VR Hologram HUD Component", () => {
     expect(hud1.getAttribute("visible")).toBe("false");
   });
 
-  it("computes world-space transform 1.5m ahead of gaze azimuth and -0.15m elevation", () => {
+  it("computes world-space transform 1.55m ahead of gaze azimuth and -0.10m elevation", () => {
     const forward = calculateHudWorldTransform({
       position: { x: 0, y: 1.6, z: 0 },
       yawRad: 0,
     });
     expect(forward.position.x).toBeCloseTo(0, 3);
-    expect(forward.position.y).toBeCloseTo(1.45, 3);
-    expect(forward.position.z).toBeCloseTo(-1.5, 3);
+    expect(forward.position.y).toBeCloseTo(1.5, 3);
+    expect(forward.position.z).toBeCloseTo(-1.55, 3);
     expect(forward.rotationDeg.y).toBeCloseTo(0, 3);
 
     const left = calculateHudWorldTransform({
       position: { x: 0, y: 1.6, z: 0 },
       yawRad: Math.PI / 2,
     });
-    expect(left.position.x).toBeCloseTo(-1.5, 3);
+    expect(left.position.x).toBeCloseTo(-1.55, 3);
     expect(left.position.z).toBeCloseTo(0, 3);
     expect(left.rotationDeg.y).toBeCloseTo(90, 2);
   });
@@ -305,12 +305,12 @@ describe("VR Hologram HUD Component", () => {
     const [hudX, hudY, hudZ] = (hudEl.getAttribute("position") ?? "0 0 0")
       .split(/\s+/)
       .map(Number);
-    expect(hudX).toBeCloseTo(-1.3, 2);
-    expect(hudY).toBeCloseTo(1.53, 2);
+    expect(hudX).toBeCloseTo(-1.35, 2);
+    expect(hudY).toBeCloseTo(1.58, 2);
     expect(hudZ).toBeCloseTo(-0.4, 2);
   });
 
-  it("summons HUD, aborts active inspection, updates room chip, dismisses, and respects setEnabled(false)", () => {
+  it("summons HUD, aborts active inspection, omits ROOM_CHIP and RETURN_LOBBY_BTN, dismisses, and respects setEnabled(false)", () => {
     const el = document.createElement("a-entity") as VrHologramHudEntity;
     el.object3D = {
       visible: false,
@@ -322,9 +322,8 @@ describe("VR Hologram HUD Component", () => {
     instance.init();
 
     expect(el.querySelector(`#${VR_HUD_ELEMENT_IDS.PANEL_BACKDROP}`)?.tagName.toLowerCase()).toBe("a-cylinder");
-    expect(el.querySelector(`#${VR_HUD_ELEMENT_IDS.ROOM_CHIP}`)?.getAttribute("value")).toBe(
-      ROOM_DEFINITIONS[DEFAULT_ROOM_ID].title,
-    );
+    expect(el.querySelector("#cv-vr-hud-room-chip")).toBeNull();
+    expect(el.querySelector("#cv-vr-hud-return-lobby")).toBeNull();
 
     const controller = getSharedInspectionController();
     controller.setExhibits(ROOM_DEFINITIONS[RoomId.WIXARIKA].exhibits);
@@ -334,18 +333,12 @@ describe("VR Hologram HUD Component", () => {
     instance.summon({ position: { x: 0, y: 1.6, z: 0 }, yawRad: 0 });
     expect(instance.isOpen).toBe(true);
     expect(el.getAttribute("visible")).toBe("true");
-    expect(el.getAttribute("position")).toBe("0 1.45 -1.5");
+    expect(el.getAttribute("position")).toBe("0 1.5 -1.55");
     expect(controller.getState()).toBe(InspectionState.IDLE);
-    const returnLobbyBtn = el.querySelector(`#${VR_HUD_ELEMENT_IDS.RETURN_LOBBY_BTN}`);
-    expect(returnLobbyBtn?.getAttribute("visible")).toBe("false");
-    expect(returnLobbyBtn?.classList.contains("clickable")).toBe(false);
 
     instance.setRoomTitle(RoomId.WIXARIKA);
-    expect(el.querySelector(`#${VR_HUD_ELEMENT_IDS.ROOM_CHIP}`)?.getAttribute("value")).toBe(
-      ROOM_DEFINITIONS[RoomId.WIXARIKA].title,
-    );
-    expect(returnLobbyBtn?.getAttribute("visible")).toBe("true");
-    expect(returnLobbyBtn?.classList.contains("clickable")).toBe(true);
+    expect(el.querySelector("#cv-vr-hud-room-chip")).toBeNull();
+    expect(el.querySelector("#cv-vr-hud-return-lobby")).toBeNull();
 
     el.querySelector(`#${VR_HUD_ELEMENT_IDS.DISMISS_BTN}`)?.dispatchEvent(
       new MouseEvent("click", { bubbles: true }),
@@ -460,36 +453,7 @@ describe("VR Hologram HUD Component", () => {
     expect(dismissSpy).not.toHaveBeenCalled();
   });
 
-  it("emits VR_HUD_RETURN_LOBBY_EVENT only when in cultural rooms and dismisses HUD", () => {
-    const el = document.createElement("a-entity") as VrHologramHudEntity;
-    const hud = createMockHudInstance(el);
-    hud.init();
-
-    let returnLobbyCount = 0;
-    el.addEventListener(VR_HUD_RETURN_LOBBY_EVENT, () => {
-      returnLobbyCount++;
-    });
-
-    // In LOBBY -> button hidden and non-clickable
-    hud.summon({ position: { x: 0, y: 1.6, z: 0 }, yawRad: 0 });
-    const lobbyBtn = el.querySelector(`#${VR_HUD_ELEMENT_IDS.RETURN_LOBBY_BTN}`) as HTMLElement;
-    expect(lobbyBtn.getAttribute("visible")).toBe("false");
-    expect(lobbyBtn.classList.contains("clickable")).toBe(false);
-
-    // Switch to NAAYERI -> button becomes visible and .clickable; click dismisses HUD and emits event
-    hud.setRoomTitle(RoomId.NAAYERI);
-    expect(VR_HUD_DICTIONARY.RETURN_LOBBY_LABEL).toBe("Volver al Vestíbulo");
-    expect(lobbyBtn.getAttribute("visible")).toBe("true");
-    expect(lobbyBtn.classList.contains("clickable")).toBe(true);
-    expect(
-      lobbyBtn.querySelector("[cv-canvas-text]")?.getAttribute("cv-canvas-text"),
-    ).toContain("Volver al Vestíbulo");
-    lobbyBtn.dispatchEvent(new MouseEvent("click", { bubbles: true }));
-    expect(hud.isOpen).toBe(false);
-    expect(returnLobbyCount).toBe(1);
-  });
-
-  it("omits in-HUD switch-to-2D and exit buttons while keeping native exit-vr wired to REQUEST_EXIT", () => {
+  it("omits return-to-lobby, switch-to-2D, and exit buttons from VR HUD while keeping native exit-vr wired to REQUEST_EXIT", () => {
     const dispatched: NavigationAction[] = [];
     const scene = document.createElement("a-scene");
     const appRoot = document.createElement("div");
@@ -502,8 +466,10 @@ describe("VR Hologram HUD Component", () => {
     screen.show();
 
     const hudEl = scene.querySelector(`#${VR_HUD_ELEMENT_IDS.HUD_ROOT}`)!;
+    expect(hudEl.querySelector("#cv-vr-hud-return-lobby")).toBeNull();
     expect(hudEl.querySelector("#cv-vr-hud-switch-2d")).toBeNull();
     expect(hudEl.querySelector("#cv-vr-hud-exit")).toBeNull();
+    expect(hudEl.querySelector('[data-action="return-lobby"]')).toBeNull();
     expect(hudEl.querySelector('[data-action="switch-to-touch"]')).toBeNull();
     expect(hudEl.querySelector('[data-action="request-exit"]')).toBeNull();
 
@@ -548,7 +514,7 @@ describe("VR Tap Trigger Pure Helpers & Component", () => {
       expected: "ACTIVATE_ENTITY",
     },
     {
-      label: "empty space in VR mode when idle",
+      label: "empty space in VR mode when idle (HUD toggle moved to physical pedestal)",
       input: {
         downEl: null,
         upEl: null,
@@ -557,7 +523,7 @@ describe("VR Tap Trigger Pure Helpers & Component", () => {
         hudToggleEnabled: true,
         isTransitionIdle: true,
       },
-      expected: "TOGGLE_HUD",
+      expected: "IGNORE",
     },
     {
       label: "drag exceeding 12px threshold",
@@ -708,14 +674,14 @@ describe("VR Tap Trigger Pure Helpers & Component", () => {
     expect(clickCount).toBe(0);
   });
 
-  it("enforces debounce, drag threshold, 2D empty-space disablement, and detaches listeners on remove()", () => {
+  it("suppresses empty-space HUD toggle, enforces debounce/drag thresholds, and detaches listeners on remove()", () => {
     const { scene, cursor, target, tapTrigger } = setupTapScene();
     let hudToggleCount = 0;
     scene.addEventListener(VR_TAP_HUD_TOGGLE_EVENT, () => {
       hudToggleCount++;
     });
 
-    // Empty-space tap toggles HUD
+    // Empty-space tap in VR does NOT toggle HUD anymore
     vi.spyOn(Date, "now").mockReturnValue(1000);
     cursor.dispatchEvent(
       new CustomEvent("mousedown", {
@@ -727,45 +693,106 @@ describe("VR Tap Trigger Pure Helpers & Component", () => {
         detail: { intersectedEl: null, touchEvent: { changedTouches: [{ clientX: 103, clientY: 104 }] } },
       }),
     );
-    expect(hudToggleCount).toBe(1);
+    expect(hudToggleCount).toBe(0);
 
-    // Debounce (< 350ms) ignored
-    vi.spyOn(Date, "now").mockReturnValue(1100);
-    cursor.dispatchEvent(new CustomEvent("mousedown", { detail: { intersectedEl: null } }));
-    cursor.dispatchEvent(new CustomEvent("mouseup", { detail: { intersectedEl: null } }));
-    expect(hudToggleCount).toBe(1);
+    // Debounce (< 350ms) ignored even on clickable target
+    let targetClicks = 0;
+    target.addEventListener("click", () => {
+      targetClicks++;
+    });
+    vi.spyOn(Date, "now").mockReturnValue(1500);
+    cursor.dispatchEvent(new CustomEvent("mousedown", { detail: { intersectedEl: target } }));
+    cursor.dispatchEvent(new CustomEvent("mouseup", { detail: { intersectedEl: target } }));
+    expect(targetClicks).toBe(1);
+
+    vi.spyOn(Date, "now").mockReturnValue(1600);
+    cursor.dispatchEvent(new CustomEvent("mousedown", { detail: { intersectedEl: target } }));
+    cursor.dispatchEvent(new CustomEvent("mouseup", { detail: { intersectedEl: target } }));
+    expect(targetClicks).toBe(1);
 
     // Drag (> 12px) ignored
     vi.spyOn(Date, "now").mockReturnValue(2000);
     cursor.dispatchEvent(
       new CustomEvent("mousedown", {
-        detail: { intersectedEl: null, touchEvent: { touches: [{ clientX: 100, clientY: 100 }] } },
+        detail: { intersectedEl: target, touchEvent: { touches: [{ clientX: 100, clientY: 100 }] } },
       }),
     );
     cursor.dispatchEvent(
       new CustomEvent("mouseup", {
-        detail: { intersectedEl: null, touchEvent: { changedTouches: [{ clientX: 140, clientY: 100 }] } },
+        detail: { intersectedEl: target, touchEvent: { changedTouches: [{ clientX: 140, clientY: 100 }] } },
       }),
     );
-    expect(hudToggleCount).toBe(1);
-
-    // 2D mode ignores empty-space tap
-    tapTrigger.setHudToggleEnabled(false);
-    vi.spyOn(Date, "now").mockReturnValue(2500);
-    cursor.dispatchEvent(new CustomEvent("mousedown", { detail: { intersectedEl: null } }));
-    cursor.dispatchEvent(new CustomEvent("mouseup", { detail: { intersectedEl: null } }));
-    expect(hudToggleCount).toBe(1);
+    expect(targetClicks).toBe(1);
 
     // remove() detaches cursor listeners completely
-    let targetClicks = 0;
-    target.addEventListener("click", () => {
-      targetClicks++;
-    });
     tapTrigger.remove();
     vi.spyOn(Date, "now").mockReturnValue(3000);
     cursor.dispatchEvent(new CustomEvent("mousedown", { detail: { intersectedEl: target } }));
     cursor.dispatchEvent(new CustomEvent("mouseup", { detail: { intersectedEl: target } }));
-    expect(targetClicks).toBe(0);
+    expect(targetClicks).toBe(1);
+    expect(hudToggleCount).toBe(0);
+  });
+
+  it("emits cv-stand-media-wake when tapping dimmed stand media in VR without toggling VR HUD", () => {
+    const { scene, cursor } = setupTapScene();
+    const stand = document.createElement("a-entity");
+    stand.setAttribute("data-controls-dimmed", "true");
+    const mediaPlane = document.createElement("a-plane") as HTMLElement & {
+      object3D?: { el?: Element };
+    };
+    mediaPlane.setAttribute("data-stand-media-wake", "true");
+    mediaPlane.object3D = { el: mediaPlane };
+    stand.appendChild(mediaPlane);
+    scene.appendChild(stand);
+
+    let raycastHits: Array<{ object?: unknown }> = [{ object: mediaPlane.object3D }];
+    (
+      cursor as unknown as {
+        components?: {
+          raycaster?: {
+            raycaster?: {
+              intersectObjects: (objs: unknown[], recursive?: boolean) => Array<{ object?: unknown }>;
+            };
+          };
+        };
+      }
+    ).components!.raycaster = {
+      raycaster: {
+        intersectObjects: () => raycastHits,
+      },
+    };
+
+    let mediaWakeCount = 0;
+    let hudToggleCount = 0;
+    stand.addEventListener("cv-stand-media-wake", () => {
+      mediaWakeCount++;
+    });
+    scene.addEventListener(VR_TAP_HUD_TOGGLE_EVENT, () => {
+      hudToggleCount++;
+    });
+
+    // Tapping empty-space cursor over dimmed media wakes stand controls without toggling HUD
+    vi.spyOn(Date, "now").mockReturnValue(1000);
+    cursor.dispatchEvent(new CustomEvent("mousedown", { detail: { intersectedEl: null } }));
+    cursor.dispatchEvent(new CustomEvent("mouseup", { detail: { intersectedEl: null } }));
+    expect(mediaWakeCount).toBe(1);
+    expect(hudToggleCount).toBe(0);
+
+    // Once controls are awake (data-controls-dimmed="false"), empty-space tap still does NOT toggle HUD
+    stand.setAttribute("data-controls-dimmed", "false");
+    vi.spyOn(Date, "now").mockReturnValue(1500);
+    cursor.dispatchEvent(new CustomEvent("mousedown", { detail: { intersectedEl: null } }));
+    cursor.dispatchEvent(new CustomEvent("mouseup", { detail: { intersectedEl: null } }));
+    expect(mediaWakeCount).toBe(1);
+    expect(hudToggleCount).toBe(0);
+
+    // Miss raycast also emits zero VR_TAP_HUD_TOGGLE_EVENT
+    stand.setAttribute("data-controls-dimmed", "true");
+    raycastHits = [];
+    vi.spyOn(Date, "now").mockReturnValue(2000);
+    cursor.dispatchEvent(new CustomEvent("mousedown", { detail: { intersectedEl: null } }));
+    cursor.dispatchEvent(new CustomEvent("mouseup", { detail: { intersectedEl: null } }));
+    expect(hudToggleCount).toBe(0);
   });
 
   it("records gaze-fuse cursor click timestamp to debounce immediate follow-up tap and detaches click listener on remove()", () => {
@@ -804,14 +831,18 @@ describe("VR Tap Trigger Pure Helpers & Component", () => {
     expect(tapTrigger.lastActivationTimestampMs).toBe(1400);
   });
 
-  it("synchronizes hudToggleEnabled in update() and ignores stale pointer drag when WebXR is presenting", () => {
-    const { scene, cursor, tapTrigger } = setupTapScene();
+  it("synchronizes hudToggleEnabled in update() and ignores stale pointer drag on clickable activation when WebXR is presenting", () => {
+    const { scene, cursor, target, tapTrigger } = setupTapScene();
     const xrScene = scene as HTMLElement & {
       renderer?: { xr?: { isPresenting?: boolean } };
     };
     let hudToggleCount = 0;
+    let targetClicks = 0;
     scene.addEventListener(VR_TAP_HUD_TOGGLE_EVENT, () => {
       hudToggleCount++;
+    });
+    target.addEventListener("click", () => {
+      targetClicks++;
     });
 
     // Simulate A-Frame schema attribute toggle via update() lifecycle
@@ -828,18 +859,25 @@ describe("VR Tap Trigger Pure Helpers & Component", () => {
     vi.spyOn(Date, "now").mockReturnValue(2000);
     cursor.dispatchEvent(
       new CustomEvent("mousedown", {
-        detail: { intersectedEl: null, touchEvent: { touches: [{ clientX: 10, clientY: 10 }] } },
+        detail: { intersectedEl: target, touchEvent: { touches: [{ clientX: 10, clientY: 10 }] } },
       }),
     );
     cursor.dispatchEvent(
       new CustomEvent("mouseup", {
-        detail: { intersectedEl: null, touchEvent: { changedTouches: [{ clientX: 180, clientY: 10 }] } },
+        detail: { intersectedEl: target, touchEvent: { changedTouches: [{ clientX: 180, clientY: 10 }] } },
       }),
     );
-    expect(hudToggleCount).toBe(1);
+    expect(targetClicks).toBe(1);
+    expect(hudToggleCount).toBe(0);
   });
 
-  it("synchronizes 2D DOM HUD vs 3D tap-toggled HUD in ExperienceScreenView and persists across room transitions", () => {
+  it("synchronizes 2D DOM HUD vs physical pedestal-toggled HUD in ExperienceScreenView across rooms and view modes", async () => {
+    const { VR_MENU_PEDESTAL_ACTIVATED_EVENT } = await import(
+      "../../src/experience/components/vr-menu-pedestal"
+    );
+    const { VR_MENU_PEDESTAL_TOKENS } = await import(
+      "../../src/experience/constants"
+    );
     const scene = document.createElement("a-scene");
     const camera = document.createElement("a-camera");
     const cursor = document.createElement("a-cursor") as AFrameCursorElement;
@@ -879,26 +917,39 @@ describe("VR Tap Trigger Pure Helpers & Component", () => {
       "cv-vr-tap-trigger": tapInstance,
     };
 
-    tapEl.dispatchEvent(new CustomEvent(VR_TAP_HUD_TOGGLE_EVENT, { bubbles: true }));
-    expect(hudInstance.isOpen).toBe(true);
-
+    // Empty-space tap event does NOT open HUD; physical pedestal event toggles it open & closed
     tapEl.dispatchEvent(new CustomEvent(VR_TAP_HUD_TOGGLE_EVENT, { bubbles: true }));
     expect(hudInstance.isOpen).toBe(false);
 
-    tapEl.dispatchEvent(new CustomEvent(VR_TAP_HUD_TOGGLE_EVENT, { bubbles: true }));
+    const pedestalBtn = scene.querySelector(
+      `#${VR_MENU_PEDESTAL_TOKENS.BUTTON_ID}`,
+    ) as HTMLElement;
+    expect(pedestalBtn).not.toBeNull();
+    expect(pedestalBtn.classList.contains("clickable")).toBe(true);
+
+    pedestalBtn.dispatchEvent(
+      new CustomEvent(VR_MENU_PEDESTAL_ACTIVATED_EVENT, { bubbles: true }),
+    );
+    expect(hudInstance.isOpen).toBe(true);
+
+    pedestalBtn.dispatchEvent(
+      new CustomEvent(VR_MENU_PEDESTAL_ACTIVATED_EVENT, { bubbles: true }),
+    );
+    expect(hudInstance.isOpen).toBe(false);
+
+    pedestalBtn.dispatchEvent(
+      new CustomEvent(VR_MENU_PEDESTAL_ACTIVATED_EVENT, { bubbles: true }),
+    );
     expect(screen.transitionToRoom(RoomId.WIXARIKA)).toBe(true);
     expect(hudInstance.isOpen).toBe(false);
     expect(tapInstance.isTransitionIdle).toBe(true);
     expect(scene.querySelector(`#${VR_HUD_ELEMENT_IDS.HUD_ROOT}`)).toBe(hudEl);
     expect(
-      hudEl.querySelector(`#${VR_HUD_ELEMENT_IDS.ROOM_CHIP}`)?.getAttribute("value"),
+      appRoot.querySelector(".cv-badge")?.textContent,
     ).toBe(ROOM_DEFINITIONS[RoomId.WIXARIKA].title);
-
-    hudEl.dispatchEvent(new CustomEvent(VR_HUD_RETURN_LOBBY_EVENT, { bubbles: true }));
-    expect(ExhibitRoomBuilder.getActiveRoomId()).toBe(RoomId.LOBBY);
     expect(
-      hudEl.querySelector(`#${VR_HUD_ELEMENT_IDS.ROOM_CHIP}`)?.getAttribute("value"),
-    ).toBe(ROOM_DEFINITIONS[RoomId.LOBBY].title);
+      scene.querySelector(`#${VR_MENU_PEDESTAL_TOKENS.BUTTON_ID}`)?.classList.contains("clickable"),
+    ).toBe(true);
 
     scene.dispatchEvent(new Event("exit-vr"));
     expect(dispatched).toEqual([NavigationAction.REQUEST_EXIT]);
@@ -908,6 +959,12 @@ describe("VR Tap Trigger Pure Helpers & Component", () => {
     expect(topBar.classList.contains("cv-hud-topbar--hidden")).toBe(false);
     expect(tapInstance.hudToggleEnabled).toBe(false);
     expect(hudInstance.enabled).toBe(false);
+    expect(
+      scene.querySelector(`#${VR_MENU_PEDESTAL_TOKENS.CONTAINER_ID}`)?.getAttribute("visible"),
+    ).toBe("false");
+    expect(
+      scene.querySelector(`#${VR_MENU_PEDESTAL_TOKENS.BUTTON_ID}`)?.classList.contains("clickable"),
+    ).toBe(false);
 
     screen.unmount();
   });
@@ -1039,22 +1096,31 @@ describe("VR Tap Trigger Pure Helpers & Component", () => {
     screen.unmount();
   });
 
-  it("uses cv-canvas-text instead of ASCII a-text for room chip, action buttons, and dismiss glyph", () => {
+  it("uses cv-canvas-text with 1:1 canvas-to-plane aspect parity and zero ASCII a-text across all HUD labels", () => {
     const el = document.createElement("a-entity") as VrHologramHudEntity;
     const instance = createMockHudInstance(el);
     instance.init();
 
-    const roomChip = el.querySelector(`#${VR_HUD_ELEMENT_IDS.ROOM_CHIP}`);
-    expect(roomChip?.hasAttribute("cv-canvas-text")).toBe(true);
-    expect(roomChip?.getAttribute("value")).toBe(
-      ROOM_DEFINITIONS[DEFAULT_ROOM_ID].title,
-    );
+    const textPlanes = Array.from(el.querySelectorAll("[cv-canvas-text]"));
+    expect(textPlanes.length).toBeGreaterThanOrEqual(8);
+    expect(el.querySelector("a-text")).toBeNull();
+    expect(el.querySelector("#cv-vr-hud-room-chip")).toBeNull();
 
-    instance.setRoomTitle(RoomId.NAAYERI);
-    expect(roomChip?.getAttribute("value")).toBe("Cultura Náayeri");
-    expect(roomChip?.getAttribute("cv-canvas-text")).toContain(
-      "Cultura Náayeri",
-    );
+    for (const plane of textPlanes) {
+      const planeW = Number(plane.getAttribute("width"));
+      const planeH = Number(plane.getAttribute("height"));
+      const attr = plane.getAttribute("cv-canvas-text") ?? "";
+      const cwMatch = /canvasWidth:\s*(\d+)/.exec(attr);
+      const chMatch = /canvasHeight:\s*(\d+)/.exec(attr);
+      expect(cwMatch).not.toBeNull();
+      expect(chMatch).not.toBeNull();
+      const canvasW = Number(cwMatch![1]);
+      const canvasH = Number(chMatch![1]);
+      expect(canvasH).toBeGreaterThanOrEqual(128);
+      const planeRatio = planeW / planeH;
+      const canvasRatio = canvasW / canvasH;
+      expect(Math.abs(canvasRatio - planeRatio) / planeRatio).toBeLessThanOrEqual(0.01);
+    }
 
     const dismissLabel = el.querySelector(
       `#${VR_HUD_ELEMENT_IDS.DISMISS_BTN} [cv-canvas-text]`,
@@ -1062,11 +1128,9 @@ describe("VR Tap Trigger Pure Helpers & Component", () => {
     expect(dismissLabel?.getAttribute("value")).toBe(
       VR_HUD_DICTIONARY.DISMISS_LABEL,
     );
-    expect(el.querySelectorAll("[cv-canvas-text]").length).toBeGreaterThanOrEqual(5);
-    expect(el.querySelector("a-text")).toBeNull();
   });
 
-  it("renders procedural faja borders, icon glyphs, cultural HUD trim, 3D depth buttons, room accent colors, and vertical rise animation", () => {
+  it("renders procedural faja borders, icon glyphs, non-clipping curved HUD trim, 3D depth buttons, and vertical rise animation", () => {
     const fillRectCalls: Array<[number, number, number, number]> = [];
     const mockCtx: FajaCanvasContextLike = {
       fillStyle: "#000000",
@@ -1100,12 +1164,11 @@ describe("VR Tap Trigger Pure Helpers & Component", () => {
     const instance = createMockHudInstance(el);
     instance.init();
 
-    // Cultural curved cylindrical faja trim strips, side rails, and eyebrow header
-    expect(computeCurvedHudStripTransform(1.8, 0.01, 46)).toEqual({
-      radius: 1.79,
-      thetaStart: 157,
-      thetaLength: 46,
-      centerZ: 1.8,
+    expect(computeCurvedHudStripTransform(2.4, 0.01, 32)).toEqual({
+      radius: 2.39,
+      thetaStart: 164,
+      thetaLength: 32,
+      centerZ: 2.4,
     });
 
     const fajaTrims = Array.from(el.querySelectorAll(".cv-hud-faja-trim"));
@@ -1114,16 +1177,18 @@ describe("VR Tap Trigger Pure Helpers & Component", () => {
     expect(sideRails).toHaveLength(2);
     for (const strip of [...fajaTrims, ...sideRails]) {
       expect(strip.tagName.toLowerCase()).toBe("a-cylinder");
-      expect(strip.getAttribute("radius")).toBe("1.79");
+      expect(strip.getAttribute("radius")).toBe("2.39");
       expect(strip.getAttribute("open-ended")).toBe("true");
     }
 
     expect(el.querySelector("#cv-vr-hud-eyebrow")).toBeNull();
+    expect(el.querySelector("#cv-vr-hud-room-chip")).toBeNull();
+    expect(el.querySelector("#cv-vr-hud-return-lobby")).toBeNull();
 
-    // 3D beveled lit button boxes (depth: 0.024, shader: lambert) + flat icon & label
     for (const id of [
       VR_HUD_ELEMENT_IDS.SOUND_TOGGLE_BTN,
-      VR_HUD_ELEMENT_IDS.RETURN_LOBBY_BTN,
+      VR_HUD_ELEMENT_IDS.RETICLE_IDLE_HIDE_BTN,
+      VR_HUD_ELEMENT_IDS.RETICLE_IDLE_DIM_BTN,
     ]) {
       const btn = el.querySelector(`#${id}`);
       expect(btn?.getAttribute("geometry")).toContain("primitive: box");
@@ -1132,40 +1197,37 @@ describe("VR Tap Trigger Pure Helpers & Component", () => {
       );
       expect(btn?.getAttribute("material")).toContain("shader: lambert");
       expect(btn?.hasAttribute("cv-interactive-feedback")).toBe(true);
-      const icon = btn?.querySelector(".cv-hud-btn-icon");
-      expect(icon).not.toBeNull();
-      expect(icon?.getAttribute("material")).toContain("shader: flat");
       expect(btn?.querySelector("[cv-canvas-text]")?.getAttribute("material")).toContain(
         "shader: flat",
       );
     }
+    expect(
+      el.querySelector(`#${VR_HUD_ELEMENT_IDS.SOUND_TOGGLE_BTN} .cv-hud-btn-icon`),
+    ).not.toBeNull();
 
     const dismissBtn = el.querySelector(`#${VR_HUD_ELEMENT_IDS.DISMISS_BTN}`);
     expect(dismissBtn?.getAttribute("geometry")).toContain("segments: 48");
     expect(dismissBtn?.hasAttribute("cv-interactive-feedback")).toBe(true);
+    expect(
+      dismissBtn?.querySelector("[cv-canvas-text]")?.getAttribute("cv-canvas-text"),
+    ).toContain("fontSizePx: 72");
 
-    // Room title synchronization updates accent color alongside title text
-    instance.setRoomTitle(RoomId.WIXARIKA);
-    const roomChip = el.querySelector(`#${VR_HUD_ELEMENT_IDS.ROOM_CHIP}`);
-    expect(roomChip?.getAttribute("cv-canvas-text")).toContain(
-      ROOM_PORTAL_ACCENTS[RoomId.WIXARIKA],
-    );
-    instance.setRoomTitle(RoomId.NAAYERI);
-    expect(roomChip?.getAttribute("cv-canvas-text")).toContain(
-      ROOM_PORTAL_ACCENTS[RoomId.NAAYERI],
-    );
+    expect(VR_HUD_GEOMETRY.PANEL_HEIGHT_M).toBe(0.96);
+    expect(
+      el.querySelector(`#${VR_HUD_ELEMENT_IDS.PANEL_BACKDROP}`)?.getAttribute("height"),
+    ).toBe("0.96");
 
     // Combined scale + 0.05m vertical rise on summon and sink on dismiss
     instance.summon({ position: { x: 0, y: 1.6, z: 0 }, yawRad: 0 });
     expect(el.getAttribute("animation__hud_in")).toContain("to: 1 1 1");
-    expect(el.getAttribute("animation__hud_rise")).toContain("from: 0 1.4 -1.5");
-    expect(el.getAttribute("animation__hud_rise")).toContain("to: 0 1.45 -1.5");
+    expect(el.getAttribute("animation__hud_rise")).toContain("from: 0 1.45 -1.55");
+    expect(el.getAttribute("animation__hud_rise")).toContain("to: 0 1.5 -1.55");
 
     instance.dismiss();
     expect(el.getAttribute("animation__hud_out")).toContain(
       "to: 0.001 0.001 0.001",
     );
-    expect(el.getAttribute("animation__hud_sink")).toContain("to: 0 1.4 -1.5");
+    expect(el.getAttribute("animation__hud_sink")).toContain("to: 0 1.45 -1.55");
 
     instance.remove();
   });
@@ -1244,7 +1306,7 @@ describe("VR Tap Trigger Pure Helpers & Component", () => {
     expect(soundBtn?.classList.contains("clickable")).toBe(true);
     expect(
       soundBtn?.querySelector("[cv-canvas-text]")?.getAttribute("value"),
-    ).toBe(VR_HUD_DICTIONARY.SOUND_OFF_LABEL);
+    ).toBe("Sonido: Apagado");
 
     soundBtn?.dispatchEvent(new MouseEvent("click", { bubbles: true }));
     expect(emitted).toEqual([VR_HUD_SOUND_TOGGLE_EVENT]);
@@ -1253,7 +1315,7 @@ describe("VR Tap Trigger Pure Helpers & Component", () => {
     expect(instance.isOpen).toBe(true);
     expect(
       soundBtn?.querySelector("[cv-canvas-text]")?.getAttribute("value"),
-    ).toBe(VR_HUD_DICTIONARY.SOUND_ON_LABEL);
+    ).toBe("Sonido: Encendido");
 
     instance.dismiss();
     expect(soundBtn?.classList.contains("clickable")).toBe(false);
@@ -1346,9 +1408,12 @@ describe("VR Tap Trigger Pure Helpers & Component", () => {
     expect(musicBars).toHaveLength(5);
     expect(effectsBars).toHaveLength(5);
 
-    // Uniform vertical height across all 5 bars arranged horizontally
-    const heights = musicBars.map((bar) => bar.getAttribute("geometry"));
-    expect(new Set(heights).size).toBe(1);
+    // Uniform horizontal-bar dimensions (width > height) across all 5 bars
+    const geometries = musicBars.map((bar) => bar.getAttribute("geometry") ?? "");
+    expect(new Set(geometries).size).toBe(1);
+    const wMatch = /width:\s*([\d.]+)/.exec(geometries[0]!);
+    const hMatch = /height:\s*([\d.]+)/.exec(geometries[0]!);
+    expect(Number(wMatch?.[1])).toBeGreaterThan(Number(hMatch?.[1]));
 
     // Hidden HUD gates .clickable off all 14 volume entities
     for (const ctrl of [
@@ -1433,8 +1498,10 @@ describe("VR Tap Trigger Pure Helpers & Component", () => {
     const audioGroup = el.querySelector(`#${ids.AUDIO_GROUP}`);
     const reticleGroup = el.querySelector(`#${ids.RETICLE_GROUP}`);
     const soundBtn = el.querySelector(`#${VR_HUD_ELEMENT_IDS.SOUND_TOGGLE_BTN}`);
-    const sizeSmallBtn = el.querySelector(`#${ids.RETICLE_SIZE_SMALL_BTN}`);
-    const returnLobbyBtn = el.querySelector(`#${VR_HUD_ELEMENT_IDS.RETURN_LOBBY_BTN}`);
+    const fuseBar1 = el.querySelector(`#${ids.RETICLE_FUSE_BAR_PREFIX}1`);
+    const sizeBar1 = el.querySelector(`#${ids.RETICLE_SIZE_BAR_PREFIX}1`);
+    const idleHideBtn = el.querySelector(`#${VR_HUD_ELEMENT_IDS.RETICLE_IDLE_HIDE_BTN}`);
+    const idleDimBtn = el.querySelector(`#${VR_HUD_ELEMENT_IDS.RETICLE_IDLE_DIM_BTN}`);
     const dismissBtn = el.querySelector(`#${VR_HUD_ELEMENT_IDS.DISMISS_BTN}`);
     const backdrop = el.querySelector(`#${VR_HUD_ELEMENT_IDS.PANEL_BACKDROP}`);
 
@@ -1447,7 +1514,10 @@ describe("VR Tap Trigger Pure Helpers & Component", () => {
     expect(audioTabBtn?.classList.contains("clickable")).toBe(true);
     expect(reticleTabBtn?.classList.contains("clickable")).toBe(true);
     expect(soundBtn?.classList.contains("clickable")).toBe(true);
-    expect(sizeSmallBtn?.classList.contains("clickable")).toBe(false);
+    expect(fuseBar1?.classList.contains("clickable")).toBe(false);
+    expect(sizeBar1?.classList.contains("clickable")).toBe(false);
+    expect(idleHideBtn?.classList.contains("clickable")).toBe(false);
+    expect(idleDimBtn?.classList.contains("clickable")).toBe(false);
 
     // Switch to Reticle tab -> audio controls hide & lose .clickable; reticle controls show & gain .clickable
     reticleTabBtn?.dispatchEvent(new MouseEvent("click", { bubbles: true }));
@@ -1455,17 +1525,21 @@ describe("VR Tap Trigger Pure Helpers & Component", () => {
     expect(audioGroup?.getAttribute("visible")).toBe("false");
     expect(reticleGroup?.getAttribute("visible")).toBe("true");
     expect(soundBtn?.classList.contains("clickable")).toBe(false);
-    expect(sizeSmallBtn?.classList.contains("clickable")).toBe(true);
+    expect(fuseBar1?.classList.contains("clickable")).toBe(true);
+    expect(sizeBar1?.classList.contains("clickable")).toBe(true);
+    expect(idleHideBtn?.classList.contains("clickable")).toBe(true);
+    expect(idleDimBtn?.classList.contains("clickable")).toBe(true);
     expect(backdrop?.classList.contains("clickable")).toBe(true);
     expect(dismissBtn?.classList.contains("clickable")).toBe(true);
-    expect(returnLobbyBtn?.classList.contains("clickable")).toBe(true);
 
     // Dismissing while on Reticle tab strips .clickable from everything
     instance.dismiss();
     expect(audioTabBtn?.classList.contains("clickable")).toBe(false);
     expect(reticleTabBtn?.classList.contains("clickable")).toBe(false);
-    expect(sizeSmallBtn?.classList.contains("clickable")).toBe(false);
-    expect(returnLobbyBtn?.classList.contains("clickable")).toBe(false);
+    expect(fuseBar1?.classList.contains("clickable")).toBe(false);
+    expect(sizeBar1?.classList.contains("clickable")).toBe(false);
+    expect(idleHideBtn?.classList.contains("clickable")).toBe(false);
+    expect(idleDimBtn?.classList.contains("clickable")).toBe(false);
     expect(dismissBtn?.classList.contains("clickable")).toBe(false);
 
     // Switch back to Audio tab after re-summon
@@ -1474,12 +1548,12 @@ describe("VR Tap Trigger Pure Helpers & Component", () => {
     expect(audioGroup?.getAttribute("visible")).toBe("true");
     expect(reticleGroup?.getAttribute("visible")).toBe("false");
     expect(soundBtn?.classList.contains("clickable")).toBe(true);
-    expect(sizeSmallBtn?.classList.contains("clickable")).toBe(false);
+    expect(fuseBar1?.classList.contains("clickable")).toBe(false);
 
     instance.remove();
   });
 
-  it("updates ReticlePreferencesStore presets, selection highlights, and idle label from VR HUD Reticula tab without dismissing HUD", async () => {
+  it("updates ReticlePreferencesStore via 5-bar horizontal sliders and idle toggle in VR HUD Reticula tab without dismissing HUD", async () => {
     const { ReticlePreferencesStore } = await import(
       "../../src/experience/reticle-preferences-store"
     );
@@ -1533,75 +1607,123 @@ describe("VR Tap Trigger Pure Helpers & Component", () => {
     const reticleTabBtn = el.querySelector(`#${VR_HUD_ELEMENT_IDS.TAB_RETICLE_BTN}`);
     reticleTabBtn?.dispatchEvent(new MouseEvent("click", { bubbles: true }));
 
-    const sizeSmallBtn = el.querySelector(`#${VR_HUD_ELEMENT_IDS.RETICLE_SIZE_SMALL_BTN}`);
-    const sizeNormalBtn = el.querySelector(`#${VR_HUD_ELEMENT_IDS.RETICLE_SIZE_NORMAL_BTN}`);
-    const sizeLargeBtn = el.querySelector(`#${VR_HUD_ELEMENT_IDS.RETICLE_SIZE_LARGE_BTN}`);
-    const fuseFastBtn = el.querySelector(`#${VR_HUD_ELEMENT_IDS.RETICLE_FUSE_FAST_BTN}`);
-    const fuseNormalBtn = el.querySelector(`#${VR_HUD_ELEMENT_IDS.RETICLE_FUSE_NORMAL_BTN}`);
-    const idleToggleBtn = el.querySelector(`#${VR_HUD_ELEMENT_IDS.RETICLE_IDLE_TOGGLE_BTN}`);
+    const fuseGroup = el.querySelector(`#${VR_HUD_ELEMENT_IDS.RETICLE_FUSE_SLIDER_GROUP}`)!;
+    const fuseDownBtn = el.querySelector(`#${VR_HUD_ELEMENT_IDS.RETICLE_FUSE_DOWN_BTN}`)!;
+    const fuseUpBtn = el.querySelector(`#${VR_HUD_ELEMENT_IDS.RETICLE_FUSE_UP_BTN}`)!;
+    const fuseBars = Array.from(fuseGroup.querySelectorAll("[data-slider-bar]"));
 
-    // Tabs render visually distinct from 3D lambert box buttons
-    const audioTabBtn = el.querySelector(`#${VR_HUD_ELEMENT_IDS.TAB_AUDIO_BTN}`);
-    expect(audioTabBtn?.getAttribute("data-hud-role")).toBe("tab");
-    expect(reticleTabBtn?.getAttribute("data-hud-role")).toBe("tab");
-    expect(audioTabBtn?.getAttribute("material")).toContain("shader: flat");
-    expect(sizeNormalBtn?.getAttribute("material")).toContain("shader: lambert");
+    const sizeGroup = el.querySelector(`#${VR_HUD_ELEMENT_IDS.RETICLE_SIZE_SLIDER_GROUP}`)!;
+    const sizeDownBtn = el.querySelector(`#${VR_HUD_ELEMENT_IDS.RETICLE_SIZE_DOWN_BTN}`)!;
+    const sizeUpBtn = el.querySelector(`#${VR_HUD_ELEMENT_IDS.RETICLE_SIZE_UP_BTN}`)!;
+    const sizeBars = Array.from(sizeGroup.querySelectorAll("[data-slider-bar]"));
 
-    // Reticle option buttons are symmetrically centered around x = 0 and clear the curved R=1.8m backdrop
-    const parsePos = (node: Element | null) => {
-      const [x, y, z] = (node?.getAttribute("position") ?? "0 0 0")
-        .split(/\s+/)
-        .map(Number);
-      return { x, y, z };
-    };
-    const leftPos = parsePos(sizeSmallBtn);
-    const centerPos = parsePos(sizeNormalBtn);
-    const rightPos = parsePos(sizeLargeBtn);
-    expect(centerPos.x).toBeCloseTo(0, 3);
-    expect(leftPos.x).toBeCloseTo(-rightPos.x, 3);
-    for (const btn of [sizeSmallBtn, sizeNormalBtn, sizeLargeBtn, idleToggleBtn]) {
-      const { x, z } = parsePos(btn);
-      const backdropZ =
-        VR_HUD_GEOMETRY.CURVED_RADIUS_M -
-        Math.sqrt(VR_HUD_GEOMETRY.CURVED_RADIUS_M ** 2 - x ** 2);
-      expect(z - VR_HUD_GEOMETRY.BUTTON_DEPTH_M / 2).toBeGreaterThan(backdropZ);
+    const idleSegmentedGroup = el.querySelector(
+      `#${VR_HUD_ELEMENT_IDS.RETICLE_IDLE_SEGMENTED_GROUP}`,
+    )!;
+    const idleHideBtn = el.querySelector(`#${VR_HUD_ELEMENT_IDS.RETICLE_IDLE_HIDE_BTN}`)!;
+    const idleDimBtn = el.querySelector(`#${VR_HUD_ELEMENT_IDS.RETICLE_IDLE_DIM_BTN}`)!;
+
+    expect(fuseBars).toHaveLength(5);
+    expect(sizeBars).toHaveLength(5);
+    for (const bar of [...fuseBars, ...sizeBars]) {
+      const geom = bar.getAttribute("geometry") ?? "";
+      const w = Number(/width:\s*([\d.]+)/.exec(geom)?.[1]);
+      const h = Number(/height:\s*([\d.]+)/.exec(geom)?.[1]);
+      expect(w).toBeGreaterThan(h);
     }
 
-    expect(sizeNormalBtn?.getAttribute("data-selected")).toBe("true");
-    expect(sizeLargeBtn?.getAttribute("data-selected")).toBe("false");
-    expect(fuseNormalBtn?.getAttribute("data-selected")).toBe("true");
+    // Default: 2000 ms (3 bars), 1.00 (3 bars), AUTO_HIDE (left segment active)
+    expect(fuseBars.map((b) => b.getAttribute("data-bar-active"))).toEqual([
+      "true",
+      "true",
+      "true",
+      "false",
+      "false",
+    ]);
+    expect(sizeBars.map((b) => b.getAttribute("data-bar-active"))).toEqual([
+      "true",
+      "true",
+      "true",
+      "false",
+      "false",
+    ]);
+    expect(fuseGroup.querySelector("[cv-canvas-text]")?.getAttribute("value")).toBe(
+      "Fijación: 2.0 s",
+    );
+    expect(sizeGroup.querySelector("[cv-canvas-text]")?.getAttribute("value")).toBe(
+      "Tamaño: 100%",
+    );
     expect(
-      idleToggleBtn?.querySelector("[cv-canvas-text]")?.getAttribute("value"),
-    ).toBe(VR_HUD_DICTIONARY.RETICLE_IDLE_DIM_LABEL);
+      idleSegmentedGroup.querySelector("[cv-canvas-text]")?.getAttribute("value"),
+    ).toBe(VR_HUD_DICTIONARY.RETICLE_IDLE_LABEL);
+    expect(idleHideBtn.querySelector("[cv-canvas-text]")?.getAttribute("value")).toBe(
+      "Ocultar",
+    );
+    expect(idleDimBtn.querySelector("[cv-canvas-text]")?.getAttribute("value")).toBe(
+      "Atenuar",
+    );
+    expect(idleHideBtn.getAttribute("data-selected")).toBe("true");
+    expect(idleDimBtn.getAttribute("data-selected")).toBe("false");
 
     const events: unknown[] = [];
     el.addEventListener(VR_HUD_RETICLE_PREFS_EVENT, (evt: Event) => {
       events.push((evt as CustomEvent).detail);
     });
 
-    sizeLargeBtn?.dispatchEvent(new MouseEvent("click", { bubbles: true }));
-    fuseFastBtn?.dispatchEvent(new MouseEvent("click", { bubbles: true }));
-    idleToggleBtn?.dispatchEvent(new MouseEvent("click", { bubbles: true }));
+    // Click Fuse bar 5 (3000 ms), Fuse [-] (2500 ms), Size bar 2 (0.85), Dim segment (DIM)
+    fuseBars[4]!.dispatchEvent(new MouseEvent("click", { bubbles: true }));
+    fuseDownBtn.dispatchEvent(new MouseEvent("click", { bubbles: true }));
+    sizeBars[1]!.dispatchEvent(new MouseEvent("click", { bubbles: true }));
+    idleDimBtn.dispatchEvent(new MouseEvent("click", { bubbles: true }));
 
     expect(reticlePrefs.getPreferences()).toEqual({
-      sizePreset: "LARGE",
-      fusePreset: "FAST",
-      idleBehavior: "AUTO_HIDE",
+      fuseTimeoutMs: 2500,
+      sizeMultiplier: 0.85,
+      idleBehavior: "DIM",
     });
-    expect(sizeLargeBtn?.getAttribute("data-selected")).toBe("true");
-    expect(sizeNormalBtn?.getAttribute("data-selected")).toBe("false");
-    expect(fuseFastBtn?.getAttribute("data-selected")).toBe("true");
-    expect(fuseNormalBtn?.getAttribute("data-selected")).toBe("false");
-    expect(
-      idleToggleBtn?.querySelector("[cv-canvas-text]")?.getAttribute("value"),
-    ).toBe(VR_HUD_DICTIONARY.RETICLE_IDLE_HIDE_LABEL);
-    expect(events).toHaveLength(3);
+    expect(fuseBars.map((b) => b.getAttribute("data-bar-active"))).toEqual([
+      "true",
+      "true",
+      "true",
+      "true",
+      "false",
+    ]);
+    expect(sizeBars.map((b) => b.getAttribute("data-bar-active"))).toEqual([
+      "true",
+      "true",
+      "false",
+      "false",
+      "false",
+    ]);
+    expect(fuseGroup.querySelector("[cv-canvas-text]")?.getAttribute("value")).toBe(
+      "Fijación: 2.5 s",
+    );
+    expect(sizeGroup.querySelector("[cv-canvas-text]")?.getAttribute("value")).toBe(
+      "Tamaño: 85%",
+    );
+    expect(idleHideBtn.getAttribute("data-selected")).toBe("false");
+    expect(idleDimBtn.getAttribute("data-selected")).toBe("true");
+    expect(events).toHaveLength(4);
     expect(instance.isOpen).toBe(true);
 
+    // Clicking active segment is a no-op; clicking Ocultar switches back to AUTO_HIDE
+    idleDimBtn.dispatchEvent(new MouseEvent("click", { bubbles: true }));
+    expect(events).toHaveLength(4);
+    idleHideBtn.dispatchEvent(new MouseEvent("click", { bubbles: true }));
+    expect(reticlePrefs.getPreferences().idleBehavior).toBe("AUTO_HIDE");
+    expect(idleHideBtn.getAttribute("data-selected")).toBe("true");
+    expect(idleDimBtn.getAttribute("data-selected")).toBe("false");
+
+    // Also verify Fuse [+] and Size [+] / [-] step controls work
+    fuseUpBtn.dispatchEvent(new MouseEvent("click", { bubbles: true }));
+    sizeUpBtn.dispatchEvent(new MouseEvent("click", { bubbles: true }));
+    sizeDownBtn.dispatchEvent(new MouseEvent("click", { bubbles: true }));
+    expect(reticlePrefs.getPreferences().fuseTimeoutMs).toBe(3000);
+    expect(reticlePrefs.getPreferences().sizeMultiplier).toBe(0.85);
+
     instance.remove();
-    // After remove(), external store changes do not throw or mutate unmounted controls
-    reticlePrefs.setSizePreset("SMALL");
-    expect(sizeLargeBtn?.getAttribute("data-selected")).toBe("true");
+    reticlePrefs.setSizeMultiplier(0.7);
+    expect(sizeBars[1]!.getAttribute("data-bar-active")).toBe("true");
   });
 
   it("resets ReticlePreferencesStore and host cursor fuse-timeout in resetExperience() while keeping 2D Settings modal audio-only", async () => {
@@ -1629,7 +1751,7 @@ describe("VR Tap Trigger Pure Helpers & Component", () => {
     const camera = document.createElement("a-camera");
     const cursor = document.createElement("a-cursor") as AFrameCursorElement;
     cursor.setAttribute("fuse", "true");
-    cursor.setAttribute("fuse-timeout", "1500");
+    cursor.setAttribute("fuse-timeout", "2000");
     camera.appendChild(cursor);
     scene.appendChild(camera);
     document.body.appendChild(scene);
@@ -1645,9 +1767,9 @@ describe("VR Tap Trigger Pure Helpers & Component", () => {
     };
     reticleInstance.init();
 
-    reticlePrefs.setSizePreset("LARGE");
-    reticlePrefs.setFusePreset("SLOW");
-    reticlePrefs.setIdleBehavior("AUTO_HIDE");
+    reticlePrefs.setSizeMultiplier(1.3);
+    reticlePrefs.setFuseTimeoutMs(2500);
+    reticlePrefs.setIdleBehavior("DIM");
     expect(cursor.getAttribute("fuse-timeout")).toBe("2500");
 
     const appRoot = document.createElement("div");
@@ -1675,9 +1797,81 @@ describe("VR Tap Trigger Pure Helpers & Component", () => {
 
     screen.resetExperience();
     expect(reticlePrefs.getPreferences()).toEqual(DEFAULT_RETICLE_PREFERENCES);
-    expect(cursor.getAttribute("fuse-timeout")).toBe("1500");
+    expect(cursor.getAttribute("fuse-timeout")).toBe("2000");
 
     reticleInstance.remove();
     screen.unmount();
+  });
+});
+
+describe("HUD Stepped Bar Slider & 1:1 Text Aspect Helpers (Task 2.1)", () => {
+  it("projects 5-step bars and steps values across Audio, Fuse, and Size ranges", async () => {
+    const {
+      computeSteppedBarState,
+      stepSteppedRangeValue,
+      computeAspectMatchedCanvasHeight,
+    } = await import("../../src/experience/hud-bar-slider");
+    const { RETICLE_SLIDER_TOKENS } = await import(
+      "../../src/experience/constants"
+    );
+
+    const fuseRange = {
+      min: RETICLE_SLIDER_TOKENS.FUSE_MIN_MS,
+      max: RETICLE_SLIDER_TOKENS.FUSE_MAX_MS,
+      step: RETICLE_SLIDER_TOKENS.FUSE_STEP_MS,
+      count: RETICLE_SLIDER_TOKENS.BAR_COUNT,
+      decimals: 0,
+    };
+    const fuseState = computeSteppedBarState(2000, fuseRange);
+    expect(fuseState.activeCount).toBe(3);
+    expect(fuseState.bars.map((b) => b.targetValue)).toEqual([
+      1000, 1500, 2000, 2500, 3000,
+    ]);
+    expect(fuseState.bars.map((b) => b.active)).toEqual([
+      true,
+      true,
+      true,
+      false,
+      false,
+    ]);
+    expect(stepSteppedRangeValue(2000, 500, fuseRange)).toBe(2500);
+    expect(stepSteppedRangeValue(3000, 500, fuseRange)).toBe(3000);
+    expect(stepSteppedRangeValue(1000, -500, fuseRange)).toBe(1000);
+
+    const sizeRange = {
+      min: RETICLE_SLIDER_TOKENS.SIZE_MIN_MULTIPLIER,
+      max: RETICLE_SLIDER_TOKENS.SIZE_MAX_MULTIPLIER,
+      step: RETICLE_SLIDER_TOKENS.SIZE_STEP_MULTIPLIER,
+      count: RETICLE_SLIDER_TOKENS.BAR_COUNT,
+      decimals: 2,
+    };
+    const sizeState = computeSteppedBarState(0.85, sizeRange);
+    expect(sizeState.activeCount).toBe(2);
+    expect(sizeState.bars.map((b) => b.targetValue)).toEqual([
+      0.7, 0.85, 1.0, 1.15, 1.3,
+    ]);
+    expect(stepSteppedRangeValue(0.85, 0.15, sizeRange)).toBe(1.0);
+
+    expect(computeAspectMatchedCanvasHeight(0.88, 0.088, 1280)).toBe(128);
+    expect(computeAspectMatchedCanvasHeight(0.66, 0.11, 768)).toBe(128);
+  });
+
+  it("exposes shallow curved HUD geometry and positive Z clearance across full slider width", async () => {
+    const { computeCurvedHudElementTransform } = await import(
+      "../../src/experience/components/vr-hologram-hud"
+    );
+    expect(VR_HUD_GEOMETRY.CURVED_RADIUS_M).toBe(2.4);
+    expect(VR_HUD_GEOMETRY.THETA_LENGTH_DEG).toBe(34);
+    expect(VR_HUD_GEOMETRY.PANEL_HEIGHT_M).toBe(0.96);
+    expect(VR_HUD_GEOMETRY.UI_RADIAL_CLEARANCE_M).toBe(0.09);
+
+    for (const x of [-0.46, -0.25, 0, 0.25, 0.46]) {
+      const tf = computeCurvedHudElementTransform(x, 0);
+      const [, , z] = tf.position.split(/\s+/).map(Number);
+      const backdropZ =
+        VR_HUD_GEOMETRY.CURVED_RADIUS_M -
+        Math.sqrt(VR_HUD_GEOMETRY.CURVED_RADIUS_M ** 2 - x ** 2);
+      expect(z - backdropZ).toBeGreaterThan(0.04);
+    }
   });
 });

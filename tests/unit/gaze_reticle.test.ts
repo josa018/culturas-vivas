@@ -5,7 +5,7 @@ import {
   CURTAIN_RENDER_ORDER,
   INSPECTION_TIMINGS,
   InspectionState,
-  RETICLE_SIZE_PRESETS,
+  RETICLE_SLIDER_TOKENS,
   RETICLE_TOKENS,
 } from "../../src/experience/constants";
 import {
@@ -31,10 +31,10 @@ describe("Gaze-Fuse Radial Progress Reticle (cv-gaze-reticle)", () => {
 
   it("computes clamped normalized dwell fraction across boundary elapsed times", () => {
     const fuseMs = INSPECTION_TIMINGS.FUSE_TIMEOUT_MS;
-    expect(fuseMs).toBe(1500);
+    expect(fuseMs).toBe(2000);
     expect(computeReticleProgress(0, fuseMs)).toBe(0);
-    expect(computeReticleProgress(750, fuseMs)).toBe(0.5);
-    expect(computeReticleProgress(1800, fuseMs)).toBe(1);
+    expect(computeReticleProgress(1000, fuseMs)).toBe(0.5);
+    expect(computeReticleProgress(2200, fuseMs)).toBe(1);
     expect(computeReticleProgress(-50, fuseMs)).toBe(0);
     expect(computeReticleProgress(500, 0)).toBe(1);
   });
@@ -88,7 +88,7 @@ describe("Gaze-Fuse Radial Progress Reticle (cv-gaze-reticle)", () => {
     cursorEl.dispatchEvent(new Event("fusing"));
     expect(instance.reticleState.isFusing).toBe(true);
 
-    now = 1750;
+    now = 2000;
     instance.tick();
     expect(instance.progressRingEl?.getAttribute("geometry")).toContain(
       "thetaLength: 180",
@@ -108,7 +108,7 @@ describe("Gaze-Fuse Radial Progress Reticle (cv-gaze-reticle)", () => {
     // Re-fuse then leave target
     now = 2000;
     cursorEl.dispatchEvent(new Event("fusing"));
-    now = 2375;
+    now = 2500;
     instance.tick();
     expect(instance.progressRingEl?.getAttribute("geometry")).toContain(
       "thetaLength: 90",
@@ -163,10 +163,11 @@ describe("Gaze-Fuse Radial Progress Reticle (cv-gaze-reticle)", () => {
     instance.remove();
   });
 
-  it("index.html attaches cv-gaze-reticle to a-cursor with origin position 0 0 0", () => {
+  it("index.html attaches cv-gaze-reticle to a-cursor with origin position 0 0 0 and 2000 ms fuse-timeout", () => {
     const html = readFileSync(resolve(process.cwd(), "index.html"), "utf8");
     expect(html).toContain("cv-gaze-reticle");
     expect(html).toMatch(/<a-cursor[^>]*position="0 0 0"/);
+    expect(html).toMatch(/<a-cursor[^>]*fuse-timeout="2000"/);
   });
 
   it("updates reticle group depth/scale dynamically and applies Cinema Mode auto-hide and wake transitions in tick()", () => {
@@ -211,14 +212,11 @@ describe("Gaze-Fuse Radial Progress Reticle (cv-gaze-reticle)", () => {
       `0 0 -${RETICLE_TOKENS.REST_DEPTH_M}`,
     );
 
-    // After 300ms -> Default DIM mode dims reticle instead of hiding
+    // After 300ms -> Default AUTO_HIDE mode hides reticle cleanly
     now = 1400;
     instance.tick();
-    expect(instance.visibilityMode).toBe("CINEMA_DIM");
-    expect(instance.containerEl?.getAttribute("visible")).toBe("true");
-    expect(instance.idleDotEl?.getAttribute("material")).toContain(
-      `opacity: ${RETICLE_TOKENS.DIM_OPACITY}`,
-    );
+    expect(instance.visibilityMode).toBe("CINEMA_HIDDEN");
+    expect(instance.containerEl?.getAttribute("visible")).toBe("false");
 
     // Hover wake band near control bar -> immediately wakes as GUIDE
     wakeDistance = 1.47;
@@ -276,14 +274,11 @@ describe("Gaze-Fuse Radial Progress Reticle (cv-gaze-reticle)", () => {
       `opacity: ${RETICLE_TOKENS.GUIDE_OPACITY}`,
     );
 
-    // After 300ms on empty space while IDLE -> defaults to CINEMA_DIM (0.25 opacity)
+    // After 300ms on empty space while IDLE -> defaults to CINEMA_HIDDEN
     now = 1300;
     instance.tick();
-    expect(instance.visibilityMode).toBe("CINEMA_DIM");
-    expect(instance.containerEl?.getAttribute("visible")).toBe("true");
-    expect(instance.idleDotEl?.getAttribute("material")).toContain(
-      `opacity: ${RETICLE_TOKENS.DIM_OPACITY}`,
-    );
+    expect(instance.visibilityMode).toBe("CINEMA_HIDDEN");
+    expect(instance.containerEl?.getAttribute("visible")).toBe("false");
 
     // Looking at a wake zone while IDLE wakes reticle as GUIDE
     wakeDistance = 2.0;
@@ -363,7 +358,7 @@ describe("Gaze-Fuse Radial Progress Reticle (cv-gaze-reticle)", () => {
         nonInteractiveSinceMs: 1000,
         nowMs: 1300,
       }),
-    ).toBe("CINEMA_DIM");
+    ).toBe("CINEMA_HIDDEN");
 
     expect(
       evaluateReticleVisibilityMode({
@@ -374,9 +369,9 @@ describe("Gaze-Fuse Radial Progress Reticle (cv-gaze-reticle)", () => {
         isFusing: false,
         nonInteractiveSinceMs: 1000,
         nowMs: 1300,
-        idleBehavior: "AUTO_HIDE",
+        idleBehavior: "DIM",
       }),
-    ).toBe("CINEMA_HIDDEN");
+    ).toBe("CINEMA_DIM");
 
     expect(
       evaluateReticleVisibilityMode({
@@ -494,15 +489,19 @@ describe("Gaze-Fuse Radial Progress Reticle (cv-gaze-reticle)", () => {
   });
 
   it("scales reticle depth transform by sizeMultiplier and evaluates CINEMA_DIM when idleBehavior is DIM", () => {
-    expect(computeReticleDepthTransform(1.43, RETICLE_SIZE_PRESETS.SMALL)).toEqual({
+    expect(
+      computeReticleDepthTransform(1.43, RETICLE_SLIDER_TOKENS.SIZE_MIN_MULTIPLIER),
+    ).toEqual({
       depthM: 1.41,
       z: -1.41,
-      scale: 1.0575,
+      scale: 0.987,
     });
-    expect(computeReticleDepthTransform(1.43, RETICLE_SIZE_PRESETS.LARGE)).toEqual({
+    expect(
+      computeReticleDepthTransform(1.43, RETICLE_SLIDER_TOKENS.SIZE_MAX_MULTIPLIER),
+    ).toEqual({
       depthM: 1.41,
       z: -1.41,
-      scale: 1.9035,
+      scale: 1.833,
     });
 
     expect(
@@ -545,7 +544,7 @@ describe("Gaze-Fuse Radial Progress Reticle (cv-gaze-reticle)", () => {
     let clickableDistance: number | null = null;
     const cursorEl = document.createElement("a-cursor") as unknown as GazeReticleEntity;
     cursorEl.setAttribute("fuse", "true");
-    cursorEl.setAttribute("fuse-timeout", "1500");
+    cursorEl.setAttribute("fuse-timeout", "2000");
 
     const def = createGazeReticleComponentDefinition({
       nowMs: () => now,
@@ -563,29 +562,29 @@ describe("Gaze-Fuse Radial Progress Reticle (cv-gaze-reticle)", () => {
     };
     instance.init();
 
-    prefsStore.setSizePreset("SMALL");
-    prefsStore.setFusePreset("FAST");
+    prefsStore.setSizeMultiplier(0.7);
+    prefsStore.setFuseTimeoutMs(1000);
 
     expect(cursorEl.getAttribute("fuse-timeout")).toBe("1000");
     expect(instance.data.fuseTimeout).toBe(1000);
 
-    // Default idleBehavior is DIM
+    // Default idleBehavior is AUTO_HIDE
     now = 1350;
-    instance.tick();
-    expect(instance.visibilityMode).toBe("CINEMA_DIM");
-    expect(instance.containerEl?.getAttribute("visible")).toBe("true");
-    expect(instance.containerEl?.getAttribute("scale")).toBe("2.1 2.1 2.1");
-    expect(instance.idleDotEl?.getAttribute("material")).toContain(
-      `opacity: ${RETICLE_TOKENS.DIM_OPACITY}`,
-    );
-
-    // Switching to AUTO_HIDE hides immediately on next tick
-    prefsStore.setIdleBehavior("AUTO_HIDE");
     instance.tick();
     expect(instance.visibilityMode).toBe("CINEMA_HIDDEN");
     expect(instance.containerEl?.getAttribute("visible")).toBe("false");
 
-    // Fuse timing reflects FAST (1000 ms)
+    // Switching to DIM dims immediately on next tick
+    prefsStore.setIdleBehavior("DIM");
+    instance.tick();
+    expect(instance.visibilityMode).toBe("CINEMA_DIM");
+    expect(instance.containerEl?.getAttribute("visible")).toBe("true");
+    expect(instance.containerEl?.getAttribute("scale")).toBe("1.96 1.96 1.96");
+    expect(instance.idleDotEl?.getAttribute("material")).toContain(
+      `opacity: ${RETICLE_TOKENS.DIM_OPACITY}`,
+    );
+
+    // Fuse timing reflects 1000 ms
     clickableDistance = 1.5;
     now = 2000;
     instance.tick();
@@ -597,7 +596,93 @@ describe("Gaze-Fuse Radial Progress Reticle (cv-gaze-reticle)", () => {
     );
 
     instance.remove();
-    prefsStore.setFusePreset("SLOW");
+    prefsStore.setFuseTimeoutMs(3000);
     expect(cursorEl.getAttribute("fuse-timeout")).toBe("1000");
+  });
+
+  it("dispatches cv-stand-controls-wake on passive [data-reticle-wake] enter/leave without starting fuse", async () => {
+    const { evaluateWakeZoneHover } = await import(
+      "../../src/experience/gaze-reticle-state"
+    );
+    const wakeLeft = document.createElement("a-plane");
+    wakeLeft.setAttribute("data-reticle-wake", "true");
+    const wakeRight = document.createElement("a-plane");
+    wakeRight.setAttribute("data-reticle-wake", "true");
+
+    expect(evaluateWakeZoneHover(null, wakeLeft)).toEqual({
+      leaveTarget: null,
+      enterTarget: wakeLeft,
+    });
+    expect(evaluateWakeZoneHover(wakeLeft, wakeLeft)).toEqual({
+      leaveTarget: null,
+      enterTarget: null,
+    });
+    expect(evaluateWakeZoneHover(wakeLeft, wakeRight)).toEqual({
+      leaveTarget: wakeLeft,
+      enterTarget: wakeRight,
+    });
+
+    (globalThis as unknown as { AFRAME?: unknown }).AFRAME = {
+      registerComponent: vi.fn(),
+      components: {},
+    };
+    let activeWakeTarget: Element | null = null;
+    const events: Array<{ target: Element; active: boolean }> = [];
+    wakeLeft.addEventListener("cv-stand-controls-wake", (evt) => {
+      events.push({
+        target: wakeLeft,
+        active: Boolean((evt as CustomEvent<{ active?: boolean }>).detail?.active),
+      });
+    });
+    wakeRight.addEventListener("cv-stand-controls-wake", (evt) => {
+      events.push({
+        target: wakeRight,
+        active: Boolean((evt as CustomEvent<{ active?: boolean }>).detail?.active),
+      });
+    });
+
+    const cursorEl = document.createElement("a-cursor") as unknown as GazeReticleEntity;
+    const def = createGazeReticleComponentDefinition({
+      nowMs: () => 1000,
+      getInspectionState: () => InspectionState.INSPECTING,
+      getRaycasterIntersection: () => null,
+      getWakeHit: () =>
+        activeWakeTarget ? { distance: 1.4, target: activeWakeTarget } : null,
+    });
+    const instance = Object.create(def) as GazeReticleComponentInstance;
+    instance.el = cursorEl;
+    instance.data = {
+      fuseTimeout: INSPECTION_TIMINGS.FUSE_TIMEOUT_MS,
+      accentColor: RETICLE_TOKENS.DEFAULT_ACCENT_COLOR,
+    };
+    instance.init();
+
+    // Enter wakeLeft in GUIDE without starting fuse
+    activeWakeTarget = wakeLeft;
+    instance.tick();
+    expect(instance.visibilityMode).toBe("GUIDE");
+    expect(instance.reticleState.isFusing).toBe(false);
+    expect(events).toEqual([{ target: wakeLeft, active: true }]);
+
+    // Switch directly to wakeRight
+    activeWakeTarget = wakeRight;
+    instance.tick();
+    expect(events).toEqual([
+      { target: wakeLeft, active: true },
+      { target: wakeLeft, active: false },
+      { target: wakeRight, active: true },
+    ]);
+
+    // Leave wakeRight
+    activeWakeTarget = null;
+    instance.tick();
+    expect(events).toEqual([
+      { target: wakeLeft, active: true },
+      { target: wakeLeft, active: false },
+      { target: wakeRight, active: true },
+      { target: wakeRight, active: false },
+    ]);
+
+    instance.remove();
   });
 });

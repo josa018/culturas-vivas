@@ -36,6 +36,27 @@ export interface GazeReticleState {
   readonly lastProgress: number;
 }
 
+export interface WakeZoneHoverTransition {
+  readonly leaveTarget: Element | null;
+  readonly enterTarget: Element | null;
+}
+
+/**
+ * Computes passive [data-reticle-wake] enter/leave transitions without initiating gaze fuse.
+ */
+export function evaluateWakeZoneHover(
+  previousTarget: Element | null,
+  nextTarget: Element | null,
+): WakeZoneHoverTransition {
+  if (previousTarget === nextTarget) {
+    return { leaveTarget: null, enterTarget: null };
+  }
+  return {
+    leaveTarget: previousTarget,
+    enterTarget: nextTarget,
+  };
+}
+
 /**
  * Computes normalized gaze-fuse progress in [0, 1].
  */

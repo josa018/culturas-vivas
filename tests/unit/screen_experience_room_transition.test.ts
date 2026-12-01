@@ -62,7 +62,7 @@ describe("ExperienceScreenView Room Transition", () => {
     document.body.innerHTML = "";
   });
 
-  it("initializes in LOBBY, swaps rooms via portal and VR HUD Return to Lobby event, omits 2D topbar Return to Lobby button, and aborts active inspection", () => {
+  it("initializes in LOBBY, swaps rooms via portal waypoints, omits 2D topbar Return to Lobby button, and aborts active inspection", () => {
     const setAccentColorSpy = vi.fn();
     (
       cursor as HTMLElement & {
@@ -117,7 +117,13 @@ describe("ExperienceScreenView Room Transition", () => {
     expect(inspectionController.getState()).toBe(InspectionState.FOCUSING);
 
     scene.dispatchEvent(
-      new CustomEvent(VR_HUD_RETURN_LOBBY_EVENT, { bubbles: true }),
+      new CustomEvent<PortalActivatedEventDetail>(PORTAL_ACTIVATED_EVENT, {
+        detail: {
+          portalId: "portal-wixarika-to-lobby",
+          targetRoomId: RoomId.LOBBY,
+        },
+        bubbles: true,
+      }),
     );
 
     expect(inspectionController.getState()).toBe(InspectionState.IDLE);

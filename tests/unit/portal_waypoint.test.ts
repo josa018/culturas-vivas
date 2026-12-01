@@ -59,6 +59,11 @@ describe("PortalWaypoint Component", () => {
     const labelPlane = portalEl.querySelector("[cv-canvas-text]");
     expect(labelPlane).not.toBeNull();
     expect(labelPlane?.getAttribute("value")).toBe("Cultura Wixárika");
+    expect(labelPlane?.getAttribute("width")).toBe("1.8");
+    expect(labelPlane?.getAttribute("height")).toBe("0.42");
+    expect(labelPlane?.getAttribute("cv-canvas-text")).toContain("fontSizePx: 62");
+    expect(labelPlane?.getAttribute("cv-canvas-text")).toContain("canvasWidth: 1024");
+    expect(labelPlane?.getAttribute("cv-canvas-text")).toContain("canvasHeight: 240");
     expect(labelPlane?.getAttribute("position")).toBe("0 1.38 0.1");
     expect(portalEl.querySelector(".cv-portal-label-plate")).not.toBeNull();
     expect(portalEl.querySelector("a-text")).toBeNull();

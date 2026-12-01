@@ -20,7 +20,7 @@ describe("computeContainDimensions", () => {
         STAND_DIMENSIONS.MAX_MEDIA_WIDTH_M,
         STAND_DIMENSIONS.MAX_MEDIA_HEIGHT_M,
       ),
-    ).toEqual({ width: 0.534, height: 0.95 });
+    ).toEqual({ width: 0.602, height: 1.07 });
 
     expect(
       computeContainDimensions(
@@ -29,7 +29,7 @@ describe("computeContainDimensions", () => {
         STAND_DIMENSIONS.MAX_MEDIA_WIDTH_M,
         STAND_DIMENSIONS.MAX_MEDIA_HEIGHT_M,
       ),
-    ).toEqual({ width: 0.95, height: 0.95 });
+    ).toEqual({ width: 1.07, height: 1.07 });
 
     expect(
       computeContainDimensions(
@@ -38,7 +38,7 @@ describe("computeContainDimensions", () => {
         STAND_DIMENSIONS.MAX_MEDIA_WIDTH_M,
         STAND_DIMENSIONS.MAX_MEDIA_HEIGHT_M,
       ),
-    ).toEqual({ width: 1.5, height: 0.95 });
+    ).toEqual({ width: 1.5, height: 1.07 });
   });
 
   it("falls back safely on negative or non-finite natural dimensions", () => {

@@ -2,14 +2,17 @@ import { describe, it, expect, beforeEach } from "vitest";
 import type { StorageAdapter } from "../../src/navigation/session-store";
 import {
   DEFAULT_RETICLE_PREFERENCES,
-  RETICLE_FUSE_PRESETS_MS,
-  RETICLE_SIZE_PRESETS,
+  INSPECTION_TIMINGS,
+  RETICLE_SLIDER_TOKENS,
   RETICLE_STORAGE_KEYS,
   RETICLE_TOKENS,
+  TRANSITION_TIMINGS,
 } from "../../src/experience/constants";
 import {
   ReticlePreferencesStore,
   getSharedReticlePreferencesStore,
+  quantizeReticleFuseTimeoutMs,
+  quantizeReticleSizeMultiplier,
   reduceReticlePreferencesState,
   setSharedReticlePreferencesStore,
   type ReticlePreferences,
@@ -36,17 +39,20 @@ describe("ReticlePreferencesStore (Session-Scoped Reticle Preferences)", () => {
     setSharedReticlePreferencesStore(null);
   });
 
-  it("exposes declarative reticle preset constants and falls back safely on corrupt JSON", () => {
+  it("exposes 2000 ms default fuse, 5-step slider tokens, and falls back safely on corrupt JSON", () => {
     expect(RETICLE_STORAGE_KEYS.PREFERENCES).toBe("cv_reticle_preferences");
-    expect(RETICLE_SIZE_PRESETS).toEqual({
-      SMALL: 0.75,
-      NORMAL: 1.0,
-      LARGE: 1.35,
-    });
-    expect(RETICLE_FUSE_PRESETS_MS).toEqual({
-      FAST: 1000,
-      NORMAL: 1500,
-      SLOW: 2500,
+    expect(INSPECTION_TIMINGS.FUSE_TIMEOUT_MS).toBe(2000);
+    expect(TRANSITION_TIMINGS.PORTAL_FUSE_TIMEOUT_MS).toBe(2000);
+    expect(RETICLE_SLIDER_TOKENS).toEqual({
+      BAR_COUNT: 5,
+      FUSE_MIN_MS: 1000,
+      FUSE_MAX_MS: 3000,
+      FUSE_STEP_MS: 500,
+      FUSE_DEFAULT_MS: 2000,
+      SIZE_MIN_MULTIPLIER: 0.7,
+      SIZE_MAX_MULTIPLIER: 1.3,
+      SIZE_STEP_MULTIPLIER: 0.15,
+      SIZE_DEFAULT_MULTIPLIER: 1.0,
     });
     expect(RETICLE_TOKENS.DIM_OPACITY).toBe(0.25);
 
@@ -57,12 +63,19 @@ describe("ReticlePreferencesStore (Session-Scoped Reticle Preferences)", () => {
     expect(store.getPreferences()).toEqual(DEFAULT_RETICLE_PREFERENCES);
     expect(store.getResolvedConfig()).toEqual({
       sizeMultiplier: 1.0,
-      fuseTimeoutMs: 1500,
-      idleBehavior: "DIM",
+      fuseTimeoutMs: 2000,
+      idleBehavior: "AUTO_HIDE",
     });
   });
 
-  it("persists preset changes, notifies subscribers, hydrates a second instance, and resets cleanly", () => {
+  it("quantizes 5-step fuse and size inputs, notifies subscribers, hydrates a second instance, and resets cleanly", () => {
+    expect(quantizeReticleFuseTimeoutMs(2600)).toBe(2500);
+    expect(quantizeReticleFuseTimeoutMs(500)).toBe(1000);
+    expect(quantizeReticleFuseTimeoutMs(4200)).toBe(3000);
+    expect(quantizeReticleSizeMultiplier(0.84)).toBe(0.85);
+    expect(quantizeReticleSizeMultiplier(0.2)).toBe(0.7);
+    expect(quantizeReticleSizeMultiplier(2.0)).toBe(1.3);
+
     const storage = new InMemoryTestStorage();
     const store = new ReticlePreferencesStore(storage);
     const seen: ReticlePreferences[] = [];
@@ -72,61 +85,80 @@ describe("ReticlePreferencesStore (Session-Scoped Reticle Preferences)", () => {
     });
 
     expect(seen).toEqual([
-      { sizePreset: "NORMAL", fusePreset: "NORMAL", idleBehavior: "DIM" },
+      { sizeMultiplier: 1.0, fuseTimeoutMs: 2000, idleBehavior: "AUTO_HIDE" },
     ]);
 
-    store.setSizePreset("LARGE");
-    store.setFusePreset("FAST");
-    store.setIdleBehavior("AUTO_HIDE");
+    store.setSizeMultiplier(1.3);
+    store.setFuseTimeoutMs(1100);
+    store.setIdleBehavior("DIM");
 
     expect(store.getPreferences()).toEqual({
-      sizePreset: "LARGE",
-      fusePreset: "FAST",
-      idleBehavior: "AUTO_HIDE",
+      sizeMultiplier: 1.3,
+      fuseTimeoutMs: 1000,
+      idleBehavior: "DIM",
     });
     expect(store.getResolvedConfig()).toEqual({
-      sizeMultiplier: 1.35,
+      sizeMultiplier: 1.3,
       fuseTimeoutMs: 1000,
-      idleBehavior: "AUTO_HIDE",
+      idleBehavior: "DIM",
     });
     expect(seen).toHaveLength(4);
 
-    // Hydrate from persisted StorageAdapter
     const hydrated = new ReticlePreferencesStore(storage);
     expect(hydrated.getPreferences()).toEqual({
-      sizePreset: "LARGE",
-      fusePreset: "FAST",
-      idleBehavior: "AUTO_HIDE",
+      sizeMultiplier: 1.3,
+      fuseTimeoutMs: 1000,
+      idleBehavior: "DIM",
     });
 
     hydrated.toggleIdleBehavior();
-    expect(hydrated.getPreferences().idleBehavior).toBe("DIM");
+    expect(hydrated.getPreferences().idleBehavior).toBe("AUTO_HIDE");
 
     store.reset();
     expect(store.getPreferences()).toEqual(DEFAULT_RETICLE_PREFERENCES);
     expect(storage.getItem(RETICLE_STORAGE_KEYS.PREFERENCES)).toBeNull();
 
     unsubscribe();
-    store.setSizePreset("SMALL");
+    store.setSizeMultiplier(0.7);
     expect(seen).toHaveLength(5);
   });
 
-  it("ignores invalid preset payloads in pure reducer and hydrates valid partial storage", () => {
+  it("migrates legacy preset payloads, rejects non-finite reducer inputs, and hydrates partial numeric storage", () => {
     const next = reduceReticlePreferencesState(DEFAULT_RETICLE_PREFERENCES, {
-      type: "SET_SIZE_PRESET",
-      sizePreset: "INVALID" as never,
+      type: "SET_SIZE_MULTIPLIER",
+      sizeMultiplier: Number.NaN,
     });
     expect(next).toEqual(DEFAULT_RETICLE_PREFERENCES);
 
-    const storage = new InMemoryTestStorage();
-    storage.setItem(
+    const legacyStorage = new InMemoryTestStorage();
+    legacyStorage.setItem(
       RETICLE_STORAGE_KEYS.PREFERENCES,
-      JSON.stringify({ sizePreset: "SMALL", fusePreset: "BOGUS", idleBehavior: "DIM" }),
+      JSON.stringify({
+        sizePreset: "LARGE",
+        fusePreset: "FAST",
+        idleBehavior: "AUTO_HIDE",
+      }),
     );
-    const store = new ReticlePreferencesStore(storage);
-    expect(store.getPreferences()).toEqual({
-      sizePreset: "SMALL",
-      fusePreset: "NORMAL",
+    const migratedStore = new ReticlePreferencesStore(legacyStorage);
+    expect(migratedStore.getPreferences()).toEqual({
+      sizeMultiplier: 1.3,
+      fuseTimeoutMs: 1000,
+      idleBehavior: "AUTO_HIDE",
+    });
+
+    const partialStorage = new InMemoryTestStorage();
+    partialStorage.setItem(
+      RETICLE_STORAGE_KEYS.PREFERENCES,
+      JSON.stringify({
+        sizeMultiplier: 0.7,
+        fuseTimeoutMs: "BOGUS",
+        idleBehavior: "DIM",
+      }),
+    );
+    const partialStore = new ReticlePreferencesStore(partialStorage);
+    expect(partialStore.getPreferences()).toEqual({
+      sizeMultiplier: 0.7,
+      fuseTimeoutMs: 2000,
       idleBehavior: "DIM",
     });
 
