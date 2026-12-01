@@ -592,7 +592,7 @@ describe("ExhibitRoomBuilder Lifecycle", () => {
   });
 
   it("mounts physical VR menu pedestal in LOBBY ahead of initial spawn and in cultural rooms beside return portal synced to viewMode", async () => {
-    const { VR_MENU_PEDESTAL_TOKENS } = await import(
+    const { ROOM_LAYOUT_TOKENS, VR_MENU_PEDESTAL_TOKENS } = await import(
       "../../src/experience/constants"
     );
     const {
@@ -601,8 +601,14 @@ describe("ExhibitRoomBuilder Lifecycle", () => {
       createVrMenuPedestalComponentDefinition,
     } = await import("../../src/experience/components/vr-menu-pedestal");
 
+    expect(VR_MENU_PEDESTAL_TOKENS.LOBBY_RADIUS_M).toBe(
+      ROOM_LAYOUT_TOKENS.RING_RADIUS_M,
+    );
+    expect(VR_MENU_PEDESTAL_TOKENS.CULTURE_RADIUS_M).toBe(
+      ROOM_LAYOUT_TOKENS.RING_RADIUS_M,
+    );
     expect(resolveVrMenuPedestalPlacement(RoomId.LOBBY)).toEqual({
-      position: { x: 0, y: 0, z: VR_MENU_PEDESTAL_TOKENS.LOBBY_RADIUS_M },
+      position: { x: 0, y: 0, z: ROOM_LAYOUT_TOKENS.RING_RADIUS_M },
       rotation: { x: 0, y: 180, z: 0 },
     });
 
