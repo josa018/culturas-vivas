@@ -11,9 +11,7 @@ import {
   VR_MENU_PEDESTAL_TOKENS,
 } from "../constants";
 import { computeAspectMatchedCanvasHeight } from "../hud-bar-slider";
-import { PROCEDURAL_TEXTURE_KIND } from "../procedural-textures";
 import type { RoomEnvironmentPreset } from "../room-environment-presets";
-import { createContactShadowDecal } from "../shadow-baker";
 import { createCanvasTextPlane } from "./canvas-text";
 
 export const VR_MENU_PEDESTAL_ACTIVATED_EVENT = "cv-vr-menu-activated";
@@ -123,38 +121,8 @@ export function registerVrMenuPedestalComponent(): void {
   }
 }
 
-function createPedestalBlock(opts: {
-  className: string;
-  width: number;
-  height: number;
-  depth: number;
-  yCenter: number;
-  zCenter?: number;
-  color: string;
-  textureKind: string;
-  accentColor: string;
-}): HTMLElement {
-  const box = document.createElement("a-box");
-  box.setAttribute("class", opts.className);
-  box.setAttribute("width", String(opts.width));
-  box.setAttribute("height", String(opts.height));
-  box.setAttribute("depth", String(opts.depth));
-  box.setAttribute(
-    "position",
-    `0 ${Number(opts.yCenter.toFixed(3))} ${Number((opts.zCenter ?? 0).toFixed(3))}`,
-  );
-  box.setAttribute("color", opts.color);
-  box.setAttribute("material", "shader: lambert; color: #e2e8f0");
-  box.setAttribute("shadow", "cast: true; receive: true");
-  box.setAttribute(
-    "cv-procedural-surface",
-    `kind: ${opts.textureKind}; accentColor: ${opts.accentColor}; repeatCount: 2`,
-  );
-  return box;
-}
-
 /**
- * Composes a grounded physical VR menu pedestal with an angled .clickable 3D button.
+ * Composes a floating angled .clickable 3D "Ajustes" button anchored at VR gaze-chest height.
  */
 export function createVrMenuPedestalEntity(
   roomId: RoomId,
@@ -176,58 +144,6 @@ export function createVrMenuPedestalEntity(
     `${placement.rotation.x} ${placement.rotation.y} ${placement.rotation.z}`,
   );
   root.setAttribute("visible", isVr ? "true" : "false");
-
-  const baseH = VR_MENU_PEDESTAL_TOKENS.BASE_HEIGHT_M;
-  const shaftH = VR_MENU_PEDESTAL_TOKENS.SHAFT_HEIGHT_M;
-  const capH = VR_MENU_PEDESTAL_TOKENS.CAP_HEIGHT_M;
-
-  const base = createPedestalBlock({
-    className: "cv-vr-menu-pedestal-base",
-    width: VR_MENU_PEDESTAL_TOKENS.BASE_WIDTH_M,
-    height: baseH,
-    depth: VR_MENU_PEDESTAL_TOKENS.BASE_DEPTH_M,
-    yCenter: baseH / 2,
-    color: preset.floorColor,
-    textureKind: preset.floorTexture,
-    accentColor: preset.accentColor,
-  });
-
-  const shaft = createPedestalBlock({
-    className: "cv-vr-menu-pedestal-shaft",
-    width: VR_MENU_PEDESTAL_TOKENS.SHAFT_WIDTH_M,
-    height: shaftH,
-    depth: VR_MENU_PEDESTAL_TOKENS.SHAFT_DEPTH_M,
-    yCenter: baseH + shaftH / 2,
-    color: preset.columnColor,
-    textureKind: preset.columnTexture,
-    accentColor: preset.accentColor,
-  });
-
-  const cap = createPedestalBlock({
-    className: "cv-vr-menu-pedestal-cap",
-    width: VR_MENU_PEDESTAL_TOKENS.CAP_WIDTH_M,
-    height: capH,
-    depth: VR_MENU_PEDESTAL_TOKENS.CAP_DEPTH_M,
-    yCenter: baseH + shaftH + capH / 2,
-    color: preset.accentColor,
-    textureKind: PROCEDURAL_TEXTURE_KIND.WOVEN_FAJA,
-    accentColor: preset.accentColor,
-  });
-
-  const capTopY = baseH + shaftH + capH;
-
-  // Support neck resting directly on the cap so the tilted console button sits above it without clipping
-  const riser = createPedestalBlock({
-    className: "cv-vr-menu-pedestal-riser",
-    width: VR_MENU_PEDESTAL_TOKENS.RISER_WIDTH_M,
-    height: VR_MENU_PEDESTAL_TOKENS.RISER_HEIGHT_M,
-    depth: VR_MENU_PEDESTAL_TOKENS.RISER_DEPTH_M,
-    yCenter: capTopY + VR_MENU_PEDESTAL_TOKENS.RISER_HEIGHT_M / 2,
-    zCenter: VR_MENU_PEDESTAL_TOKENS.RISER_Z_M,
-    color: preset.columnColor,
-    textureKind: preset.columnTexture,
-    accentColor: preset.accentColor,
-  });
 
   const consoleHolder = document.createElement("a-entity");
   consoleHolder.setAttribute("class", "cv-vr-menu-pedestal-console");
@@ -253,9 +169,10 @@ export function createVrMenuPedestalEntity(
     "geometry",
     `primitive: box; width: ${VR_MENU_PEDESTAL_TOKENS.BUTTON_WIDTH_M}; height: ${VR_MENU_PEDESTAL_TOKENS.BUTTON_HEIGHT_M}; depth: ${VR_MENU_PEDESTAL_TOKENS.BUTTON_DEPTH_M}`,
   );
+  // Keep button strictly opaque so transparent overlay planes never depth-cull the backing box
   button.setAttribute(
     "material",
-    `shader: lambert; color: ${VR_HUD_COLORS.BUTTON_SURFACE}; opacity: 0.98`,
+    `shader: lambert; color: ${VR_HUD_COLORS.BUTTON_SURFACE}`,
   );
 
   const accentColor =
@@ -265,10 +182,10 @@ export function createVrMenuPedestalEntity(
 
   const topAccent = document.createElement("a-plane");
   topAccent.setAttribute("width", String(VR_MENU_PEDESTAL_TOKENS.BUTTON_WIDTH_M));
-  topAccent.setAttribute("height", "0.018");
+  topAccent.setAttribute("height", String(VR_MENU_PEDESTAL_TOKENS.TOP_ACCENT_HEIGHT_M));
   topAccent.setAttribute(
     "position",
-    `0 ${Number((VR_MENU_PEDESTAL_TOKENS.BUTTON_HEIGHT_M / 2 - 0.009).toFixed(4))} ${VR_MENU_PEDESTAL_TOKENS.BUTTON_DEPTH_M / 2 + 0.004}`,
+    `0 ${Number((VR_MENU_PEDESTAL_TOKENS.BUTTON_HEIGHT_M / 2 - VR_MENU_PEDESTAL_TOKENS.TOP_ACCENT_HEIGHT_M / 2).toFixed(4))} ${Number((VR_MENU_PEDESTAL_TOKENS.BUTTON_DEPTH_M / 2 + 0.002).toFixed(4))}`,
   );
   topAccent.setAttribute("color", accentColor);
   topAccent.setAttribute("material", "shader: flat");
@@ -293,19 +210,12 @@ export function createVrMenuPedestalEntity(
     paddingX: 16,
     paddingY: 10,
     maxLines: 1,
-    position: `0 0 ${VR_MENU_PEDESTAL_TOKENS.BUTTON_DEPTH_M / 2 + 0.006}`,
+    position: `0 -0.008 ${Number((VR_MENU_PEDESTAL_TOKENS.BUTTON_DEPTH_M / 2 + 0.005).toFixed(4))}`,
   });
 
   button.append(topAccent, label);
   consoleHolder.appendChild(button);
-
-  const shadow = createContactShadowDecal({
-    width: 0.72,
-    depth: 0.62,
-    yOffset: 0.02,
-  });
-
-  root.append(base, shaft, cap, riser, consoleHolder, shadow);
+  root.appendChild(consoleHolder);
   return root;
 }
 

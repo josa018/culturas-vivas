@@ -54,6 +54,7 @@ export interface CanvasTextElement extends HTMLElement {
     material?: {
       map?: unknown;
       transparent?: boolean;
+      depthWrite?: boolean;
       opacity?: number;
       toneMapped?: boolean;
       needsUpdate?: boolean;
@@ -123,6 +124,9 @@ function syncCanvasTextMeshMaterial(instance: CanvasTextComponentInstance): void
   }
   mesh.material.map = instance.currentTexture;
   mesh.material.transparent = true;
+  if (!instance.data?.backgroundColor?.trim()) {
+    mesh.material.depthWrite = false;
+  }
   mesh.material.opacity = resolveElementOpacity(instance.el);
   mesh.material.toneMapped = false;
   mesh.material.needsUpdate = true;
@@ -187,9 +191,12 @@ export function createCanvasTextPlane(
   const plane = document.createElement("a-plane");
   plane.setAttribute("width", String(options.width));
   plane.setAttribute("height", String(options.height));
+  const hasOpaqueBg = Boolean(options.backgroundColor?.trim());
   plane.setAttribute(
     "material",
-    "shader: flat; transparent: true; side: double; toneMapped: false",
+    hasOpaqueBg
+      ? "shader: flat; transparent: true; side: double; toneMapped: false"
+      : "shader: flat; transparent: true; depthWrite: false; side: double; toneMapped: false",
   );
   if (options.position) {
     plane.setAttribute("position", options.position);
@@ -236,6 +243,7 @@ export function createCanvasTextComponentDefinition(
   const createTexture = deps.createTexture ?? defaultCreateTexture;
 
   return {
+    dependencies: ["geometry", "material"],
     schema: {
       mode: { type: "string", default: "label" },
       value: { type: "string", default: "" },
