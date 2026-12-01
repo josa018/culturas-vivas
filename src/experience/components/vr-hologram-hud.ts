@@ -13,6 +13,7 @@ import {
   VR_HUD_FOCAL_ELEVATION_OFFSET_M,
   VR_HUD_GEOMETRY,
   VR_HUD_HIDDEN_SCALE,
+  VR_HUD_TYPOGRAPHY,
   VR_HUD_VISIBLE_SCALE,
   type Vector3D,
 } from "../constants";
@@ -600,10 +601,10 @@ function createHudButtonEntity(options: {
     color: VR_HUD_COLORS.TEXT_BONE,
     width: width * 0.72,
     height: height * 0.64,
-    fontSizePx: 42,
+    fontSizePx: VR_HUD_TYPOGRAPHY.PRIMARY_BTN_FONT_PX,
     fontWeight: "600",
-    canvasWidth: 512,
-    canvasHeight: 128,
+    canvasWidth: VR_HUD_TYPOGRAPHY.PRIMARY_BTN_CANVAS_WIDTH,
+    canvasHeight: VR_HUD_TYPOGRAPHY.PRIMARY_BTN_CANVAS_HEIGHT,
     maxLines: 1,
     position: `${Number((iconSize * 0.42).toFixed(4))} 0 ${depth / 2 + 0.008}`,
   });
@@ -661,10 +662,10 @@ function createHudTabButton(options: {
     color: VR_HUD_COLORS.TEXT_BONE,
     width: options.width * 0.88,
     height: options.height * 0.72,
-    fontSizePx: 36,
+    fontSizePx: VR_HUD_TYPOGRAPHY.TAB_FONT_PX,
     fontWeight: "700",
-    canvasWidth: 384,
-    canvasHeight: 96,
+    canvasWidth: VR_HUD_TYPOGRAPHY.TAB_CANVAS_WIDTH,
+    canvasHeight: VR_HUD_TYPOGRAPHY.TAB_CANVAS_HEIGHT,
     maxLines: 1,
     position: "0 0.004 0.005",
   });
@@ -707,6 +708,8 @@ function createHudCompactButton(options: {
   height: number;
   borderColor: string;
   fontSizePx?: number;
+  canvasWidth?: number;
+  canvasHeight?: number;
 }): HTMLElement {
   const depth = VR_HUD_GEOMETRY.BUTTON_DEPTH_M;
   const transform = computeCurvedHudElementTransform(
@@ -749,10 +752,10 @@ function createHudCompactButton(options: {
     color: VR_HUD_COLORS.TEXT_BONE,
     width: options.width * 0.88,
     height: options.height * 0.72,
-    fontSizePx: options.fontSizePx ?? 34,
+    fontSizePx: options.fontSizePx ?? VR_HUD_TYPOGRAPHY.RETICLE_OPTION_FONT_PX,
     fontWeight: "600",
-    canvasWidth: 384,
-    canvasHeight: 96,
+    canvasWidth: options.canvasWidth ?? VR_HUD_TYPOGRAPHY.RETICLE_OPTION_CANVAS_WIDTH,
+    canvasHeight: options.canvasHeight ?? VR_HUD_TYPOGRAPHY.RETICLE_OPTION_CANVAS_HEIGHT,
     maxLines: 1,
     position: `0 0 ${depth / 2 + 0.006}`,
   });
@@ -782,7 +785,9 @@ function setCompactButtonSelected(
 function setCompactButtonLabel(
   btn: HTMLElement | null | undefined,
   label: string,
-  fontSizePx: number = 34,
+  fontSizePx: number = VR_HUD_TYPOGRAPHY.RETICLE_OPTION_FONT_PX,
+  canvasWidth: number = VR_HUD_TYPOGRAPHY.RETICLE_OPTION_CANVAS_WIDTH,
+  canvasHeight: number = VR_HUD_TYPOGRAPHY.RETICLE_OPTION_CANVAS_HEIGHT,
 ): void {
   const labelEl = btn?.querySelector("[cv-canvas-text]") as HTMLElement | null;
   if (!labelEl) {
@@ -797,8 +802,8 @@ function setCompactButtonLabel(
     color: VR_HUD_COLORS.TEXT_BONE,
     fontSizePx,
     fontWeight: "600",
-    canvasWidth: 384,
-    canvasHeight: 96,
+    canvasWidth,
+    canvasHeight,
     maxLines: 1,
   });
 }
@@ -878,7 +883,7 @@ function createHudStepButton(options: {
     color: VR_HUD_COLORS.TEXT_BONE,
     width: size * 0.8,
     height: size * 0.8,
-    fontSizePx: 64,
+    fontSizePx: VR_HUD_TYPOGRAPHY.STEP_GLYPH_FONT_PX,
     fontWeight: "700",
     canvasWidth: 128,
     canvasHeight: 128,
@@ -919,14 +924,14 @@ function createHudVolumeBarGroup(options: {
     align: "center",
     baseline: "middle",
     color: VR_HUD_COLORS.TEXT_BONE,
-    width: 0.44,
-    height: 0.07,
-    fontSizePx: 34,
+    width: VR_HUD_TYPOGRAPHY.VOLUME_HEADER_WIDTH_M,
+    height: VR_HUD_TYPOGRAPHY.VOLUME_HEADER_HEIGHT_M,
+    fontSizePx: VR_HUD_TYPOGRAPHY.VOLUME_HEADER_FONT_PX,
     fontWeight: "600",
-    canvasWidth: 512,
-    canvasHeight: 96,
+    canvasWidth: VR_HUD_TYPOGRAPHY.VOLUME_HEADER_CANVAS_WIDTH,
+    canvasHeight: VR_HUD_TYPOGRAPHY.VOLUME_HEADER_CANVAS_HEIGHT,
     maxLines: 1,
-    position: "0 0.095 0.008",
+    position: `0 ${VR_HUD_TYPOGRAPHY.VOLUME_HEADER_Y_M} 0.008`,
   });
 
   const barCount = VR_HUD_GEOMETRY.VOLUME_BAR_COUNT;
@@ -1019,10 +1024,10 @@ function createHudVolumeBarGroup(options: {
       align: "center",
       baseline: "middle",
       color: VR_HUD_COLORS.TEXT_BONE,
-      fontSizePx: 34,
+      fontSizePx: VR_HUD_TYPOGRAPHY.VOLUME_HEADER_FONT_PX,
       fontWeight: "600",
-      canvasWidth: 512,
-      canvasHeight: 96,
+      canvasWidth: VR_HUD_TYPOGRAPHY.VOLUME_HEADER_CANVAS_WIDTH,
+      canvasHeight: VR_HUD_TYPOGRAPHY.VOLUME_HEADER_CANVAS_HEIGHT,
       maxLines: 1,
     });
   };
@@ -1054,10 +1059,10 @@ function updateSoundButtonVisual(
       align: "center",
       baseline: "middle",
       color: VR_HUD_COLORS.TEXT_BONE,
-      fontSizePx: 42,
+      fontSizePx: VR_HUD_TYPOGRAPHY.PRIMARY_BTN_FONT_PX,
       fontWeight: "600",
-      canvasWidth: 512,
-      canvasHeight: 128,
+      canvasWidth: VR_HUD_TYPOGRAPHY.PRIMARY_BTN_CANVAS_WIDTH,
+      canvasHeight: VR_HUD_TYPOGRAPHY.PRIMARY_BTN_CANVAS_HEIGHT,
       maxLines: 1,
     });
   }
@@ -1202,14 +1207,14 @@ export function createVrHologramHudComponentDefinition(
         align: "center",
         baseline: "middle",
         color: VR_HUD_COLORS.ACCENT_CEMPASUCHIL,
-        width: 1.25,
-        height: 0.14,
-        fontSizePx: 46,
+        width: VR_HUD_TYPOGRAPHY.ROOM_CHIP_WIDTH_M,
+        height: VR_HUD_TYPOGRAPHY.ROOM_CHIP_HEIGHT_M,
+        fontSizePx: VR_HUD_TYPOGRAPHY.ROOM_CHIP_FONT_PX,
         fontWeight: "700",
-        canvasWidth: 1024,
-        canvasHeight: 128,
+        canvasWidth: VR_HUD_TYPOGRAPHY.ROOM_CHIP_CANVAS_WIDTH,
+        canvasHeight: VR_HUD_TYPOGRAPHY.ROOM_CHIP_CANVAS_HEIGHT,
         maxLines: 1,
-        position: "0 0.43 0.04",
+        position: `0 ${VR_HUD_GEOMETRY.ROOM_CHIP_Y_M} 0.04`,
       });
       this.roomChipEl = roomChip;
       this.activeTab = "AUDIO";
@@ -1389,10 +1394,10 @@ export function createVrHologramHudComponentDefinition(
           color: VR_HUD_COLORS.TEXT_BONE,
           width: VR_HUD_GEOMETRY.RETICLE_LABEL_WIDTH_M,
           height: VR_HUD_GEOMETRY.RETICLE_LABEL_HEIGHT_M,
-          fontSizePx: 30,
+          fontSizePx: VR_HUD_TYPOGRAPHY.RETICLE_LABEL_FONT_PX,
           fontWeight: "600",
-          canvasWidth: 512,
-          canvasHeight: 64,
+          canvasWidth: VR_HUD_TYPOGRAPHY.RETICLE_LABEL_CANVAS_WIDTH,
+          canvasHeight: VR_HUD_TYPOGRAPHY.RETICLE_LABEL_CANVAS_HEIGHT,
           maxLines: 1,
           position: `0 ${yPos} ${VR_HUD_GEOMETRY.UI_RADIAL_CLEARANCE_M}`,
         });
@@ -1410,7 +1415,7 @@ export function createVrHologramHudComponentDefinition(
         width: VR_HUD_GEOMETRY.RETICLE_OPTION_WIDTH_M,
         height: VR_HUD_GEOMETRY.RETICLE_OPTION_HEIGHT_M,
         borderColor: VR_HUD_COLORS.VOLUME_BAR_INACTIVE,
-        fontSizePx: 30,
+        fontSizePx: VR_HUD_TYPOGRAPHY.RETICLE_OPTION_FONT_PX,
       });
       const sizeNormalBtn = createHudCompactButton({
         id: VR_HUD_ELEMENT_IDS.RETICLE_SIZE_NORMAL_BTN,
@@ -1421,7 +1426,7 @@ export function createVrHologramHudComponentDefinition(
         width: VR_HUD_GEOMETRY.RETICLE_OPTION_WIDTH_M,
         height: VR_HUD_GEOMETRY.RETICLE_OPTION_HEIGHT_M,
         borderColor: VR_HUD_COLORS.ACCENT_TURQUESA,
-        fontSizePx: 30,
+        fontSizePx: VR_HUD_TYPOGRAPHY.RETICLE_OPTION_FONT_PX,
       });
       const sizeLargeBtn = createHudCompactButton({
         id: VR_HUD_ELEMENT_IDS.RETICLE_SIZE_LARGE_BTN,
@@ -1432,7 +1437,7 @@ export function createVrHologramHudComponentDefinition(
         width: VR_HUD_GEOMETRY.RETICLE_OPTION_WIDTH_M,
         height: VR_HUD_GEOMETRY.RETICLE_OPTION_HEIGHT_M,
         borderColor: VR_HUD_COLORS.VOLUME_BAR_INACTIVE,
-        fontSizePx: 30,
+        fontSizePx: VR_HUD_TYPOGRAPHY.RETICLE_OPTION_FONT_PX,
       });
 
       const fuseRowLabel = createCenteredRowLabel(
@@ -1448,7 +1453,7 @@ export function createVrHologramHudComponentDefinition(
         width: VR_HUD_GEOMETRY.RETICLE_OPTION_WIDTH_M,
         height: VR_HUD_GEOMETRY.RETICLE_OPTION_HEIGHT_M,
         borderColor: VR_HUD_COLORS.VOLUME_BAR_INACTIVE,
-        fontSizePx: 30,
+        fontSizePx: VR_HUD_TYPOGRAPHY.RETICLE_OPTION_FONT_PX,
       });
       const fuseNormalBtn = createHudCompactButton({
         id: VR_HUD_ELEMENT_IDS.RETICLE_FUSE_NORMAL_BTN,
@@ -1459,7 +1464,7 @@ export function createVrHologramHudComponentDefinition(
         width: VR_HUD_GEOMETRY.RETICLE_OPTION_WIDTH_M,
         height: VR_HUD_GEOMETRY.RETICLE_OPTION_HEIGHT_M,
         borderColor: VR_HUD_COLORS.ACCENT_TURQUESA,
-        fontSizePx: 30,
+        fontSizePx: VR_HUD_TYPOGRAPHY.RETICLE_OPTION_FONT_PX,
       });
       const fuseSlowBtn = createHudCompactButton({
         id: VR_HUD_ELEMENT_IDS.RETICLE_FUSE_SLOW_BTN,
@@ -1470,7 +1475,7 @@ export function createVrHologramHudComponentDefinition(
         width: VR_HUD_GEOMETRY.RETICLE_OPTION_WIDTH_M,
         height: VR_HUD_GEOMETRY.RETICLE_OPTION_HEIGHT_M,
         borderColor: VR_HUD_COLORS.VOLUME_BAR_INACTIVE,
-        fontSizePx: 30,
+        fontSizePx: VR_HUD_TYPOGRAPHY.RETICLE_OPTION_FONT_PX,
       });
 
       const idleToggleBtn = createHudCompactButton({
@@ -1482,7 +1487,9 @@ export function createVrHologramHudComponentDefinition(
         width: VR_HUD_GEOMETRY.RETICLE_IDLE_BTN_WIDTH_M,
         height: VR_HUD_GEOMETRY.RETICLE_IDLE_BTN_HEIGHT_M,
         borderColor: VR_HUD_COLORS.ACCENT_TURQUESA,
-        fontSizePx: 32,
+        fontSizePx: VR_HUD_TYPOGRAPHY.RETICLE_IDLE_FONT_PX,
+        canvasWidth: VR_HUD_TYPOGRAPHY.RETICLE_IDLE_CANVAS_WIDTH,
+        canvasHeight: VR_HUD_TYPOGRAPHY.RETICLE_IDLE_CANVAS_HEIGHT,
       });
 
       reticleGroupEl.append(
@@ -1575,7 +1582,9 @@ export function createVrHologramHudComponentDefinition(
           isDimMode
             ? VR_HUD_DICTIONARY.RETICLE_IDLE_DIM_LABEL
             : VR_HUD_DICTIONARY.RETICLE_IDLE_HIDE_LABEL,
-          32,
+          VR_HUD_TYPOGRAPHY.RETICLE_IDLE_FONT_PX,
+          VR_HUD_TYPOGRAPHY.RETICLE_IDLE_CANVAS_WIDTH,
+          VR_HUD_TYPOGRAPHY.RETICLE_IDLE_CANVAS_HEIGHT,
         );
       });
 
@@ -1585,7 +1594,7 @@ export function createVrHologramHudComponentDefinition(
         action: "return-lobby",
         iconId: "lobby",
         label: VR_HUD_DICTIONARY.RETURN_LOBBY_LABEL,
-        position: `0 -0.40 ${VR_HUD_GEOMETRY.RETURN_LOBBY_Z_M}`,
+        position: `0 ${VR_HUD_GEOMETRY.RETURN_LOBBY_Y_M} ${VR_HUD_GEOMETRY.RETURN_LOBBY_Z_M}`,
         width: VR_HUD_GEOMETRY.LOBBY_BUTTON_WIDTH_M,
         height: VR_HUD_GEOMETRY.LOBBY_BUTTON_HEIGHT_M,
         backgroundColor: VR_HUD_COLORS.BUTTON_SURFACE,
@@ -1607,7 +1616,11 @@ export function createVrHologramHudComponentDefinition(
       });
 
       // Top-right circular dismiss medallion
-      const dismissArc = computeCurvedHudElementTransform(0.6, 0.4, 0.065);
+      const dismissArc = computeCurvedHudElementTransform(
+        VR_HUD_TYPOGRAPHY.DISMISS_ARC_X_M,
+        VR_HUD_TYPOGRAPHY.DISMISS_ARC_Y_M,
+        VR_HUD_TYPOGRAPHY.DISMISS_ARC_Z_M,
+      );
       const dismissBtn = document.createElement("a-entity");
       dismissBtn.setAttribute("id", VR_HUD_ELEMENT_IDS.DISMISS_BTN);
       dismissBtn.setAttribute("class", "cv-hud-control");
@@ -1646,9 +1659,9 @@ export function createVrHologramHudComponentDefinition(
         align: "center",
         baseline: "middle",
         color: VR_HUD_COLORS.TEXT_BONE,
-        width: 0.12,
-        height: 0.12,
-        fontSizePx: 64,
+        width: VR_HUD_TYPOGRAPHY.DISMISS_GLYPH_SIZE_M,
+        height: VR_HUD_TYPOGRAPHY.DISMISS_GLYPH_SIZE_M,
+        fontSizePx: VR_HUD_TYPOGRAPHY.DISMISS_GLYPH_FONT_PX,
         fontWeight: "700",
         canvasWidth: 128,
         canvasHeight: 128,
@@ -1763,10 +1776,10 @@ export function createVrHologramHudComponentDefinition(
           color: accentColor,
           align: "center",
           baseline: "middle",
-          fontSizePx: 46,
+          fontSizePx: VR_HUD_TYPOGRAPHY.ROOM_CHIP_FONT_PX,
           fontWeight: "700",
-          canvasWidth: 1024,
-          canvasHeight: 128,
+          canvasWidth: VR_HUD_TYPOGRAPHY.ROOM_CHIP_CANVAS_WIDTH,
+          canvasHeight: VR_HUD_TYPOGRAPHY.ROOM_CHIP_CANVAS_HEIGHT,
           maxLines: 1,
         });
       }

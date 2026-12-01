@@ -600,4 +600,90 @@ describe("Gaze-Fuse Radial Progress Reticle (cv-gaze-reticle)", () => {
     prefsStore.setFusePreset("SLOW");
     expect(cursorEl.getAttribute("fuse-timeout")).toBe("1000");
   });
+
+  it("dispatches cv-stand-controls-wake on passive [data-reticle-wake] enter/leave without starting fuse", async () => {
+    const { evaluateWakeZoneHover } = await import(
+      "../../src/experience/gaze-reticle-state"
+    );
+    const wakeLeft = document.createElement("a-plane");
+    wakeLeft.setAttribute("data-reticle-wake", "true");
+    const wakeRight = document.createElement("a-plane");
+    wakeRight.setAttribute("data-reticle-wake", "true");
+
+    expect(evaluateWakeZoneHover(null, wakeLeft)).toEqual({
+      leaveTarget: null,
+      enterTarget: wakeLeft,
+    });
+    expect(evaluateWakeZoneHover(wakeLeft, wakeLeft)).toEqual({
+      leaveTarget: null,
+      enterTarget: null,
+    });
+    expect(evaluateWakeZoneHover(wakeLeft, wakeRight)).toEqual({
+      leaveTarget: wakeLeft,
+      enterTarget: wakeRight,
+    });
+
+    (globalThis as unknown as { AFRAME?: unknown }).AFRAME = {
+      registerComponent: vi.fn(),
+      components: {},
+    };
+    let activeWakeTarget: Element | null = null;
+    const events: Array<{ target: Element; active: boolean }> = [];
+    wakeLeft.addEventListener("cv-stand-controls-wake", (evt) => {
+      events.push({
+        target: wakeLeft,
+        active: Boolean((evt as CustomEvent<{ active?: boolean }>).detail?.active),
+      });
+    });
+    wakeRight.addEventListener("cv-stand-controls-wake", (evt) => {
+      events.push({
+        target: wakeRight,
+        active: Boolean((evt as CustomEvent<{ active?: boolean }>).detail?.active),
+      });
+    });
+
+    const cursorEl = document.createElement("a-cursor") as unknown as GazeReticleEntity;
+    const def = createGazeReticleComponentDefinition({
+      nowMs: () => 1000,
+      getInspectionState: () => InspectionState.INSPECTING,
+      getRaycasterIntersection: () => null,
+      getWakeHit: () =>
+        activeWakeTarget ? { distance: 1.4, target: activeWakeTarget } : null,
+    });
+    const instance = Object.create(def) as GazeReticleComponentInstance;
+    instance.el = cursorEl;
+    instance.data = {
+      fuseTimeout: INSPECTION_TIMINGS.FUSE_TIMEOUT_MS,
+      accentColor: RETICLE_TOKENS.DEFAULT_ACCENT_COLOR,
+    };
+    instance.init();
+
+    // Enter wakeLeft in GUIDE without starting fuse
+    activeWakeTarget = wakeLeft;
+    instance.tick();
+    expect(instance.visibilityMode).toBe("GUIDE");
+    expect(instance.reticleState.isFusing).toBe(false);
+    expect(events).toEqual([{ target: wakeLeft, active: true }]);
+
+    // Switch directly to wakeRight
+    activeWakeTarget = wakeRight;
+    instance.tick();
+    expect(events).toEqual([
+      { target: wakeLeft, active: true },
+      { target: wakeLeft, active: false },
+      { target: wakeRight, active: true },
+    ]);
+
+    // Leave wakeRight
+    activeWakeTarget = null;
+    instance.tick();
+    expect(events).toEqual([
+      { target: wakeLeft, active: true },
+      { target: wakeLeft, active: false },
+      { target: wakeRight, active: true },
+      { target: wakeRight, active: false },
+    ]);
+
+    instance.remove();
+  });
 });

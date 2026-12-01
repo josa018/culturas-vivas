@@ -1,8 +1,13 @@
 import {
+  STAND_MEDIA_WAKE_EVENT,
   VR_HUD_ELEMENT_IDS,
   VR_HUD_MAX_TAP_DRAG_PX,
   VR_HUD_TAP_DEBOUNCE_MS,
 } from "../constants";
+import {
+  findMediaWakeElementFromThreeObject,
+  isSceneElementVisible,
+} from "../touch-raycaster";
 
 export const VR_TAP_HUD_TOGGLE_EVENT = "cv-vr-tap-hud-toggle";
 export const VR_TAP_OUTSIDE_HUD_EVENT = "cv-vr-tap-outside-hud";
@@ -35,9 +40,24 @@ interface AFrameCursorComponent {
   };
 }
 
+export interface VrTapTriggerDependencies {
+  readonly pickDimmedMediaWakeTarget?: (
+    sceneEl: HTMLElement,
+    cursorEl: AFrameCursorElement | null,
+  ) => Element | null;
+}
+
 export interface AFrameCursorElement extends HTMLElement {
   components?: {
     cursor?: AFrameCursorComponent;
+    raycaster?: {
+      raycaster?: {
+        intersectObjects?: (
+          objects: unknown[],
+          recursive?: boolean,
+        ) => Array<{ object?: unknown }>;
+      };
+    };
   };
   removeState?: (state: string) => void;
 }
@@ -177,7 +197,43 @@ function resolveSceneEl(
   );
 }
 
-export function createVrTapTriggerComponentDefinition() {
+function pickDefaultDimmedMediaWakeTarget(
+  sceneEl: HTMLElement,
+  cursorEl: AFrameCursorElement | null,
+): Element | null {
+  const threeRaycaster = cursorEl?.components?.raycaster?.raycaster;
+  if (!threeRaycaster || typeof threeRaycaster.intersectObjects !== "function") {
+    return null;
+  }
+  const dimmedWakeNodes = Array.from(
+    sceneEl.querySelectorAll("[data-controls-dimmed='true'] [data-stand-media-wake='true']"),
+  );
+  const wakeObjects: unknown[] = [];
+  for (const node of dimmedWakeNodes) {
+    const obj3d = (node as unknown as { object3D?: unknown }).object3D;
+    if (obj3d && isSceneElementVisible(node)) {
+      wakeObjects.push(obj3d);
+    }
+  }
+  if (wakeObjects.length === 0) {
+    return null;
+  }
+  const hits = threeRaycaster.intersectObjects(wakeObjects, true);
+  for (const hit of hits) {
+    const matched = findMediaWakeElementFromThreeObject(hit.object);
+    if (matched?.closest?.("[data-controls-dimmed='true']")) {
+      return matched;
+    }
+  }
+  return null;
+}
+
+export function createVrTapTriggerComponentDefinition(
+  deps: VrTapTriggerDependencies = {},
+) {
+  const resolveDimmedMediaWakeTarget =
+    deps.pickDimmedMediaWakeTarget ?? pickDefaultDimmedMediaWakeTarget;
+
   return {
     schema: {
       hudToggleEnabled: { type: "boolean", default: true },
@@ -340,9 +396,24 @@ export function createVrTapTriggerComponentDefinition() {
           upEl.dispatchEvent(clickEvent);
         }
       } else if (outcome === "TOGGLE_HUD") {
-        this.el.dispatchEvent?.(
-          new CustomEvent(VR_TAP_HUD_TOGGLE_EVENT, { bubbles: true }),
-        );
+        const sceneRoot =
+          resolveSceneEl(this.el) ??
+          (typeof document !== "undefined" ? document.body : null);
+        const dimmedWakeTarget = sceneRoot
+          ? resolveDimmedMediaWakeTarget(sceneRoot, this.cursorEl)
+          : null;
+        if (dimmedWakeTarget) {
+          dimmedWakeTarget.dispatchEvent(
+            new CustomEvent(STAND_MEDIA_WAKE_EVENT, {
+              bubbles: true,
+              cancelable: true,
+            }),
+          );
+        } else {
+          this.el.dispatchEvent?.(
+            new CustomEvent(VR_TAP_HUD_TOGGLE_EVENT, { bubbles: true }),
+          );
+        }
       }
 
       return outcome;

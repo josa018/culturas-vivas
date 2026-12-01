@@ -347,7 +347,7 @@ export function createPortalEntity(
   const labelPlate = document.createElement("a-plane");
   labelPlate.setAttribute("class", "cv-portal-label-plate");
   labelPlate.setAttribute("width", String(PORTAL_DIMENSIONS.LABEL_WIDTH - 0.18));
-  labelPlate.setAttribute("height", "0.32");
+  labelPlate.setAttribute("height", String(PORTAL_DIMENSIONS.LABEL_PLATE_HEIGHT));
   labelPlate.setAttribute("position", `0 ${PORTAL_DIMENSIONS.LABEL_OFFSET_Y} 0.08`);
   labelPlate.setAttribute(
     "material",
@@ -362,11 +362,11 @@ export function createPortalEntity(
     align: "center",
     baseline: "middle",
     width: PORTAL_DIMENSIONS.LABEL_WIDTH,
-    height: 0.36,
-    fontSizePx: 52,
+    height: PORTAL_DIMENSIONS.LABEL_HEIGHT,
+    fontSizePx: PORTAL_DIMENSIONS.LABEL_FONT_PX,
     fontWeight: "700",
-    canvasWidth: 1024,
-    canvasHeight: 160,
+    canvasWidth: PORTAL_DIMENSIONS.LABEL_CANVAS_WIDTH,
+    canvasHeight: PORTAL_DIMENSIONS.LABEL_CANVAS_HEIGHT,
     maxLines: 2,
     position: `0 ${PORTAL_DIMENSIONS.LABEL_OFFSET_Y} 0.1`,
   });

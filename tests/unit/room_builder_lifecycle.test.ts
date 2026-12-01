@@ -8,6 +8,7 @@ import {
   InspectionState,
   ROOM_DEFINITIONS,
   ROOM_PORTAL_ACCENTS,
+  ROOM_SIGNAGE_TOKENS,
   VESTIBULE_CANOPY_TOKENS,
 } from "../../src/experience/constants";
 import { PARTNER_LOGOS } from "../../src/screens/constants";
@@ -495,6 +496,10 @@ describe("ExhibitRoomBuilder Lifecycle", () => {
     const headingText = portalsCanopy?.querySelector("[cv-canvas-text]");
     expect(headingText).not.toBeNull();
     expect(headingText?.getAttribute("value")).toBe("Culturas Vivas de Nayarit");
+    expect(ROOM_SIGNAGE_TOKENS.VESTIBULE_PORTALS.ELEVATION_Y_M).toBe(3.55);
+    expect(ROOM_SIGNAGE_TOKENS.VESTIBULE_PORTALS.HEIGHT_M).toBe(0.67);
+    expect(ROOM_SIGNAGE_TOKENS.VESTIBULE_PORTALS.FONT_SIZE_PX).toBe(91);
+    expect(ROOM_SIGNAGE_TOKENS.VESTIBULE_PORTALS.CANVAS_HEIGHT).toBe(268);
 
     const wixarikaRoom = ExhibitRoomBuilder.mountRoom(scene, RoomId.WIXARIKA, "vr");
     expect(wixarikaRoom.querySelector("#cv-vestibule-portals-canopy")).toBeNull();
@@ -514,13 +519,21 @@ describe("ExhibitRoomBuilder Lifecycle", () => {
       const cultureRoom = ExhibitRoomBuilder.mountRoom(scene, roomId, "vr");
       const canopy = cultureRoom.querySelector("#cv-room-entrance-canopy");
       expect(canopy).not.toBeNull();
-      expect(canopy?.getAttribute("position")).toBe("0 3.45 -2.25");
+      expect(canopy?.getAttribute("position")).toBe("0 2.9 -2.25");
       expect(canopy?.getAttribute("rotation")).toBe("30 0 0");
+      expect(ROOM_SIGNAGE_TOKENS.CULTURE_ENTRANCE.ELEVATION_Y_M).toBe(2.9);
+      expect(ROOM_SIGNAGE_TOKENS.CULTURE_ENTRANCE.HEIGHT_M).toBe(0.72);
+      expect(ROOM_SIGNAGE_TOKENS.CULTURE_ENTRANCE.FONT_SIZE_PX).toBe(91);
+      expect(ROOM_SIGNAGE_TOKENS.CULTURE_ENTRANCE.CANVAS_HEIGHT).toBe(268);
+      expect(ROOM_SIGNAGE_TOKENS.CULTURE_ENTRANCE.SUSPENSION_ROD_HEIGHT_M).toBe(1.4);
       expect(canopy?.classList.contains("clickable")).toBe(false);
       expect(canopy?.querySelectorAll(".clickable")).toHaveLength(0);
       expect(canopy?.querySelector("[cv-canvas-text]")?.getAttribute("value")).toBe(
         expectedTitle,
       );
+      expect(
+        canopy?.querySelector("[cv-canvas-text]")?.getAttribute("cv-canvas-text"),
+      ).toContain("fontSizePx: 91");
     }
   });
 

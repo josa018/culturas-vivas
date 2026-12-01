@@ -1,7 +1,10 @@
 import { computeContainDimensions } from "../aspect-ratio";
 import { estimateBillboardContentHeightPx } from "../canvas-text-renderer";
 import {
+  computeCenteredMediaCenterY,
+  computeSplitControlBarLayout,
   computeStandCloseButtonPosition,
+  computeStandFrameLayout,
   computeVideoBadgePosition,
 } from "../media-stand-layout";
 import {
@@ -13,8 +16,10 @@ import {
   ROOM_CENTER_COORDINATE,
   ROOM_LAYOUT_TOKENS,
   STAND_ANIMATION_TOKENS,
+  STAND_CONTROLS_WAKE_EVENT,
   STAND_DICTIONARY,
   STAND_DIMENSIONS,
+  STAND_MEDIA_WAKE_EVENT,
   STATION_ARCHITECTURE_TOKENS,
   type Vector3D,
 } from "../constants";
@@ -59,23 +64,31 @@ const STAND_VISUAL_TOKENS = {
   TEXT_MUTED: "#CBD5E1",
   OVERLAY_BG_COLOR: "#0B0F17",
   OVERLAY_BG_OPACITY: 0.78,
+  CONTROLS_DIM_OPACITY: 0.25,
   CLOSE_BG_COLOR: "#ef4444",
   CONTROL_BG_COLOR: "#283548",
   CONTROL_TEXT_COLOR: "#f8fafc",
   COUNTER_TEXT_COLOR: "#EDE8DF",
   HEADER_TEXT_WIDTH_M: 1.2,
-  HEADER_TEXT_HEIGHT_M: 0.14,
-  HEADER_TEXT_FONT_PX: 68,
+  HEADER_TEXT_HEIGHT_M: 0.168,
+  HEADER_TEXT_FONT_PX: 82,
   HEADER_TEXT_POS: `0 ${STAND_DIMENSIONS.HEADER_OFFSET_Y_M} 0.03`,
-  COUNTER_WIDTH_M: 0.24,
-  COUNTER_HEIGHT_M: 0.1,
-  COUNTER_CANVAS_WIDTH: 288,
+  BUTTON_GLYPH_FONT_PX: 76,
+  EMPTY_PLACEHOLDER_WIDTH_M: 1.4,
+  EMPTY_PLACEHOLDER_HEIGHT_M: 0.312,
+  EMPTY_PLACEHOLDER_FONT_PX: 77,
+  EMPTY_PLACEHOLDER_CANVAS_WIDTH: 896,
+  EMPTY_PLACEHOLDER_CANVAS_HEIGHT: 200,
+  COUNTER_WIDTH_M: 0.28,
+  COUNTER_HEIGHT_M: 0.12,
+  COUNTER_FONT_PX: 64,
+  COUNTER_CANVAS_WIDTH: 280,
   COUNTER_CANVAS_HEIGHT: 120,
-  PREV_BTN_X: -0.46,
-  COUNTER_X: -0.26,
-  NEXT_BTN_X: -0.06,
-  PLAY_BTN_X: 0.26,
-  MUTE_BTN_X: 0.44,
+  PREV_BTN_X: -0.68,
+  COUNTER_X: STAND_DIMENSIONS.COUNTER_MULTI_X_M,
+  NEXT_BTN_X: -0.24,
+  PLAY_BTN_X: 0.51,
+  MUTE_BTN_X: 0.68,
   MEDIA_GROUP_POS: `0 0 ${STAND_ANIMATION_TOKENS.MEDIA_RECESS_Z_M}`,
   ROTATION_RAD_TO_DEG: 180 / Math.PI,
 } as const;
@@ -120,6 +133,9 @@ export interface MediaStandComponentInstance {
   panelDelayTimer: ReturnType<typeof setTimeout> | null;
   panelSettleTimer: ReturnType<typeof setTimeout> | null;
   hidePanelTimer: ReturnType<typeof setTimeout> | null;
+  controlsDimTimer: ReturnType<typeof setTimeout> | null;
+  isControlsDimmed: boolean;
+  isHoveringControls: boolean;
   panelInCompleteHandler: (() => void) | null;
   panelOutCompleteHandler: (() => void) | null;
   resolvedBillboardContentKey: string | null;
@@ -146,8 +162,12 @@ interface StandDomElements {
   emptyPlaceholder: HTMLElement;
   leftPlane: HTMLElement;
   rightPlane: HTMLElement;
-  controlBar: HTMLElement;
-  overlayBackdrop: HTMLElement;
+  controlBarLeft: HTMLElement;
+  overlayBackdropLeft: HTMLElement;
+  reticleWakeLeft: HTMLElement;
+  controlBarRight: HTMLElement;
+  overlayBackdropRight: HTMLElement;
+  reticleWakeRight: HTMLElement;
   prevBtn: HTMLElement;
   counterText: HTMLElement;
   nextBtn: HTMLElement;
@@ -224,7 +244,7 @@ function createControlButton(
     baseline: "middle",
     width: STAND_DIMENSIONS.CONTROL_BTN_SIZE_M * 0.85,
     height: STAND_DIMENSIONS.CONTROL_BTN_SIZE_M * 0.85,
-    fontSizePx: 64,
+    fontSizePx: STAND_VISUAL_TOKENS.BUTTON_GLYPH_FONT_PX,
     fontWeight: "700",
     canvasWidth: 128,
     canvasHeight: 128,
@@ -307,19 +327,9 @@ function buildStandDom(
   categoryLabel: string,
   staticSingle: boolean = false,
 ): StandDomElements {
-  const maxMediaWidth = staticSingle
-    ? STAND_DIMENSIONS.STATIC_MAX_MEDIA_WIDTH_M
-    : STAND_DIMENSIONS.MAX_MEDIA_WIDTH_M;
-  const maxMediaHeight = staticSingle
-    ? STAND_DIMENSIONS.STATIC_MAX_MEDIA_HEIGHT_M
-    : STAND_DIMENSIONS.MAX_MEDIA_HEIGHT_M;
-  const frameOffsetY = staticSingle ? STAND_DIMENSIONS.STATIC_FRAME_OFFSET_Y_M : 0;
-  const frameWidth = Number(
-    (maxMediaWidth + STAND_DIMENSIONS.FRAME_PADDING_M * 2).toFixed(3),
-  );
-  const frameHeight = Number(
-    (maxMediaHeight + STAND_DIMENSIONS.FRAME_PADDING_M * 2).toFixed(3),
-  );
+  const frameLayout = computeStandFrameLayout(staticSingle);
+  const { maxMediaWidth, maxMediaHeight, frameWidth, frameHeight } = frameLayout;
+  const frameOffsetY = frameLayout.frameCenterY;
 
   const frame = document.createElement("a-box");
   frame.setAttribute("class", "cv-stand-frame");
@@ -457,12 +467,12 @@ function buildStandDom(
     align: "center",
     baseline: "middle",
     color: STAND_VISUAL_TOKENS.TEXT_PRIMARY,
-    width: 1.4,
-    height: 0.26,
-    fontSizePx: 64,
+    width: STAND_VISUAL_TOKENS.EMPTY_PLACEHOLDER_WIDTH_M,
+    height: STAND_VISUAL_TOKENS.EMPTY_PLACEHOLDER_HEIGHT_M,
+    fontSizePx: STAND_VISUAL_TOKENS.EMPTY_PLACEHOLDER_FONT_PX,
     fontWeight: "600",
-    canvasWidth: 896,
-    canvasHeight: 166,
+    canvasWidth: STAND_VISUAL_TOKENS.EMPTY_PLACEHOLDER_CANVAS_WIDTH,
+    canvasHeight: STAND_VISUAL_TOKENS.EMPTY_PLACEHOLDER_CANVAS_HEIGHT,
     maxLines: 2,
     position: `0 ${frameOffsetY} 0.03`,
     visible: "false",
@@ -472,7 +482,7 @@ function buildStandDom(
   mediaGroup.setAttribute("class", "cv-stand-media-group");
   mediaGroup.setAttribute(
     "position",
-    `0 ${frameOffsetY} ${STAND_ANIMATION_TOKENS.MEDIA_RECESS_Z_M}`,
+    `0 ${staticSingle ? frameOffsetY : 0} ${STAND_ANIMATION_TOKENS.MEDIA_RECESS_Z_M}`,
   );
   mediaGroup.setAttribute("cv-interactive-feedback", "hoverScale: 1.03; hoverZLift: 0.02");
 
@@ -482,28 +492,74 @@ function buildStandDom(
 
   mediaGroup.append(leftPlane, rightPlane, loadingSpinner, videoBadge);
 
-  const controlBar = document.createElement("a-entity");
-  controlBar.setAttribute("class", "cv-stand-control-bar");
-  controlBar.setAttribute(
+  const createOverlayBackdropPlane = (
+    className: string,
+    widthM: number,
+    centerX: number,
+  ): HTMLElement => {
+    const backdrop = document.createElement("a-plane");
+    backdrop.setAttribute("class", className);
+    backdrop.setAttribute("width", String(widthM));
+    backdrop.setAttribute("height", String(STAND_DIMENSIONS.OVERLAY_BACKDROP_HEIGHT_M));
+    backdrop.setAttribute(
+      "geometry",
+      `primitive: plane; width: ${widthM}; height: ${STAND_DIMENSIONS.OVERLAY_BACKDROP_HEIGHT_M}`,
+    );
+    backdrop.setAttribute("position", `${centerX} 0 -0.01`);
+    backdrop.setAttribute(
+      "material",
+      `shader: flat; color: ${STAND_VISUAL_TOKENS.OVERLAY_BG_COLOR}; opacity: ${STAND_VISUAL_TOKENS.OVERLAY_BG_OPACITY}; transparent: true; depthWrite: false; toneMapped: false`,
+    );
+    return backdrop;
+  };
+
+  const createReticleWakePlane = (
+    className: string,
+    widthM: number,
+    centerX: number,
+  ): HTMLElement => {
+    const wakePlane = document.createElement("a-plane");
+    wakePlane.setAttribute("class", className);
+    wakePlane.setAttribute("data-reticle-wake", "true");
+    wakePlane.setAttribute("width", String(widthM));
+    wakePlane.setAttribute("height", String(STAND_DIMENSIONS.RETICLE_WAKE_HEIGHT_M));
+    wakePlane.setAttribute(
+      "geometry",
+      `primitive: plane; width: ${widthM}; height: ${STAND_DIMENSIONS.RETICLE_WAKE_HEIGHT_M}`,
+    );
+    wakePlane.setAttribute(
+      "position",
+      `${centerX} 0 ${STAND_DIMENSIONS.RETICLE_WAKE_Z_OFFSET_M}`,
+    );
+    wakePlane.setAttribute(
+      "material",
+      "shader: flat; opacity: 0; transparent: true; depthWrite: false",
+    );
+    return wakePlane;
+  };
+
+  const controlBarLeft = document.createElement("a-entity");
+  controlBarLeft.setAttribute("class", "cv-stand-control-bar-left");
+  controlBarLeft.setAttribute(
     "position",
     `0 ${STAND_DIMENSIONS.CONTROL_BAR_OFFSET_Y} ${STAND_DIMENSIONS.CONTROL_BAR_Z_OFFSET_M}`,
   );
-  controlBar.setAttribute("visible", "false");
+  controlBarLeft.setAttribute("visible", "false");
 
-  const overlayBackdrop = document.createElement("a-plane");
-  overlayBackdrop.setAttribute("class", "cv-stand-overlay-backdrop");
-  overlayBackdrop.setAttribute(
-    "width",
-    String(STAND_DIMENSIONS.OVERLAY_BACKDROP_WIDTH_M),
+  const overlayBackdropLeft = createOverlayBackdropPlane(
+    "cv-stand-overlay-backdrop-left",
+    STAND_DIMENSIONS.OVERLAY_LEFT_MULTI_WIDTH_M,
+    STAND_DIMENSIONS.OVERLAY_LEFT_MULTI_X_M,
   );
-  overlayBackdrop.setAttribute(
-    "height",
-    String(STAND_DIMENSIONS.OVERLAY_BACKDROP_HEIGHT_M),
-  );
-  overlayBackdrop.setAttribute("position", "0 0 -0.01");
-  overlayBackdrop.setAttribute(
-    "material",
-    `shader: flat; color: ${STAND_VISUAL_TOKENS.OVERLAY_BG_COLOR}; opacity: ${STAND_VISUAL_TOKENS.OVERLAY_BG_OPACITY}; transparent: true; depthWrite: false; toneMapped: false`,
+  const reticleWakeLeft = createReticleWakePlane(
+    "cv-stand-reticle-wake-left",
+    Number(
+      (
+        STAND_DIMENSIONS.OVERLAY_LEFT_MULTI_WIDTH_M +
+        STAND_DIMENSIONS.RETICLE_WAKE_PAD_X_M
+      ).toFixed(3),
+    ),
+    STAND_DIMENSIONS.OVERLAY_LEFT_MULTI_X_M,
   );
 
   const prevBtn = createControlButton(
@@ -521,7 +577,7 @@ function buildStandDom(
     color: STAND_VISUAL_TOKENS.COUNTER_TEXT_COLOR,
     width: STAND_VISUAL_TOKENS.COUNTER_WIDTH_M,
     height: STAND_VISUAL_TOKENS.COUNTER_HEIGHT_M,
-    fontSizePx: 54,
+    fontSizePx: STAND_VISUAL_TOKENS.COUNTER_FONT_PX,
     fontWeight: "700",
     canvasWidth: STAND_VISUAL_TOKENS.COUNTER_CANVAS_WIDTH,
     canvasHeight: STAND_VISUAL_TOKENS.COUNTER_CANVAS_HEIGHT,
@@ -536,6 +592,40 @@ function buildStandDom(
     STAND_VISUAL_TOKENS.CONTROL_BG_COLOR,
     STAND_VISUAL_TOKENS.CONTROL_TEXT_COLOR,
   );
+
+  controlBarLeft.append(
+    reticleWakeLeft,
+    overlayBackdropLeft,
+    prevBtn,
+    counterText,
+    nextBtn,
+  );
+
+  const controlBarRight = document.createElement("a-entity");
+  controlBarRight.setAttribute("class", "cv-stand-control-bar-right");
+  controlBarRight.setAttribute(
+    "position",
+    `0 ${STAND_DIMENSIONS.CONTROL_BAR_OFFSET_Y} ${STAND_DIMENSIONS.CONTROL_BAR_Z_OFFSET_M}`,
+  );
+  controlBarRight.setAttribute("visible", "false");
+
+  const overlayBackdropRight = createOverlayBackdropPlane(
+    "cv-stand-overlay-backdrop-right",
+    STAND_DIMENSIONS.OVERLAY_RIGHT_WIDTH_M,
+    STAND_DIMENSIONS.OVERLAY_RIGHT_X_M,
+  );
+  overlayBackdropRight.setAttribute("visible", "false");
+  const reticleWakeRight = createReticleWakePlane(
+    "cv-stand-reticle-wake-right",
+    Number(
+      (
+        STAND_DIMENSIONS.OVERLAY_RIGHT_WIDTH_M +
+        STAND_DIMENSIONS.RETICLE_WAKE_PAD_X_M
+      ).toFixed(3),
+    ),
+    STAND_DIMENSIONS.OVERLAY_RIGHT_X_M,
+  );
+
   const playBtn = createControlButton(
     "cv-stand-play-btn",
     STAND_DICTIONARY.PAUSE_ICON,
@@ -561,34 +651,9 @@ function buildStandDom(
   );
   closeBtn.setAttribute("position", `${closePos.x} ${closePos.y} ${closePos.z}`);
 
-  const reticleWakeBand = document.createElement("a-plane");
-  reticleWakeBand.setAttribute("class", "cv-stand-reticle-wake");
-  reticleWakeBand.setAttribute("data-reticle-wake", "true");
-  reticleWakeBand.setAttribute(
-    "width",
-    String(
-      frameWidth + STAND_DIMENSIONS.RETICLE_WAKE_PAD_X_M,
-    ),
-  );
-  reticleWakeBand.setAttribute(
-    "height",
-    String(STAND_DIMENSIONS.RETICLE_WAKE_HEIGHT_M),
-  );
-  reticleWakeBand.setAttribute(
-    "position",
-    `0 0 ${STAND_DIMENSIONS.RETICLE_WAKE_Z_OFFSET_M}`,
-  );
-  reticleWakeBand.setAttribute(
-    "material",
-    "shader: flat; opacity: 0; transparent: true; depthWrite: false",
-  );
-
-  controlBar.append(
-    reticleWakeBand,
-    overlayBackdrop,
-    prevBtn,
-    counterText,
-    nextBtn,
+  controlBarRight.append(
+    reticleWakeRight,
+    overlayBackdropRight,
     playBtn,
     muteBtn,
   );
@@ -656,7 +721,8 @@ function buildStandDom(
     closeBtn,
     emptyPlaceholder,
     mediaGroup,
-    controlBar,
+    controlBarLeft,
+    controlBarRight,
     billboard,
     contactShadow,
   );
@@ -672,8 +738,12 @@ function buildStandDom(
     emptyPlaceholder,
     leftPlane,
     rightPlane,
-    controlBar,
-    overlayBackdrop,
+    controlBarLeft,
+    overlayBackdropLeft,
+    reticleWakeLeft,
+    controlBarRight,
+    overlayBackdropRight,
+    reticleWakeRight,
     prevBtn,
     counterText,
     nextBtn,
@@ -806,7 +876,7 @@ export function createMediaStandComponentDefinition(
       Math.max(0.18, cardHeight - STAND_DIMENSIONS.BILLBOARD_FRAME_PAD_M).toFixed(3),
     );
     const centerY = Number(
-      (STAND_DIMENSIONS.BILLBOARD_TOP_Y_M - cardHeight / 2).toFixed(3),
+      (STAND_DIMENSIONS.BILLBOARD_TOP_Y_M - cardHeight / 2).toFixed(4),
     );
     // Sync both geometry and mapped height attribute immediately so repeated updates never lag via MutationObserver.
     const bgWidthAttr = Number(els.billboardBg.getAttribute("width"));
@@ -843,9 +913,15 @@ export function createMediaStandComponentDefinition(
       els.loadingSpinner.setAttribute("visible", "false");
       els.leftPlane.setAttribute("visible", "false");
       els.rightPlane.setAttribute("visible", "false");
+      els.leftPlane.removeAttribute("data-stand-media-wake");
+      els.rightPlane.removeAttribute("data-stand-media-wake");
       setToggleClass(els.leftPlane, "clickable", false);
-      setToggleClass(els.controlBar, "clickable", false);
-      els.controlBar.setAttribute("visible", "false");
+      setToggleClass(els.controlBarLeft, "clickable", false);
+      setToggleClass(els.controlBarRight, "clickable", false);
+      els.controlBarLeft.setAttribute("visible", "false");
+      els.overlayBackdropLeft.setAttribute("visible", "false");
+      els.controlBarRight.setAttribute("visible", "false");
+      els.overlayBackdropRight.setAttribute("visible", "false");
       els.billboard.setAttribute("visible", "false");
 
       for (const btn of [
@@ -877,35 +953,50 @@ export function createMediaStandComponentDefinition(
       String(isInspecting && isVideo && instance.isLoadingVideo),
     );
 
-    const maxMediaWidth = staticSingle
-      ? STAND_DIMENSIONS.STATIC_MAX_MEDIA_WIDTH_M
-      : STAND_DIMENSIONS.MAX_MEDIA_WIDTH_M;
-    const maxMediaHeight = staticSingle
-      ? STAND_DIMENSIONS.STATIC_MAX_MEDIA_HEIGHT_M
-      : STAND_DIMENSIONS.MAX_MEDIA_HEIGHT_M;
+    const frameLayout = computeStandFrameLayout(staticSingle);
     const dims = computeContainDimensions(
       item.width ?? 0,
       item.height ?? 0,
-      maxMediaWidth,
-      maxMediaHeight,
+      frameLayout.maxMediaWidth,
+      frameLayout.maxMediaHeight,
+    );
+    const mediaCenterY = staticSingle
+      ? 0
+      : computeCenteredMediaCenterY(
+          frameLayout.cavityTopY,
+          frameLayout.cavityBottomY,
+        );
+
+    els.loadingSpinner.setAttribute(
+      "position",
+      `0 ${mediaCenterY} ${STAND_VISUAL_TOKENS.SPINNER_Z_OFFSET}`,
     );
 
     const badgePos = computeVideoBadgePosition(dims.width, dims.height);
     els.videoBadge.setAttribute(
       "position",
-      `${badgePos.x} ${badgePos.y} ${badgePos.z}`,
+      `${badgePos.x} ${Number((mediaCenterY + badgePos.y).toFixed(3))} ${badgePos.z}`,
     );
 
     const stereoLeft = `eye: LEFT; isHalfSBS: ${effectiveHalfSBS}; viewMode: ${instance.data.viewMode}`;
     const stereoRight = `eye: RIGHT; isHalfSBS: ${effectiveHalfSBS}; viewMode: ${instance.data.viewMode}`;
 
     applyMediaPlaneGeometry(els.leftPlane, dims.width, dims.height);
+    els.leftPlane.setAttribute("position", `0 ${mediaCenterY} 0`);
     els.leftPlane.setAttribute("cv-stereo-media", stereoLeft);
     els.leftPlane.setAttribute("visible", "true");
     setToggleClass(els.leftPlane, "clickable", !isInspecting);
+    if (isInspecting && !staticSingle) {
+      els.leftPlane.setAttribute("data-stand-media-wake", "true");
+      els.rightPlane.setAttribute("data-stand-media-wake", "true");
+    } else {
+      els.leftPlane.removeAttribute("data-stand-media-wake");
+      els.rightPlane.removeAttribute("data-stand-media-wake");
+    }
 
     const showRightPlane = effectiveHalfSBS && isVR;
     applyMediaPlaneGeometry(els.rightPlane, dims.width, dims.height);
+    els.rightPlane.setAttribute("position", `0 ${mediaCenterY} 0`);
     els.rightPlane.setAttribute("cv-stereo-media", stereoRight);
     els.rightPlane.setAttribute("visible", String(showRightPlane));
 
@@ -919,19 +1010,48 @@ export function createMediaStandComponentDefinition(
 
     const showOverlayBar = !staticSingle;
     const showCarouselArrows = showOverlayBar && instance.carousel.getCount() > 1;
-    els.controlBar.setAttribute("visible", String(showOverlayBar));
+    const showVideoControls = isInspecting && isVideo && !staticSingle;
+    const splitLayout = computeSplitControlBarLayout(
+      showCarouselArrows,
+      showVideoControls,
+    );
+
+    els.controlBarLeft.setAttribute("visible", String(showOverlayBar));
+    els.overlayBackdropLeft.setAttribute("visible", String(showOverlayBar));
     if (showOverlayBar) {
-      els.controlBar.setAttribute("scale", INSPECTION_TIMINGS.PANEL_VISIBLE_SCALE);
+      els.controlBarLeft.setAttribute("scale", INSPECTION_TIMINGS.PANEL_VISIBLE_SCALE);
+      els.overlayBackdropLeft.setAttribute("width", String(splitLayout.leftBackdropWidth));
+      els.overlayBackdropLeft.setAttribute(
+        "geometry",
+        `primitive: plane; width: ${splitLayout.leftBackdropWidth}; height: ${STAND_DIMENSIONS.OVERLAY_BACKDROP_HEIGHT_M}`,
+      );
+      els.overlayBackdropLeft.setAttribute(
+        "position",
+        `${splitLayout.leftBackdropX} 0 -0.01`,
+      );
+      const wakeLeftWidth = Number(
+        (splitLayout.leftBackdropWidth + STAND_DIMENSIONS.RETICLE_WAKE_PAD_X_M).toFixed(3),
+      );
+      els.reticleWakeLeft.setAttribute("width", String(wakeLeftWidth));
+      els.reticleWakeLeft.setAttribute(
+        "geometry",
+        `primitive: plane; width: ${wakeLeftWidth}; height: ${STAND_DIMENSIONS.RETICLE_WAKE_HEIGHT_M}`,
+      );
+      els.reticleWakeLeft.setAttribute(
+        "position",
+        `${splitLayout.leftBackdropX} 0 ${STAND_DIMENSIONS.RETICLE_WAKE_Z_OFFSET_M}`,
+      );
     }
     els.counterText.setAttribute("visible", String(showOverlayBar));
     if (showOverlayBar) {
+      els.counterText.setAttribute("position", `${splitLayout.counterX} 0 0.02`);
       setCanvasTextElement(els.counterText, {
         mode: "label",
         value: instance.carousel.getCounterLabel(),
         align: "center",
         baseline: "middle",
         color: STAND_VISUAL_TOKENS.COUNTER_TEXT_COLOR,
-        fontSizePx: 54,
+        fontSizePx: STAND_VISUAL_TOKENS.COUNTER_FONT_PX,
         fontWeight: "700",
         canvasWidth: STAND_VISUAL_TOKENS.COUNTER_CANVAS_WIDTH,
         canvasHeight: STAND_VISUAL_TOKENS.COUNTER_CANVAS_HEIGHT,
@@ -950,11 +1070,15 @@ export function createMediaStandComponentDefinition(
     setToggleClass(els.nextBtn, "clickable", isInspecting && showCarouselArrows);
     setToggleClass(els.closeBtn, "clickable", isInspecting);
 
-    const showVideoControls = isInspecting && isVideo;
-    els.playBtn.setAttribute("visible", String(showVideoControls));
-    els.muteBtn.setAttribute("visible", String(showVideoControls));
-    setToggleClass(els.playBtn, "clickable", showVideoControls);
-    setToggleClass(els.muteBtn, "clickable", showVideoControls);
+    els.controlBarRight.setAttribute("visible", String(splitLayout.showRightCluster));
+    els.overlayBackdropRight.setAttribute("visible", String(splitLayout.showRightCluster));
+    if (splitLayout.showRightCluster) {
+      els.controlBarRight.setAttribute("scale", INSPECTION_TIMINGS.PANEL_VISIBLE_SCALE);
+    }
+    els.playBtn.setAttribute("visible", String(splitLayout.showRightCluster));
+    els.muteBtn.setAttribute("visible", String(splitLayout.showRightCluster));
+    setToggleClass(els.playBtn, "clickable", splitLayout.showRightCluster);
+    setToggleClass(els.muteBtn, "clickable", splitLayout.showRightCluster);
 
     const playLabelEl = els.playBtn.querySelector<HTMLElement>(
       ".cv-stand-play-btn-label",
@@ -968,7 +1092,7 @@ export function createMediaStandComponentDefinition(
         align: "center",
         baseline: "middle",
         color: STAND_VISUAL_TOKENS.CONTROL_TEXT_COLOR,
-        fontSizePx: 64,
+        fontSizePx: STAND_VISUAL_TOKENS.BUTTON_GLYPH_FONT_PX,
         fontWeight: "700",
         canvasWidth: 128,
         canvasHeight: 128,
@@ -987,7 +1111,7 @@ export function createMediaStandComponentDefinition(
         align: "center",
         baseline: "middle",
         color: STAND_VISUAL_TOKENS.CONTROL_TEXT_COLOR,
-        fontSizePx: 64,
+        fontSizePx: STAND_VISUAL_TOKENS.BUTTON_GLYPH_FONT_PX,
         fontWeight: "700",
         canvasWidth: 128,
         canvasHeight: 128,
@@ -1119,9 +1243,128 @@ export function createMediaStandComponentDefinition(
     );
   }
 
+  function clearControlsDimTimer(instance: MediaStandComponentInstance): void {
+    if (instance.controlsDimTimer !== null) {
+      clearTimeout(instance.controlsDimTimer);
+      instance.controlsDimTimer = null;
+    }
+  }
+
+  function applyCanvasLabelOpacity(labelEl: Element | null, opacity: number): void {
+    if (!labelEl) {
+      return;
+    }
+    // Store opacity in data-opacity + Three.js mesh material instead of rewriting A-Frame `material` string,
+    // because updating `material` without `src` clears cv-canvas-text's CanvasTexture map (white/grey solid quad).
+    labelEl.setAttribute("data-opacity", String(opacity));
+    const mesh = (
+      labelEl as unknown as {
+        getObject3D?: (type: string) => {
+          material?: {
+            opacity?: number;
+            transparent?: boolean;
+            toneMapped?: boolean;
+            needsUpdate?: boolean;
+          };
+        } | null;
+      }
+    ).getObject3D?.("mesh");
+    if (mesh?.material) {
+      mesh.material.opacity = opacity;
+      mesh.material.transparent = true;
+      mesh.material.toneMapped = false;
+      mesh.material.needsUpdate = true;
+    }
+  }
+
+  function applyOverlaidControlsDimState(
+    instance: MediaStandComponentInstance,
+    dimmed: boolean,
+  ): void {
+    instance.isControlsDimmed = dimmed;
+    instance.el.setAttribute("data-controls-dimmed", String(dimmed));
+    const els = instance.elements;
+    if (!els) {
+      return;
+    }
+    const opacity = dimmed ? STAND_VISUAL_TOKENS.CONTROLS_DIM_OPACITY : 1;
+    const isTransparent = opacity < 1;
+    const backdropOpacity = Number(
+      (STAND_VISUAL_TOKENS.OVERLAY_BG_OPACITY * opacity).toFixed(3),
+    );
+    for (const backdrop of [els.overlayBackdropLeft, els.overlayBackdropRight]) {
+      backdrop.setAttribute(
+        "material",
+        `shader: flat; color: ${STAND_VISUAL_TOKENS.OVERLAY_BG_COLOR}; opacity: ${backdropOpacity}; transparent: true; depthWrite: false; toneMapped: false`,
+      );
+    }
+    const btnMaterial = `shader: lambert; color: ${STAND_VISUAL_TOKENS.CONTROL_BG_COLOR}; opacity: ${opacity}; transparent: ${isTransparent}; depthWrite: ${!isTransparent}`;
+    for (const btn of [els.prevBtn, els.nextBtn, els.playBtn, els.muteBtn]) {
+      btn.setAttribute("material", btnMaterial);
+      const mesh = (
+        btn as unknown as {
+          getObject3D?: (type: string) => {
+            material?: {
+              opacity?: number;
+              transparent?: boolean;
+              depthWrite?: boolean;
+              needsUpdate?: boolean;
+            };
+          } | null;
+        }
+      ).getObject3D?.("mesh");
+      if (mesh?.material) {
+        mesh.material.opacity = opacity;
+        mesh.material.transparent = isTransparent;
+        mesh.material.depthWrite = !isTransparent;
+        mesh.material.needsUpdate = true;
+      }
+      applyCanvasLabelOpacity(btn.querySelector("[cv-canvas-text]"), opacity);
+    }
+    applyCanvasLabelOpacity(els.counterText, opacity);
+  }
+
+  function scheduleControlsDim(
+    instance: MediaStandComponentInstance,
+    epoch: number,
+  ): void {
+    clearControlsDimTimer(instance);
+    if (
+      instance.localState !== InspectionState.INSPECTING ||
+      isStaticSingleStand(instance) ||
+      instance.isHoveringControls
+    ) {
+      return;
+    }
+    instance.controlsDimTimer = setTimeout(() => {
+      instance.controlsDimTimer = null;
+      if (
+        instance.transitionEpoch !== epoch ||
+        instance.localState !== InspectionState.INSPECTING ||
+        instance.isHoveringControls ||
+        !instance.elements
+      ) {
+        return;
+      }
+      applyOverlaidControlsDimState(instance, true);
+    }, STAND_ANIMATION_TOKENS.CONTROLS_DIM_DELAY_MS);
+  }
+
+  function wakeStandControls(
+    instance: MediaStandComponentInstance,
+    restartTimer: boolean,
+  ): void {
+    applyOverlaidControlsDimState(instance, false);
+    clearControlsDimTimer(instance);
+    if (restartTimer) {
+      scheduleControlsDim(instance, instance.transitionEpoch);
+    }
+  }
+
   function clearPendingStandTransitions(
     instance: MediaStandComponentInstance,
   ): void {
+    clearControlsDimTimer(instance);
     if (instance.panelDelayTimer !== null) {
       clearTimeout(instance.panelDelayTimer);
       instance.panelDelayTimer = null;
@@ -1249,8 +1492,8 @@ export function createMediaStandComponentDefinition(
       els.billboard.removeAttribute("animation__panel_out");
       els.billboard.setAttribute("visible", "false");
     } else {
-      els.controlBar.setAttribute("scale", INSPECTION_TIMINGS.PANEL_VISIBLE_SCALE);
-      els.controlBar.setAttribute("visible", "true");
+      els.controlBarLeft.setAttribute("scale", INSPECTION_TIMINGS.PANEL_VISIBLE_SCALE);
+      els.controlBarLeft.setAttribute("visible", "true");
     }
     if (!isAFrameActive()) {
       for (const panel of panels) {
@@ -1327,8 +1570,8 @@ export function createMediaStandComponentDefinition(
       els.billboard.removeAttribute("animation__panel_out");
       els.billboard.setAttribute("visible", "false");
     } else if (!instance.carousel.isEmpty()) {
-      els.controlBar.setAttribute("scale", INSPECTION_TIMINGS.PANEL_VISIBLE_SCALE);
-      els.controlBar.setAttribute("visible", "true");
+      els.controlBarLeft.setAttribute("scale", INSPECTION_TIMINGS.PANEL_VISIBLE_SCALE);
+      els.controlBarLeft.setAttribute("visible", "true");
     }
 
     const panelOutAttr = `property: scale; from: ${INSPECTION_TIMINGS.PANEL_VISIBLE_SCALE}; to: ${INSPECTION_TIMINGS.PANEL_HIDDEN_SCALE}; dur: ${INSPECTION_TIMINGS.PANEL_EXIT_DURATION_MS}; easing: ${INSPECTION_TIMINGS.PANEL_EXIT_EASING}`;
@@ -1419,6 +1662,9 @@ export function createMediaStandComponentDefinition(
       this.panelDelayTimer = null;
       this.panelSettleTimer = null;
       this.hidePanelTimer = null;
+      this.controlsDimTimer = null;
+      this.isControlsDimmed = false;
+      this.isHoveringControls = false;
       this.panelInCompleteHandler = null;
       this.panelOutCompleteHandler = null;
       this.resolvedBillboardContentKey = null;
@@ -1430,6 +1676,7 @@ export function createMediaStandComponentDefinition(
         this.data.label,
         isStaticSingleStand(this),
       );
+      applyOverlaidControlsDimState(this, false);
 
       const bindClick = (el: HTMLElement, handler: () => void) => {
         const listener = (evt: Event) => {
@@ -1485,6 +1732,79 @@ export function createMediaStandComponentDefinition(
         }
       });
 
+      const onControlsWakeEvent = (evt: Event) => {
+        if (this.localState !== InspectionState.INSPECTING) {
+          return;
+        }
+        const active = Boolean(
+          (evt as CustomEvent<{ active?: boolean }>).detail?.active,
+        );
+        this.isHoveringControls = active;
+        if (active) {
+          wakeStandControls(this, false);
+        } else {
+          scheduleControlsDim(this, this.transitionEpoch);
+        }
+      };
+      for (const bar of [
+        this.elements.controlBarLeft,
+        this.elements.controlBarRight,
+      ]) {
+        bar.addEventListener(STAND_CONTROLS_WAKE_EVENT, onControlsWakeEvent);
+        this.cleanupListeners.push(() =>
+          bar.removeEventListener(STAND_CONTROLS_WAKE_EVENT, onControlsWakeEvent),
+        );
+      }
+
+      const onHoverEnter = () => {
+        if (this.localState !== InspectionState.INSPECTING) {
+          return;
+        }
+        this.isHoveringControls = true;
+        wakeStandControls(this, false);
+      };
+      const onHoverLeave = () => {
+        if (this.localState !== InspectionState.INSPECTING) {
+          return;
+        }
+        this.isHoveringControls = false;
+        scheduleControlsDim(this, this.transitionEpoch);
+      };
+      for (const hoverEl of [
+        this.elements.prevBtn,
+        this.elements.nextBtn,
+        this.elements.playBtn,
+        this.elements.muteBtn,
+        this.elements.overlayBackdropLeft,
+        this.elements.overlayBackdropRight,
+        this.elements.reticleWakeLeft,
+        this.elements.reticleWakeRight,
+      ]) {
+        hoverEl.addEventListener("mouseenter", onHoverEnter);
+        hoverEl.addEventListener("mouseleave", onHoverLeave);
+        this.cleanupListeners.push(() => {
+          hoverEl.removeEventListener("mouseenter", onHoverEnter);
+          hoverEl.removeEventListener("mouseleave", onHoverLeave);
+        });
+      }
+
+      const onMediaWake = (evt: Event) => {
+        if (this.localState !== InspectionState.INSPECTING) {
+          return;
+        }
+        evt.stopPropagation();
+        wakeStandControls(this, true);
+      };
+      for (const plane of [
+        this.elements.leftPlane,
+        this.elements.rightPlane,
+      ]) {
+        plane.addEventListener(STAND_MEDIA_WAKE_EVENT, onMediaWake);
+        this.cleanupListeners.push(() =>
+          plane.removeEventListener(STAND_MEDIA_WAKE_EVENT, onMediaWake),
+        );
+      }
+
       const billboardResizeListener = (evt: Event) => {
         const detail = (evt as CustomEvent<{ height?: number }>).detail;
         if (this.elements && typeof detail?.height === "number" && Number.isFinite(detail.height) && detail.height > 0) {
@@ -1519,10 +1839,12 @@ export function createMediaStandComponentDefinition(
           }
           this.isLoadingVideo = false;
           this.isPlayingLiveVideo = false;
+          this.isHoveringControls = false;
           this.carousel.reset();
           this.localState = InspectionState.IDLE;
           restoreGalleryTransform(this);
           renderCarouselSlide(this);
+          applyOverlaidControlsDimState(this, false);
           animatePanelsExit(this, epoch);
         }
       });
@@ -1535,6 +1857,7 @@ export function createMediaStandComponentDefinition(
         ) {
           this.carousel.setMuted(videoCtrl.isMuted());
           renderCarouselSlide(this);
+          applyOverlaidControlsDimState(this, this.isControlsDimmed);
         }
       });
       if (unsubscribeVideoState) {
@@ -1594,10 +1917,12 @@ export function createMediaStandComponentDefinition(
       clearPendingStandTransitions(this);
       const epoch = ++this.transitionEpoch;
       this.localState = InspectionState.INSPECTING;
+      this.isHoveringControls = false;
       controller.completeFocus();
       getSharedSfxPlayer().play(SfxId.STAND_OPEN);
       moveStandToInspectionCenter(this, controller);
       renderCarouselSlide(this);
+      wakeStandControls(this, true);
       animatePanelsEntrance(this, epoch);
       prefetchNextSlideAsset(this);
       await syncSlideMediaPlayback(this);
@@ -1621,12 +1946,14 @@ export function createMediaStandComponentDefinition(
 
       this.isLoadingVideo = false;
       this.isPlayingLiveVideo = false;
+      this.isHoveringControls = false;
       this.carousel.reset();
       this.inspectionTargetPosition = null;
       this.localState = InspectionState.IDLE;
       getSharedSfxPlayer().play(SfxId.STAND_CLOSE);
       restoreGalleryTransform(this);
       renderCarouselSlide(this);
+      applyOverlaidControlsDimState(this, false);
       animatePanelsExit(this, epoch);
     },
 
@@ -1639,6 +1966,7 @@ export function createMediaStandComponentDefinition(
       this.carousel.next();
       getSharedSfxPlayer().play(SfxId.CAROUSEL_STEP);
       renderCarouselSlide(this);
+      wakeStandControls(this, true);
       triggerSlidePulse(this);
       prefetchNextSlideAsset(this);
       await syncSlideMediaPlayback(this);
@@ -1653,6 +1981,7 @@ export function createMediaStandComponentDefinition(
       this.carousel.prev();
       getSharedSfxPlayer().play(SfxId.CAROUSEL_STEP);
       renderCarouselSlide(this);
+      wakeStandControls(this, true);
       triggerSlidePulse(this);
       prefetchNextSlideAsset(this);
       await syncSlideMediaPlayback(this);
@@ -1667,6 +1996,7 @@ export function createMediaStandComponentDefinition(
       this.carousel.setPlaying(nowPlaying);
       this.carousel.setMuted(videoController.isMuted());
       renderCarouselSlide(this);
+      wakeStandControls(this, true);
     },
 
     toggleMute: function (this: MediaStandComponentInstance) {
@@ -1677,6 +2007,7 @@ export function createMediaStandComponentDefinition(
       const nowMuted = videoController.toggleMute();
       this.carousel.setMuted(nowMuted);
       renderCarouselSlide(this);
+      wakeStandControls(this, true);
     },
   };
 }

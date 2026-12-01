@@ -88,8 +88,14 @@ describe("A-Frame Inspectable Component", () => {
     expect(contentPlane?.getAttribute("cv-canvas-text")).toContain("color: #FDE68A");
     expect(contentPlane?.getAttribute("cv-canvas-text")).toContain("backgroundColor: #0f172a");
     expect(contentPlane?.getAttribute("cv-canvas-text")).toContain("canvasWidth: 1480");
+    expect(contentPlane?.getAttribute("cv-canvas-text")).toContain("canvasHeight: 680");
     expect(contentPlane?.getAttribute("cv-canvas-text")).toContain("titleRightReservePx: 140");
     expect(contentPlane?.getAttribute("cv-canvas-text")).toContain("autoHeight: true");
+    expect(EXHIBIT_DIMENSIONS.BILLBOARD_HEIGHT).toBe(0.76);
+    expect(EXHIBIT_DIMENSIONS.BILLBOARD_CONTENT_HEIGHT).toBe(0.68);
+    expect(
+      instance.returnBtnEl?.querySelector("[cv-canvas-text]")?.getAttribute("cv-canvas-text"),
+    ).toContain("fontSizePx: 76");
     const billboardPlane = instance.billboardEl?.querySelector("a-plane");
     const billboardPosY = Number((instance.billboardEl?.getAttribute("position") ?? "0 0 0").split(/\s+/)[1]);
     const billboardH = Number(billboardPlane?.getAttribute("height") ?? 0);

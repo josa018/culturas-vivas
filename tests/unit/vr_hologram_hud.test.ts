@@ -768,6 +768,68 @@ describe("VR Tap Trigger Pure Helpers & Component", () => {
     expect(targetClicks).toBe(0);
   });
 
+  it("emits cv-stand-media-wake instead of VR_TAP_HUD_TOGGLE_EVENT when tapping dimmed stand media in VR", () => {
+    const { scene, cursor } = setupTapScene();
+    const stand = document.createElement("a-entity");
+    stand.setAttribute("data-controls-dimmed", "true");
+    const mediaPlane = document.createElement("a-plane") as HTMLElement & {
+      object3D?: { el?: Element };
+    };
+    mediaPlane.setAttribute("data-stand-media-wake", "true");
+    mediaPlane.object3D = { el: mediaPlane };
+    stand.appendChild(mediaPlane);
+    scene.appendChild(stand);
+
+    let raycastHits: Array<{ object?: unknown }> = [{ object: mediaPlane.object3D }];
+    (
+      cursor as unknown as {
+        components?: {
+          raycaster?: {
+            raycaster?: {
+              intersectObjects: (objs: unknown[], recursive?: boolean) => Array<{ object?: unknown }>;
+            };
+          };
+        };
+      }
+    ).components!.raycaster = {
+      raycaster: {
+        intersectObjects: () => raycastHits,
+      },
+    };
+
+    let mediaWakeCount = 0;
+    let hudToggleCount = 0;
+    stand.addEventListener("cv-stand-media-wake", () => {
+      mediaWakeCount++;
+    });
+    scene.addEventListener(VR_TAP_HUD_TOGGLE_EVENT, () => {
+      hudToggleCount++;
+    });
+
+    // Tapping empty-space cursor over dimmed media wakes stand controls without toggling HUD
+    vi.spyOn(Date, "now").mockReturnValue(1000);
+    cursor.dispatchEvent(new CustomEvent("mousedown", { detail: { intersectedEl: null } }));
+    cursor.dispatchEvent(new CustomEvent("mouseup", { detail: { intersectedEl: null } }));
+    expect(mediaWakeCount).toBe(1);
+    expect(hudToggleCount).toBe(0);
+
+    // Once controls are awake (data-controls-dimmed="false"), empty-space tap toggles VR HUD normally
+    stand.setAttribute("data-controls-dimmed", "false");
+    vi.spyOn(Date, "now").mockReturnValue(1500);
+    cursor.dispatchEvent(new CustomEvent("mousedown", { detail: { intersectedEl: null } }));
+    cursor.dispatchEvent(new CustomEvent("mouseup", { detail: { intersectedEl: null } }));
+    expect(mediaWakeCount).toBe(1);
+    expect(hudToggleCount).toBe(1);
+
+    // Miss raycast also toggles VR HUD normally
+    stand.setAttribute("data-controls-dimmed", "true");
+    raycastHits = [];
+    vi.spyOn(Date, "now").mockReturnValue(2000);
+    cursor.dispatchEvent(new CustomEvent("mousedown", { detail: { intersectedEl: null } }));
+    cursor.dispatchEvent(new CustomEvent("mouseup", { detail: { intersectedEl: null } }));
+    expect(hudToggleCount).toBe(2);
+  });
+
   it("records gaze-fuse cursor click timestamp to debounce immediate follow-up tap and detaches click listener on remove()", () => {
     const { scene, cursor, target, tapTrigger } = setupTapScene();
     let targetClicks = 0;
@@ -1143,10 +1205,57 @@ describe("VR Tap Trigger Pure Helpers & Component", () => {
     const dismissBtn = el.querySelector(`#${VR_HUD_ELEMENT_IDS.DISMISS_BTN}`);
     expect(dismissBtn?.getAttribute("geometry")).toContain("segments: 48");
     expect(dismissBtn?.hasAttribute("cv-interactive-feedback")).toBe(true);
+    expect(
+      dismissBtn?.querySelector("[cv-canvas-text]")?.getAttribute("cv-canvas-text"),
+    ).toContain("fontSizePx: 76");
 
-    // Room title synchronization updates accent color alongside title text
+    // +20% scaled VR HUD panel height and hierarchical font tokens without label clipping
+    expect(VR_HUD_GEOMETRY.PANEL_HEIGHT_M).toBe(1.3);
+    expect(
+      el.querySelector(`#${VR_HUD_ELEMENT_IDS.PANEL_BACKDROP}`)?.getAttribute("height"),
+    ).toBe("1.3");
+    expect(
+      el.querySelector(`#${VR_HUD_ELEMENT_IDS.SOUND_TOGGLE_BTN} [cv-canvas-text]`)?.getAttribute(
+        "cv-canvas-text",
+      ),
+    ).toContain("fontSizePx: 50");
+    expect(
+      el.querySelector(`#${VR_HUD_ELEMENT_IDS.RETURN_LOBBY_BTN} [cv-canvas-text]`)?.getAttribute(
+        "cv-canvas-text",
+      ),
+    ).toContain("fontSizePx: 50");
+    expect(
+      el.querySelector(`#${VR_HUD_ELEMENT_IDS.TAB_AUDIO_BTN} [cv-canvas-text]`)?.getAttribute(
+        "cv-canvas-text",
+      ),
+    ).toContain("fontSizePx: 43");
+    expect(
+      el.querySelector(`#${VR_HUD_ELEMENT_IDS.MUSIC_SLIDER_GROUP} [cv-canvas-text]`)?.getAttribute(
+        "cv-canvas-text",
+      ),
+    ).toContain("fontSizePx: 41");
+    expect(
+      el.querySelector(`#${VR_HUD_ELEMENT_IDS.MUSIC_SLIDER_DOWN_BTN} [cv-canvas-text]`)?.getAttribute(
+        "cv-canvas-text",
+      ),
+    ).toContain("fontSizePx: 76");
+    expect(
+      el.querySelector(`#${VR_HUD_ELEMENT_IDS.RETICLE_SIZE_SMALL_BTN} [cv-canvas-text]`)?.getAttribute(
+        "cv-canvas-text",
+      ),
+    ).toContain("fontSizePx: 36");
+    expect(
+      el.querySelector(`#${VR_HUD_ELEMENT_IDS.RETICLE_IDLE_TOGGLE_BTN} [cv-canvas-text]`)?.getAttribute(
+        "cv-canvas-text",
+      ),
+    ).toContain("fontSizePx: 38");
+
+    // Room title synchronization updates accent color alongside title text and 55px header scale
     instance.setRoomTitle(RoomId.WIXARIKA);
     const roomChip = el.querySelector(`#${VR_HUD_ELEMENT_IDS.ROOM_CHIP}`);
+    expect(roomChip?.getAttribute("height")).toBe("0.168");
+    expect(roomChip?.getAttribute("cv-canvas-text")).toContain("fontSizePx: 55");
+    expect(roomChip?.getAttribute("cv-canvas-text")).toContain("canvasHeight: 152");
     expect(roomChip?.getAttribute("cv-canvas-text")).toContain(
       ROOM_PORTAL_ACCENTS[RoomId.WIXARIKA],
     );

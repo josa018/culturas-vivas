@@ -54,6 +54,7 @@ export interface CanvasTextElement extends HTMLElement {
     material?: {
       map?: unknown;
       transparent?: boolean;
+      opacity?: number;
       toneMapped?: boolean;
       needsUpdate?: boolean;
     };
@@ -64,6 +65,7 @@ export interface CanvasTextComponentInstance {
   el: CanvasTextElement;
   data: CanvasTextComponentData;
   currentTexture: DisposableCanvasTextureLike | null;
+  object3dSetHandler?: ((evt?: Event) => void) | null;
   init: () => void;
   update: () => void;
   remove: () => void;
@@ -103,6 +105,27 @@ function defaultCreateTexture(
     texture.colorSpace = threeGlobal.SRGBColorSpace;
   }
   return texture;
+}
+
+function resolveElementOpacity(el: HTMLElement): number {
+  const raw = el.getAttribute("data-opacity");
+  if (raw === null || raw === "") {
+    return 1;
+  }
+  const parsed = Number(raw);
+  return Number.isFinite(parsed) && parsed >= 0 && parsed <= 1 ? parsed : 1;
+}
+
+function syncCanvasTextMeshMaterial(instance: CanvasTextComponentInstance): void {
+  const mesh = instance.el.getObject3D?.("mesh");
+  if (!mesh?.material || !instance.currentTexture) {
+    return;
+  }
+  mesh.material.map = instance.currentTexture;
+  mesh.material.transparent = true;
+  mesh.material.opacity = resolveElementOpacity(instance.el);
+  mesh.material.toneMapped = false;
+  mesh.material.needsUpdate = true;
 }
 
 function disposeActiveTexture(instance: CanvasTextComponentInstance): void {
@@ -259,6 +282,11 @@ export function createCanvasTextComponentDefinition(
 
     init: function (this: CanvasTextComponentInstance) {
       this.currentTexture = null;
+      const onObject3dSet = () => {
+        syncCanvasTextMeshMaterial(this);
+      };
+      this.object3dSetHandler = onObject3dSet;
+      this.el.addEventListener?.("object3dset", onObject3dSet);
       this.update();
     },
 
@@ -391,17 +419,14 @@ export function createCanvasTextComponentDefinition(
       }
       texture.needsUpdate = true;
       this.currentTexture = texture;
-
-      const mesh = this.el.getObject3D?.("mesh");
-      if (mesh?.material) {
-        mesh.material.map = texture;
-        mesh.material.transparent = true;
-        mesh.material.toneMapped = false;
-        mesh.material.needsUpdate = true;
-      }
+      syncCanvasTextMeshMaterial(this);
     },
 
     remove: function (this: CanvasTextComponentInstance) {
+      if (this.object3dSetHandler) {
+        this.el.removeEventListener?.("object3dset", this.object3dSetHandler);
+        this.object3dSetHandler = null;
+      }
       disposeActiveTexture(this);
     },
   };

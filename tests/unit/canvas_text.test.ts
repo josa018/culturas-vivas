@@ -101,7 +101,7 @@ describe("Canvas Text Renderer & cv-canvas-text Component", () => {
     const layout = measureAndDrawBillboard({
       ctx,
       canvasWidth: 1560,
-      canvasHeight: 540,
+      canvasHeight: 680,
       title: longTitle,
       creatorName: longCreator,
       description: longDescription,
@@ -110,14 +110,15 @@ describe("Canvas Text Renderer & cv-canvas-text Component", () => {
 
     expect(layout.titleY).toBeGreaterThanOrEqual(0);
     expect(layout.contentHeightPx).toBeGreaterThan(260);
-    expect(layout.contentHeightPx).toBeLessThanOrEqual(540);
+    expect(layout.contentHeightPx).toBeLessThanOrEqual(680);
+    expect(layout.truncated).toBe(false);
 
     // Short metadata yields a tighter fitted contentHeightPx without dead trailing space
     const shortMock = createMockContext2D();
     const shortLayout = measureAndDrawBillboard({
       ctx: shortMock.ctx,
       canvasWidth: 1560,
-      canvasHeight: 540,
+      canvasHeight: 680,
       title: "Título breve",
       creatorName: "Autor",
       description: "Descripción corta.",
@@ -127,20 +128,20 @@ describe("Canvas Text Renderer & cv-canvas-text Component", () => {
 
     const estimatedShort = estimateBillboardContentHeightPx({
       canvasWidth: 1560,
-      maxCanvasHeight: 540,
+      maxCanvasHeight: 680,
       title: "Título breve",
       creatorName: "Autor",
       description: "Descripción corta.",
     });
     const estimatedLong = estimateBillboardContentHeightPx({
       canvasWidth: 1560,
-      maxCanvasHeight: 540,
+      maxCanvasHeight: 680,
       title: longTitle,
       creatorName: longCreator,
       description: longDescription,
     });
     expect(estimatedShort).toBeLessThan(estimatedLong);
-    expect(estimatedLong).toBeLessThanOrEqual(540);
+    expect(estimatedLong).toBeLessThanOrEqual(680);
     expect(layout.descriptionLines.length).toBeGreaterThanOrEqual(2);
     expect(layout.creatorLines.length).toBeGreaterThanOrEqual(1);
     expect(layout.creatorY).not.toBeNull();
@@ -150,6 +151,9 @@ describe("Canvas Text Renderer & cv-canvas-text Component", () => {
     const titleCall = fillTextCalls.find((c) => c.text === layout.titleLines[0]);
     const descCall = fillTextCalls.find((c) => c.text === layout.descriptionLines[0]);
     const creatorCall = fillTextCalls.find((c) => c.text === layout.creatorLines[0]);
+    expect(titleCall?.font).toContain("55px");
+    expect(descCall?.font).toContain("41px");
+    expect(creatorCall?.font).toContain("36px");
     expect(titleCall?.fillStyle).toBe("#FDE68A");
     expect(descCall?.fillStyle).toBe("#EDE8DF");
     expect(descCall?.font).toContain("500");
@@ -240,6 +244,7 @@ describe("Canvas Text Renderer & cv-canvas-text Component", () => {
     const mockMaterial = {
       map: null as unknown,
       transparent: false,
+      opacity: 1,
       toneMapped: true,
       needsUpdate: false,
     };
@@ -254,9 +259,11 @@ describe("Canvas Text Renderer & cv-canvas-text Component", () => {
     }) as HTMLElement & {
       getObject3D?: (name: string) => unknown;
     };
+    el.setAttribute("data-opacity", "0.25");
     expect(el.getAttribute("material")).toContain("toneMapped: false");
+    let meshReady = false;
     el.getObject3D = vi.fn((name: string) =>
-      name === "mesh" ? { material: mockMaterial } : null,
+      name === "mesh" && meshReady ? { material: mockMaterial } : null,
     );
 
     const instance = Object.create(def);
@@ -290,8 +297,12 @@ describe("Canvas Text Renderer & cv-canvas-text Component", () => {
     expect(createdTextures[0]!.generateMipmaps).toBe(true);
     expect(createdTextures[0]!.minFilter).toBe(1008);
     expect(createdTextures[0]!.magFilter).toBe(1006);
+    // Firing object3dset after init binds texture and honors data-opacity
+    meshReady = true;
+    el.dispatchEvent(new CustomEvent("object3dset", { detail: { type: "mesh" } }));
     expect(mockMaterial.map).toBe(createdTextures[0]);
     expect(mockMaterial.transparent).toBe(true);
+    expect(mockMaterial.opacity).toBe(0.25);
     expect(mockMaterial.toneMapped).toBe(false);
     delete (globalThis as unknown as { THREE?: unknown }).THREE;
 
