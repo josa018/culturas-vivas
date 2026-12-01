@@ -1187,7 +1187,8 @@ describe("VR Tap Trigger Pure Helpers & Component", () => {
 
     for (const id of [
       VR_HUD_ELEMENT_IDS.SOUND_TOGGLE_BTN,
-      VR_HUD_ELEMENT_IDS.RETICLE_IDLE_TOGGLE_BTN,
+      VR_HUD_ELEMENT_IDS.RETICLE_IDLE_HIDE_BTN,
+      VR_HUD_ELEMENT_IDS.RETICLE_IDLE_DIM_BTN,
     ]) {
       const btn = el.querySelector(`#${id}`);
       expect(btn?.getAttribute("geometry")).toContain("primitive: box");
@@ -1305,7 +1306,7 @@ describe("VR Tap Trigger Pure Helpers & Component", () => {
     expect(soundBtn?.classList.contains("clickable")).toBe(true);
     expect(
       soundBtn?.querySelector("[cv-canvas-text]")?.getAttribute("value"),
-    ).toBe(VR_HUD_DICTIONARY.SOUND_OFF_LABEL);
+    ).toBe("Sonido: Apagado");
 
     soundBtn?.dispatchEvent(new MouseEvent("click", { bubbles: true }));
     expect(emitted).toEqual([VR_HUD_SOUND_TOGGLE_EVENT]);
@@ -1314,7 +1315,7 @@ describe("VR Tap Trigger Pure Helpers & Component", () => {
     expect(instance.isOpen).toBe(true);
     expect(
       soundBtn?.querySelector("[cv-canvas-text]")?.getAttribute("value"),
-    ).toBe(VR_HUD_DICTIONARY.SOUND_ON_LABEL);
+    ).toBe("Sonido: Encendido");
 
     instance.dismiss();
     expect(soundBtn?.classList.contains("clickable")).toBe(false);
@@ -1499,7 +1500,8 @@ describe("VR Tap Trigger Pure Helpers & Component", () => {
     const soundBtn = el.querySelector(`#${VR_HUD_ELEMENT_IDS.SOUND_TOGGLE_BTN}`);
     const fuseBar1 = el.querySelector(`#${ids.RETICLE_FUSE_BAR_PREFIX}1`);
     const sizeBar1 = el.querySelector(`#${ids.RETICLE_SIZE_BAR_PREFIX}1`);
-    const idleToggleBtn = el.querySelector(`#${VR_HUD_ELEMENT_IDS.RETICLE_IDLE_TOGGLE_BTN}`);
+    const idleHideBtn = el.querySelector(`#${VR_HUD_ELEMENT_IDS.RETICLE_IDLE_HIDE_BTN}`);
+    const idleDimBtn = el.querySelector(`#${VR_HUD_ELEMENT_IDS.RETICLE_IDLE_DIM_BTN}`);
     const dismissBtn = el.querySelector(`#${VR_HUD_ELEMENT_IDS.DISMISS_BTN}`);
     const backdrop = el.querySelector(`#${VR_HUD_ELEMENT_IDS.PANEL_BACKDROP}`);
 
@@ -1514,6 +1516,8 @@ describe("VR Tap Trigger Pure Helpers & Component", () => {
     expect(soundBtn?.classList.contains("clickable")).toBe(true);
     expect(fuseBar1?.classList.contains("clickable")).toBe(false);
     expect(sizeBar1?.classList.contains("clickable")).toBe(false);
+    expect(idleHideBtn?.classList.contains("clickable")).toBe(false);
+    expect(idleDimBtn?.classList.contains("clickable")).toBe(false);
 
     // Switch to Reticle tab -> audio controls hide & lose .clickable; reticle controls show & gain .clickable
     reticleTabBtn?.dispatchEvent(new MouseEvent("click", { bubbles: true }));
@@ -1523,7 +1527,8 @@ describe("VR Tap Trigger Pure Helpers & Component", () => {
     expect(soundBtn?.classList.contains("clickable")).toBe(false);
     expect(fuseBar1?.classList.contains("clickable")).toBe(true);
     expect(sizeBar1?.classList.contains("clickable")).toBe(true);
-    expect(idleToggleBtn?.classList.contains("clickable")).toBe(true);
+    expect(idleHideBtn?.classList.contains("clickable")).toBe(true);
+    expect(idleDimBtn?.classList.contains("clickable")).toBe(true);
     expect(backdrop?.classList.contains("clickable")).toBe(true);
     expect(dismissBtn?.classList.contains("clickable")).toBe(true);
 
@@ -1533,7 +1538,8 @@ describe("VR Tap Trigger Pure Helpers & Component", () => {
     expect(reticleTabBtn?.classList.contains("clickable")).toBe(false);
     expect(fuseBar1?.classList.contains("clickable")).toBe(false);
     expect(sizeBar1?.classList.contains("clickable")).toBe(false);
-    expect(idleToggleBtn?.classList.contains("clickable")).toBe(false);
+    expect(idleHideBtn?.classList.contains("clickable")).toBe(false);
+    expect(idleDimBtn?.classList.contains("clickable")).toBe(false);
     expect(dismissBtn?.classList.contains("clickable")).toBe(false);
 
     // Switch back to Audio tab after re-summon
@@ -1611,7 +1617,11 @@ describe("VR Tap Trigger Pure Helpers & Component", () => {
     const sizeUpBtn = el.querySelector(`#${VR_HUD_ELEMENT_IDS.RETICLE_SIZE_UP_BTN}`)!;
     const sizeBars = Array.from(sizeGroup.querySelectorAll("[data-slider-bar]"));
 
-    const idleToggleBtn = el.querySelector(`#${VR_HUD_ELEMENT_IDS.RETICLE_IDLE_TOGGLE_BTN}`)!;
+    const idleSegmentedGroup = el.querySelector(
+      `#${VR_HUD_ELEMENT_IDS.RETICLE_IDLE_SEGMENTED_GROUP}`,
+    )!;
+    const idleHideBtn = el.querySelector(`#${VR_HUD_ELEMENT_IDS.RETICLE_IDLE_HIDE_BTN}`)!;
+    const idleDimBtn = el.querySelector(`#${VR_HUD_ELEMENT_IDS.RETICLE_IDLE_DIM_BTN}`)!;
 
     expect(fuseBars).toHaveLength(5);
     expect(sizeBars).toHaveLength(5);
@@ -1622,7 +1632,7 @@ describe("VR Tap Trigger Pure Helpers & Component", () => {
       expect(w).toBeGreaterThan(h);
     }
 
-    // Default: 2000 ms (3 bars), 1.00 (3 bars), DIM
+    // Default: 2000 ms (3 bars), 1.00 (3 bars), AUTO_HIDE (left segment active)
     expect(fuseBars.map((b) => b.getAttribute("data-bar-active"))).toEqual([
       "true",
       "true",
@@ -1644,24 +1654,32 @@ describe("VR Tap Trigger Pure Helpers & Component", () => {
       "Tamaño: 100%",
     );
     expect(
-      idleToggleBtn.querySelector("[cv-canvas-text]")?.getAttribute("value"),
-    ).toBe(VR_HUD_DICTIONARY.RETICLE_IDLE_DIM_LABEL);
+      idleSegmentedGroup.querySelector("[cv-canvas-text]")?.getAttribute("value"),
+    ).toBe(VR_HUD_DICTIONARY.RETICLE_IDLE_LABEL);
+    expect(idleHideBtn.querySelector("[cv-canvas-text]")?.getAttribute("value")).toBe(
+      "Ocultar",
+    );
+    expect(idleDimBtn.querySelector("[cv-canvas-text]")?.getAttribute("value")).toBe(
+      "Atenuar",
+    );
+    expect(idleHideBtn.getAttribute("data-selected")).toBe("true");
+    expect(idleDimBtn.getAttribute("data-selected")).toBe("false");
 
     const events: unknown[] = [];
     el.addEventListener(VR_HUD_RETICLE_PREFS_EVENT, (evt: Event) => {
       events.push((evt as CustomEvent).detail);
     });
 
-    // Click Fuse bar 5 (3000 ms), Fuse [-] (2500 ms), Size bar 2 (0.85), Idle toggle (AUTO_HIDE)
+    // Click Fuse bar 5 (3000 ms), Fuse [-] (2500 ms), Size bar 2 (0.85), Dim segment (DIM)
     fuseBars[4]!.dispatchEvent(new MouseEvent("click", { bubbles: true }));
     fuseDownBtn.dispatchEvent(new MouseEvent("click", { bubbles: true }));
     sizeBars[1]!.dispatchEvent(new MouseEvent("click", { bubbles: true }));
-    idleToggleBtn.dispatchEvent(new MouseEvent("click", { bubbles: true }));
+    idleDimBtn.dispatchEvent(new MouseEvent("click", { bubbles: true }));
 
     expect(reticlePrefs.getPreferences()).toEqual({
       fuseTimeoutMs: 2500,
       sizeMultiplier: 0.85,
-      idleBehavior: "AUTO_HIDE",
+      idleBehavior: "DIM",
     });
     expect(fuseBars.map((b) => b.getAttribute("data-bar-active"))).toEqual([
       "true",
@@ -1683,11 +1701,18 @@ describe("VR Tap Trigger Pure Helpers & Component", () => {
     expect(sizeGroup.querySelector("[cv-canvas-text]")?.getAttribute("value")).toBe(
       "Tamaño: 85%",
     );
-    expect(
-      idleToggleBtn.querySelector("[cv-canvas-text]")?.getAttribute("value"),
-    ).toBe(VR_HUD_DICTIONARY.RETICLE_IDLE_HIDE_LABEL);
+    expect(idleHideBtn.getAttribute("data-selected")).toBe("false");
+    expect(idleDimBtn.getAttribute("data-selected")).toBe("true");
     expect(events).toHaveLength(4);
     expect(instance.isOpen).toBe(true);
+
+    // Clicking active segment is a no-op; clicking Ocultar switches back to AUTO_HIDE
+    idleDimBtn.dispatchEvent(new MouseEvent("click", { bubbles: true }));
+    expect(events).toHaveLength(4);
+    idleHideBtn.dispatchEvent(new MouseEvent("click", { bubbles: true }));
+    expect(reticlePrefs.getPreferences().idleBehavior).toBe("AUTO_HIDE");
+    expect(idleHideBtn.getAttribute("data-selected")).toBe("true");
+    expect(idleDimBtn.getAttribute("data-selected")).toBe("false");
 
     // Also verify Fuse [+] and Size [+] / [-] step controls work
     fuseUpBtn.dispatchEvent(new MouseEvent("click", { bubbles: true }));
@@ -1744,7 +1769,7 @@ describe("VR Tap Trigger Pure Helpers & Component", () => {
 
     reticlePrefs.setSizeMultiplier(1.3);
     reticlePrefs.setFuseTimeoutMs(2500);
-    reticlePrefs.setIdleBehavior("AUTO_HIDE");
+    reticlePrefs.setIdleBehavior("DIM");
     expect(cursor.getAttribute("fuse-timeout")).toBe("2500");
 
     const appRoot = document.createElement("div");

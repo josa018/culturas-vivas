@@ -129,6 +129,7 @@ function createPedestalBlock(opts: {
   height: number;
   depth: number;
   yCenter: number;
+  zCenter?: number;
   color: string;
   textureKind: string;
   accentColor: string;
@@ -138,7 +139,10 @@ function createPedestalBlock(opts: {
   box.setAttribute("width", String(opts.width));
   box.setAttribute("height", String(opts.height));
   box.setAttribute("depth", String(opts.depth));
-  box.setAttribute("position", `0 ${Number(opts.yCenter.toFixed(3))} 0`);
+  box.setAttribute(
+    "position",
+    `0 ${Number(opts.yCenter.toFixed(3))} ${Number((opts.zCenter ?? 0).toFixed(3))}`,
+  );
   box.setAttribute("color", opts.color);
   box.setAttribute("material", "shader: lambert; color: #e2e8f0");
   box.setAttribute("shadow", "cast: true; receive: true");
@@ -210,11 +214,26 @@ export function createVrMenuPedestalEntity(
     accentColor: preset.accentColor,
   });
 
+  const capTopY = baseH + shaftH + capH;
+
+  // Support neck resting directly on the cap so the tilted console button sits above it without clipping
+  const riser = createPedestalBlock({
+    className: "cv-vr-menu-pedestal-riser",
+    width: VR_MENU_PEDESTAL_TOKENS.RISER_WIDTH_M,
+    height: VR_MENU_PEDESTAL_TOKENS.RISER_HEIGHT_M,
+    depth: VR_MENU_PEDESTAL_TOKENS.RISER_DEPTH_M,
+    yCenter: capTopY + VR_MENU_PEDESTAL_TOKENS.RISER_HEIGHT_M / 2,
+    zCenter: VR_MENU_PEDESTAL_TOKENS.RISER_Z_M,
+    color: preset.columnColor,
+    textureKind: preset.columnTexture,
+    accentColor: preset.accentColor,
+  });
+
   const consoleHolder = document.createElement("a-entity");
   consoleHolder.setAttribute("class", "cv-vr-menu-pedestal-console");
   consoleHolder.setAttribute(
     "position",
-    `0 ${VR_MENU_PEDESTAL_TOKENS.CONSOLE_Y_M} 0.06`,
+    `0 ${VR_MENU_PEDESTAL_TOKENS.CONSOLE_Y_M} ${VR_MENU_PEDESTAL_TOKENS.CONSOLE_Z_M}`,
   );
   consoleHolder.setAttribute(
     "rotation",
@@ -286,7 +305,7 @@ export function createVrMenuPedestalEntity(
     yOffset: 0.02,
   });
 
-  root.append(base, shaft, cap, consoleHolder, shadow);
+  root.append(base, shaft, cap, riser, consoleHolder, shadow);
   return root;
 }
 

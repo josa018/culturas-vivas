@@ -64,7 +64,7 @@ describe("ReticlePreferencesStore (Session-Scoped Reticle Preferences)", () => {
     expect(store.getResolvedConfig()).toEqual({
       sizeMultiplier: 1.0,
       fuseTimeoutMs: 2000,
-      idleBehavior: "DIM",
+      idleBehavior: "AUTO_HIDE",
     });
   });
 
@@ -85,22 +85,22 @@ describe("ReticlePreferencesStore (Session-Scoped Reticle Preferences)", () => {
     });
 
     expect(seen).toEqual([
-      { sizeMultiplier: 1.0, fuseTimeoutMs: 2000, idleBehavior: "DIM" },
+      { sizeMultiplier: 1.0, fuseTimeoutMs: 2000, idleBehavior: "AUTO_HIDE" },
     ]);
 
     store.setSizeMultiplier(1.3);
     store.setFuseTimeoutMs(1100);
-    store.setIdleBehavior("AUTO_HIDE");
+    store.setIdleBehavior("DIM");
 
     expect(store.getPreferences()).toEqual({
       sizeMultiplier: 1.3,
       fuseTimeoutMs: 1000,
-      idleBehavior: "AUTO_HIDE",
+      idleBehavior: "DIM",
     });
     expect(store.getResolvedConfig()).toEqual({
       sizeMultiplier: 1.3,
       fuseTimeoutMs: 1000,
-      idleBehavior: "AUTO_HIDE",
+      idleBehavior: "DIM",
     });
     expect(seen).toHaveLength(4);
 
@@ -108,11 +108,11 @@ describe("ReticlePreferencesStore (Session-Scoped Reticle Preferences)", () => {
     expect(hydrated.getPreferences()).toEqual({
       sizeMultiplier: 1.3,
       fuseTimeoutMs: 1000,
-      idleBehavior: "AUTO_HIDE",
+      idleBehavior: "DIM",
     });
 
     hydrated.toggleIdleBehavior();
-    expect(hydrated.getPreferences().idleBehavior).toBe("DIM");
+    expect(hydrated.getPreferences().idleBehavior).toBe("AUTO_HIDE");
 
     store.reset();
     expect(store.getPreferences()).toEqual(DEFAULT_RETICLE_PREFERENCES);

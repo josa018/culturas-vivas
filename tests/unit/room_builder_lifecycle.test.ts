@@ -625,8 +625,20 @@ describe("ExhibitRoomBuilder Lifecycle", () => {
     );
     expect(lobbyBtn?.classList.contains("clickable")).toBe(true);
     expect(lobbyBtn?.querySelector("[cv-canvas-text]")?.getAttribute("value")).toBe(
-      VR_MENU_PEDESTAL_TOKENS.LABEL_TEXT,
+      "Ajustes",
     );
+
+    const capTopY =
+      VR_MENU_PEDESTAL_TOKENS.BASE_HEIGHT_M +
+      VR_MENU_PEDESTAL_TOKENS.SHAFT_HEIGHT_M +
+      VR_MENU_PEDESTAL_TOKENS.CAP_HEIGHT_M;
+    const tiltRad = (Math.abs(VR_MENU_PEDESTAL_TOKENS.CONSOLE_TILT_X_DEG) * Math.PI) / 180;
+    const tiltedLowestY =
+      VR_MENU_PEDESTAL_TOKENS.CONSOLE_Y_M -
+      (VR_MENU_PEDESTAL_TOKENS.BUTTON_HEIGHT_M / 2) * Math.cos(tiltRad) -
+      (VR_MENU_PEDESTAL_TOKENS.BUTTON_DEPTH_M / 2) * Math.sin(tiltRad);
+    expect(tiltedLowestY).toBeGreaterThanOrEqual(capTopY);
+    expect(lobbyPedestal?.querySelector(".cv-vr-menu-pedestal-riser")).not.toBeNull();
 
     const wixarikaVr = ExhibitRoomBuilder.mountRoom(scene, RoomId.WIXARIKA, "vr");
     const culturePedestal = wixarikaVr.querySelector(
