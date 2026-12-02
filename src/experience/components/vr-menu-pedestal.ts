@@ -19,6 +19,8 @@ export const VR_MENU_PEDESTAL_ACTIVATED_EVENT = "cv-vr-menu-activated";
 export interface VrMenuPedestalComponentInstance {
   el: HTMLElement;
   clickHandler?: ((evt?: Event) => void) | null;
+  hoverEnterHandler?: (() => void) | null;
+  hoverLeaveHandler?: (() => void) | null;
   init: () => void;
   remove: () => void;
 }
@@ -72,6 +74,10 @@ export function setVrMenuPedestalViewMode(
   }
 }
 
+function buildPedestalButtonMaterial(color: string): string {
+  return `shader: lambert; color: ${color}; emissive: ${color}; emissiveIntensity: ${VR_HUD_COLORS.LAMBERT_EMISSIVE_INTENSITY}`;
+}
+
 export function createVrMenuPedestalComponentDefinition() {
   return {
     init: function (this: VrMenuPedestalComponentInstance) {
@@ -87,14 +93,38 @@ export function createVrMenuPedestalComponentDefinition() {
               } as unknown as Event);
         this.el.dispatchEvent(event);
       };
+      const onHoverEnter = () => {
+        this.el.setAttribute(
+          "material",
+          buildPedestalButtonMaterial(VR_HUD_COLORS.BUTTON_HOVER_SURFACE),
+        );
+      };
+      const onHoverLeave = () => {
+        this.el.setAttribute(
+          "material",
+          buildPedestalButtonMaterial(VR_HUD_COLORS.BUTTON_SURFACE),
+        );
+      };
       this.clickHandler = onClick;
+      this.hoverEnterHandler = onHoverEnter;
+      this.hoverLeaveHandler = onHoverLeave;
       this.el.addEventListener("click", onClick);
+      this.el.addEventListener("mouseenter", onHoverEnter);
+      this.el.addEventListener("mouseleave", onHoverLeave);
     },
 
     remove: function (this: VrMenuPedestalComponentInstance) {
       if (this.clickHandler) {
         this.el.removeEventListener("click", this.clickHandler);
         this.clickHandler = null;
+      }
+      if (this.hoverEnterHandler) {
+        this.el.removeEventListener("mouseenter", this.hoverEnterHandler);
+        this.hoverEnterHandler = null;
+      }
+      if (this.hoverLeaveHandler) {
+        this.el.removeEventListener("mouseleave", this.hoverLeaveHandler);
+        this.hoverLeaveHandler = null;
       }
     },
   };
@@ -169,10 +199,10 @@ export function createVrMenuPedestalEntity(
     "geometry",
     `primitive: box; width: ${VR_MENU_PEDESTAL_TOKENS.BUTTON_WIDTH_M}; height: ${VR_MENU_PEDESTAL_TOKENS.BUTTON_HEIGHT_M}; depth: ${VR_MENU_PEDESTAL_TOKENS.BUTTON_DEPTH_M}`,
   );
-  // Keep button strictly opaque so transparent overlay planes never depth-cull the backing box
+  // Keep button strictly opaque with emissive fill so transparent overlays never depth-cull and lighting never blacks it out
   button.setAttribute(
     "material",
-    `shader: lambert; color: ${VR_HUD_COLORS.BUTTON_SURFACE}`,
+    buildPedestalButtonMaterial(VR_HUD_COLORS.BUTTON_SURFACE),
   );
 
   const accentColor =

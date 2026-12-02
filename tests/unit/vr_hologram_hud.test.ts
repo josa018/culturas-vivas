@@ -1874,4 +1874,97 @@ describe("HUD Stepped Bar Slider & 1:1 Text Aspect Helpers (Task 2.1)", () => {
       expect(z - backdropZ).toBeGreaterThan(0.04);
     }
   });
+
+  it("keeps all HUD control backing surfaces strictly opaque with emissive fill and high-contrast hover/selected states", async () => {
+    const { VR_HUD_COLORS } = await import("../../src/experience/constants");
+    const el = document.createElement("a-entity") as VrHologramHudEntity;
+    const instance = createMockHudInstance(el);
+    instance.init();
+    instance.summon({ position: { x: 0, y: 1.6, z: 0 }, yawRad: 0 });
+
+    const backdrop = el.querySelector(`#${VR_HUD_ELEMENT_IDS.PANEL_BACKDROP}`)!;
+    expect(backdrop.getAttribute("material")).toContain("depthWrite: false");
+
+    const audioTab = el.querySelector(`#${VR_HUD_ELEMENT_IDS.TAB_AUDIO_BTN}`)!;
+    const reticleTab = el.querySelector(`#${VR_HUD_ELEMENT_IDS.TAB_RETICLE_BTN}`)!;
+    const soundBtn = el.querySelector(`#${VR_HUD_ELEMENT_IDS.SOUND_TOGGLE_BTN}`)!;
+    const dismissBtn = el.querySelector(`#${VR_HUD_ELEMENT_IDS.DISMISS_BTN}`)!;
+    const idleHideBtn = el.querySelector(`#${VR_HUD_ELEMENT_IDS.RETICLE_IDLE_HIDE_BTN}`)!;
+    const idleDimBtn = el.querySelector(`#${VR_HUD_ELEMENT_IDS.RETICLE_IDLE_DIM_BTN}`)!;
+    const segmentedTrack = el.querySelector(".cv-hud-segmented-track")!;
+    const tabIndicators = Array.from(el.querySelectorAll(".cv-hud-tab-indicator"));
+    const stepBtns = [
+      el.querySelector(`#${VR_HUD_ELEMENT_IDS.MUSIC_SLIDER_DOWN_BTN}`)!,
+      el.querySelector(`#${VR_HUD_ELEMENT_IDS.MUSIC_SLIDER_UP_BTN}`)!,
+      el.querySelector(`#${VR_HUD_ELEMENT_IDS.RETICLE_FUSE_DOWN_BTN}`)!,
+      el.querySelector(`#${VR_HUD_ELEMENT_IDS.RETICLE_FUSE_UP_BTN}`)!,
+    ];
+    const sliderBars = Array.from(el.querySelectorAll("[data-slider-bar]"));
+
+    for (const surface of [
+      audioTab,
+      reticleTab,
+      soundBtn,
+      idleHideBtn,
+      idleDimBtn,
+      segmentedTrack,
+      ...tabIndicators,
+      ...stepBtns,
+      ...sliderBars,
+    ]) {
+      const mat = surface.getAttribute("material") ?? "";
+      expect(mat).not.toContain("transparent: true");
+      expect(mat).not.toContain("opacity:");
+    }
+
+    // Lambert 3D controls carry emissive fill so they stay visible regardless of directional light angle
+    for (const lambertCtrl of [soundBtn, idleHideBtn, idleDimBtn, ...stepBtns, ...sliderBars]) {
+      const mat = lambertCtrl.getAttribute("material") ?? "";
+      expect(mat).toContain("shader: lambert");
+      expect(mat).toContain("emissive:");
+    }
+
+    // Active Audio tab vs Inactive Reticula tab contrast & hover highlight without state clobber
+    expect(
+      audioTab.querySelector("[cv-canvas-text]")?.getAttribute("cv-canvas-text"),
+    ).toContain(VR_HUD_COLORS.TEXT_BONE);
+    expect(
+      reticleTab.querySelector("[cv-canvas-text]")?.getAttribute("cv-canvas-text"),
+    ).toContain(VR_HUD_COLORS.TAB_INACTIVE_TEXT);
+
+    reticleTab.dispatchEvent(new MouseEvent("mouseenter", { bubbles: true }));
+    expect(reticleTab.getAttribute("material")).not.toContain("transparent: true");
+    const hoveredReticleMat = reticleTab.getAttribute("material") ?? "";
+    expect(hoveredReticleMat).not.toContain(VR_HUD_COLORS.TAB_INACTIVE_SURFACE);
+
+    // Clicking Reticula tab while hovered updates active color immediately and mouseleave restores active color (not inactive!)
+    reticleTab.dispatchEvent(new MouseEvent("click", { bubbles: true }));
+    reticleTab.dispatchEvent(new MouseEvent("mouseleave", { bubbles: true }));
+    expect(reticleTab.getAttribute("data-selected")).toBe("true");
+    expect(reticleTab.getAttribute("material")).not.toContain(
+      VR_HUD_COLORS.TAB_INACTIVE_SURFACE,
+    );
+    expect(
+      reticleTab.querySelector("[cv-canvas-text]")?.getAttribute("cv-canvas-text"),
+    ).toContain(VR_HUD_COLORS.TEXT_BONE);
+
+    // Unselected segmented button stays strictly opaque with legible TAB_INACTIVE_TEXT & hover highlight
+    expect(idleDimBtn.getAttribute("data-selected")).toBe("false");
+    expect(idleDimBtn.getAttribute("material")).not.toContain("opacity:");
+    expect(
+      idleDimBtn.querySelector("[cv-canvas-text]")?.getAttribute("cv-canvas-text"),
+    ).toContain(VR_HUD_COLORS.TAB_INACTIVE_TEXT);
+    idleDimBtn.dispatchEvent(new MouseEvent("mouseenter", { bubbles: true }));
+    expect(idleDimBtn.getAttribute("material")).not.toContain("opacity:");
+    idleDimBtn.dispatchEvent(new MouseEvent("mouseleave", { bubbles: true }));
+
+    // Dismiss button highlights on hover and restores on leave
+    const dismissBaseMat = dismissBtn.getAttribute("material") ?? "";
+    dismissBtn.dispatchEvent(new MouseEvent("mouseenter", { bubbles: true }));
+    expect(dismissBtn.getAttribute("material")).not.toBe(dismissBaseMat);
+    dismissBtn.dispatchEvent(new MouseEvent("mouseleave", { bubbles: true }));
+    expect(dismissBtn.getAttribute("material")).toBe(dismissBaseMat);
+
+    instance.remove();
+  });
 });

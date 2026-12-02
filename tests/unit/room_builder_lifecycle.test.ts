@@ -631,6 +631,7 @@ describe("ExhibitRoomBuilder Lifecycle", () => {
     );
     expect(lobbyBtn?.classList.contains("clickable")).toBe(true);
     expect(lobbyBtn?.getAttribute("material")).not.toContain("opacity:");
+    expect(lobbyBtn?.getAttribute("material")).toContain("emissive:");
     const lobbyLabel = lobbyBtn?.querySelector("[cv-canvas-text]");
     expect(lobbyLabel?.getAttribute("value")).toBe("Ajustes");
     expect(lobbyLabel?.getAttribute("material")).toContain("depthWrite: false");
@@ -660,6 +661,11 @@ describe("ExhibitRoomBuilder Lifecycle", () => {
     const compInstance = Object.create(def);
     compInstance.el = cultureBtn as HTMLElement;
     compInstance.init();
+    const basePedestalMat = cultureBtn?.getAttribute("material") ?? "";
+    cultureBtn?.dispatchEvent(new MouseEvent("mouseenter", { bubbles: true }));
+    expect(cultureBtn?.getAttribute("material")).not.toBe(basePedestalMat);
+    cultureBtn?.dispatchEvent(new MouseEvent("mouseleave", { bubbles: true }));
+    expect(cultureBtn?.getAttribute("material")).toBe(basePedestalMat);
     let activatedCount = 0;
     wixarikaVr.addEventListener(VR_MENU_PEDESTAL_ACTIVATED_EVENT, () => {
       activatedCount += 1;
