@@ -60,8 +60,12 @@ export class LiveVisitorsWidget {
     labelSpan.className = ADMIN_UI_CLASSES.COUNTER_LABEL;
     labelSpan.textContent = ADMIN_UI_TEXT.COUNTER_LABEL;
 
+    const row = document.createElement("div");
+    row.className = ADMIN_UI_CLASSES.LIVE_VISITORS_ROW;
+
     kpiRow.append(valueSpan, labelSpan);
-    card.append(header, kpiRow);
+    row.append(header, kpiRow);
+    card.appendChild(row);
     parent.appendChild(card);
 
     this.container = card;

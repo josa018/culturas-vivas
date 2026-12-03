@@ -17,10 +17,12 @@ import {
   createItemActionMenu,
   createLabeledField,
   createListContextHeader,
+  createListLoadingSkeleton,
+  createListPaginationBar,
   createModernFileInput,
   createStatusBanners,
-  createTechnicalHintDetails,
   createUploadProgressBar,
+  paginateSlice,
 } from "./admin-form-helpers";
 
 const BYTES_PER_MIB = 1_048_576;
@@ -68,9 +70,13 @@ export class PlaylistManagerWidget {
   private setAudioContextHeaderFn:
     | ((titleText: string, countText: string) => void)
     | null = null;
+  private syncPaginationFn: ((page: number, totalPages: number) => void) | null =
+    null;
   private unsubscribe: (() => void) | null = null;
   private editingTrackId: string | null = null;
   private confirmingDeleteId: string | null = null;
+  private currentPage = 1;
+  private lastRoomId: RoomId | null = null;
   private cardCleanupFns: Array<() => void> = [];
 
   constructor(store: AdminAudioStore) {
@@ -83,7 +89,7 @@ export class PlaylistManagerWidget {
     }
 
     const section = document.createElement("section");
-    section.className = `${ADMIN_UI_CLASSES.CARD} ${ADMIN_UI_CLASSES.AUDIO_WIDGET}`;
+    section.className = ADMIN_UI_CLASSES.AUDIO_WIDGET;
 
     const header = document.createElement("div");
     header.className = ADMIN_UI_CLASSES.CARD_HEADER;
@@ -165,14 +171,9 @@ export class PlaylistManagerWidget {
       ],
     });
 
-    const techDetails = createTechnicalHintDetails(
-      ADMIN_UI_TEXT.AUDIO_TECH_HINT_SUMMARY,
-      ADMIN_UI_TEXT.AUDIO_TECH_HINT_BODY,
-    );
-
-    // Upload form organized in 3 groups
+    // Upload form organized in 3 flat sections inside a single card
     const form = document.createElement("form");
-    form.className = ADMIN_UI_CLASSES.MEDIA_FORM;
+    form.className = `${ADMIN_UI_CLASSES.CARD} ${ADMIN_UI_CLASSES.MEDIA_FORM}`;
     form.noValidate = true;
 
     const filePicker = createModernFileInput({
@@ -190,12 +191,18 @@ export class PlaylistManagerWidget {
       control: filePicker.wrapper,
       controlTargetForId: fileInput,
       fullWidth: true,
+      help: {
+        toggleKey: "audio-format",
+        popoverId: "cv-audio-format-help",
+        ariaLabel: ADMIN_UI_TEXT.AUDIO_TECH_HINT_SUMMARY,
+        bodyText: ADMIN_UI_TEXT.AUDIO_TECH_HINT_BODY,
+      },
     });
 
     const fileGroup = createFormSectionGroup({
       key: "file",
       legendText: ADMIN_UI_TEXT.AUDIO_FORM_GROUP_FILE,
-      children: [fileField, techDetails],
+      children: [fileField],
     });
 
     const titleInput = document.createElement("input");
@@ -322,14 +329,32 @@ export class PlaylistManagerWidget {
     const listEl = document.createElement("div");
     listEl.className = ADMIN_UI_CLASSES.MEDIA_LIST;
 
-    audioListSection.append(audioListHeader.header, listEl);
+    const pagination = createListPaginationBar({
+      attrName: "data-audio-pagination",
+      ariaLabel: ADMIN_UI_TEXT.AUDIO_PAGINATION_ARIA,
+      onPrev: () => {
+        this.currentPage = Math.max(1, this.currentPage - 1);
+        this.renderTrackList(this.store.getState());
+      },
+      onNext: () => {
+        this.currentPage += 1;
+        this.renderTrackList(this.store.getState());
+      },
+    });
+    this.syncPaginationFn = pagination.sync;
+
+    audioListSection.append(audioListHeader.header, listEl, pagination.bar);
+
+    const splitWorkspace = document.createElement("div");
+    splitWorkspace.className = ADMIN_UI_CLASSES.SPLIT_WORKSPACE;
+    splitWorkspace.setAttribute("data-audio-workspace", "split");
+    splitWorkspace.append(form, audioListSection);
 
     section.append(
       header,
       errorBanner,
       successBanner,
-      form,
-      audioListSection,
+      splitWorkspace,
     );
     parent.appendChild(section);
 
@@ -383,6 +408,11 @@ export class PlaylistManagerWidget {
         : ADMIN_UI_TEXT.AUDIO_UPLOAD_BTN;
     }
 
+    if (state.selectedRoomId !== this.lastRoomId) {
+      this.lastRoomId = state.selectedRoomId;
+      this.currentPage = 1;
+    }
+
     const countUnit =
       state.tracks.length === 1
         ? ADMIN_UI_TEXT.AUDIO_LIST_COUNT_SINGULAR
@@ -407,7 +437,16 @@ export class PlaylistManagerWidget {
     if (!this.listEl) {
       return;
     }
+    if (state.isLoading) {
+      this.syncPaginationFn?.(1, 1);
+      this.listEl.replaceChildren(
+        createListLoadingSkeleton("audio", ADMIN_UI_TEXT.AUDIO_LOADING),
+      );
+      return;
+    }
     if (state.tracks.length === 0) {
+      this.currentPage = 1;
+      this.syncPaginationFn?.(1, 1);
       const emptyMsg = document.createElement("p");
       emptyMsg.textContent =
         state.selectedRoomId === RoomId.LOBBY
@@ -418,8 +457,20 @@ export class PlaylistManagerWidget {
     }
 
     const sorted = [...state.tracks].sort((a, b) => a.sortOrder - b.sortOrder);
-    const cards = sorted.map((track, idx) =>
-      this.buildTrackCard(track, idx === 0, idx === sorted.length - 1),
+    const { page, totalPages, startIndex, pageItems } = paginateSlice(
+      sorted,
+      this.currentPage,
+      ADMIN_AUDIO_LIMITS.LIST_PAGE_SIZE,
+    );
+    this.currentPage = page;
+    this.syncPaginationFn?.(page, totalPages);
+
+    const cards = pageItems.map((track, idx) =>
+      this.buildTrackCard(
+        track,
+        startIndex + idx === 0,
+        startIndex + idx === sorted.length - 1,
+      ),
     );
     this.listEl.replaceChildren(...cards);
   }
@@ -624,7 +675,10 @@ export class PlaylistManagerWidget {
     this.submitBtnEl = null;
     this.listEl = null;
     this.setAudioContextHeaderFn = null;
+    this.syncPaginationFn = null;
     this.editingTrackId = null;
     this.confirmingDeleteId = null;
+    this.currentPage = 1;
+    this.lastRoomId = null;
   }
 }

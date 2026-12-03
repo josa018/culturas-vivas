@@ -342,8 +342,27 @@ describe("AdminAudioStore & PlaylistManagerWidget", () => {
     widget.mount(root);
     await store.fetchPlaylist(RoomId.LOBBY);
 
-    // Three <fieldset> groups inside the audio upload form
+    // Split workspace houses audio upload form on the left and playlist section on the right
+    const audioSplitWorkspace = root.querySelector(
+      '[data-audio-workspace="split"]',
+    ) as HTMLElement;
+    const audioListSection = root.querySelector(
+      `.${ADMIN_UI_CLASSES.STAND_LIST_SECTION}`,
+    ) as HTMLElement;
+    const audioSectionRoot = root.querySelector(
+      `.${ADMIN_UI_CLASSES.AUDIO_WIDGET}`,
+    ) as HTMLElement;
     const audioForm = root.querySelector("form") as HTMLFormElement;
+    expect(audioSectionRoot.classList.contains("cv-admin-card")).toBe(false);
+    expect(audioForm.classList.contains("cv-admin-card")).toBe(true);
+    expect(audioSplitWorkspace).not.toBeNull();
+    expect(
+      audioSplitWorkspace.classList.contains(ADMIN_UI_CLASSES.SPLIT_WORKSPACE),
+    ).toBe(true);
+    expect(audioSplitWorkspace.contains(audioForm)).toBe(true);
+    expect(audioSplitWorkspace.contains(audioListSection)).toBe(true);
+
+    // Three <fieldset> groups inside the audio upload form
     const fieldsets = Array.from(audioForm.querySelectorAll("fieldset"));
     expect(fieldsets.map((fs) => fs.getAttribute("data-form-group"))).toEqual([
       "destination",
@@ -392,10 +411,23 @@ describe("AdminAudioStore & PlaylistManagerWidget", () => {
       audioPicker.querySelector('[data-file-name="true"]')?.textContent,
     ).toBe(ADMIN_UI_TEXT.FILE_PICKER_EMPTY);
 
-    // Collapsible technical details preserves -16 LUFS and AAC-LC
-    const detailsEl = root.querySelector("details");
-    expect(detailsEl).not.toBeNull();
-    expect(detailsEl?.textContent).toContain("-16 LUFS");
+    // Inline ? help popover replaces nested <details> for -16 LUFS and AAC-LC recommendations
+    expect(audioForm.querySelector("details")).toBeNull();
+    const audioHelpBtn = root.querySelector(
+      '[data-help-toggle="audio-format"]',
+    ) as HTMLButtonElement;
+    const audioHelpPopover = root.querySelector(
+      '[data-help-popover="audio-format"]',
+    ) as HTMLElement;
+    expect(audioHelpBtn).not.toBeNull();
+    expect(audioHelpPopover).not.toBeNull();
+    expect(audioHelpPopover.hidden).toBe(true);
+    expect(audioHelpPopover.textContent).toContain("-16 LUFS");
+    expect(audioHelpPopover.textContent).toContain("AAC-LC");
+    audioHelpBtn.click();
+    expect(audioHelpPopover.hidden).toBe(false);
+    audioHelpBtn.click();
+    expect(audioHelpPopover.hidden).toBe(true);
 
     // Friendly format chips instead of raw MIME strings
     const chips = Array.from(
@@ -611,5 +643,106 @@ describe("AdminAudioStore & PlaylistManagerWidget", () => {
     resolveUpload?.();
     await uploadPromise;
     expect(progressEl.hidden).toBe(true);
+    widget.unmount();
+  });
+
+  it("PlaylistManagerWidget paginates room tracks across pages while preserving global reorder boundaries and resetting on room change", async () => {
+    const fetcher = new StubAudioFetcher();
+    const lobbyTracks = Array.from({ length: 8 }, (_, idx) => ({
+      id: `t-${idx + 1}`,
+      roomId: RoomId.LOBBY,
+      title: `Pista ${idx + 1}`,
+      artistCredit: "",
+      licenseNote: "",
+      mediaKey: `audio/lobby/t-${idx + 1}.mp3`,
+      mediaUrl: `https://r2.example/t-${idx + 1}.mp3`,
+      mimeType: "audio/mpeg",
+      fileSizeBytes: 2048,
+      durationMs: 60_000,
+      sortOrder: idx,
+      createdAt: 1000 + idx,
+      updatedAt: 1000 + idx,
+    }));
+    let resolveFetch: (() => void) | null = null;
+    let holdFirstFetch = true;
+    fetcher.get = vi.fn((url: string) => {
+      const room = url.includes("roomId=WIXARIKA")
+        ? RoomId.WIXARIKA
+        : RoomId.LOBBY;
+      const payload = {
+        roomId: room,
+        playbackMode: "SEQUENTIAL" as const,
+        tracks: room === RoomId.LOBBY ? lobbyTracks : [],
+        storageUsageBytes: 16_384,
+        maxStorageBytes: 8_589_934_592,
+      };
+      if (holdFirstFetch) {
+        holdFirstFetch = false;
+        return new Promise((resolve) => {
+          resolveFetch = () => resolve(payload as never);
+        });
+      }
+      return Promise.resolve(payload as never);
+    });
+
+    const store = new AdminAudioStore({
+      getToken: () => "jwt-token",
+      onUnauthorized: vi.fn(),
+      fetcher,
+    });
+    const widget = new PlaylistManagerWidget(store);
+    widget.mount(root);
+    const pendingPlaylist = store.fetchPlaylist(RoomId.LOBBY);
+    const audioLoadingEl = root.querySelector(
+      '[data-list-loading="audio"]',
+    ) as HTMLElement;
+    expect(audioLoadingEl).not.toBeNull();
+    expect(audioLoadingEl.getAttribute("aria-busy")).toBe("true");
+    expect(root.textContent).not.toContain(ADMIN_UI_TEXT.AUDIO_LOBBY_EMPTY);
+
+    resolveFetch?.();
+    await pendingPlaylist;
+    expect(root.querySelector('[data-list-loading="audio"]')).toBeNull();
+
+    const paginationBar = root.querySelector(
+      '[data-audio-pagination="true"]',
+    ) as HTMLElement;
+    expect(paginationBar).not.toBeNull();
+    expect(paginationBar.hidden).toBe(false);
+    expect(
+      paginationBar.querySelector('[data-list-page="summary"]')?.textContent,
+    ).toBe("Página 1 de 2");
+    expect(root.querySelectorAll("article[data-track-id]")).toHaveLength(6);
+    expect(
+      (
+        root.querySelector(
+          'article[data-track-id="t-6"] [data-audio-action="move-down"]',
+        ) as HTMLButtonElement
+      ).disabled,
+    ).toBe(false);
+
+    (
+      paginationBar.querySelector('[data-list-page="next"]') as HTMLButtonElement
+    ).click();
+    expect(
+      paginationBar.querySelector('[data-list-page="summary"]')?.textContent,
+    ).toBe("Página 2 de 2");
+    expect(
+      Array.from(root.querySelectorAll("article[data-track-id]")).map((el) =>
+        el.getAttribute("data-track-id"),
+      ),
+    ).toEqual(["t-7", "t-8"]);
+    expect(
+      (
+        root.querySelector(
+          'article[data-track-id="t-7"] [data-audio-action="move-up"]',
+        ) as HTMLButtonElement
+      ).disabled,
+    ).toBe(false);
+
+    await store.setRoom(RoomId.WIXARIKA);
+    expect(paginationBar.hidden).toBe(true);
+
+    widget.unmount();
   });
 });

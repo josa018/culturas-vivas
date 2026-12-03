@@ -5,7 +5,9 @@ import {
   type StandMediaType,
 } from "../../experience/media-types";
 import {
+  CULTURE_PORTAL_TITLES,
   CULTURE_ROOM_IDS,
+  type CultureRoomId,
   ROOM_CATALOG,
   ROOM_TITLES,
   RoomId,
@@ -24,23 +26,45 @@ import type {
   UploadProgressState,
 } from "../media-store";
 import {
-  createCompactActionFileButton,
   createCounterField,
   createFormSectionGroup,
   createItemActionMenu,
   createLabeledField,
   createListContextHeader,
+  createListLoadingSkeleton,
+  createListPaginationBar,
   createModernFileInput,
   createStatusBanners,
   createUploadProgressBar,
+  paginateSlice,
 } from "./admin-form-helpers";
 
+const SVG_NS = "http://www.w3.org/2000/svg";
 const BYTES_PER_MIB = 1_048_576;
 const PERCENT_MAX = 100;
 const ADMIN_MEDIA_FORMAT = {
   STANDARD_2D: "2D",
   HALF_SBS: "SBS",
 } as const;
+
+function createPortalChevronSvg(): SVGSVGElement {
+  const svg = document.createElementNS(SVG_NS, "svg");
+  svg.setAttribute("viewBox", "0 0 24 24");
+  svg.setAttribute("width", "16");
+  svg.setAttribute("height", "16");
+  svg.setAttribute("fill", "none");
+  svg.setAttribute("stroke", "currentColor");
+  svg.setAttribute("stroke-width", "2");
+  svg.setAttribute("stroke-linecap", "round");
+  svg.setAttribute("stroke-linejoin", "round");
+  svg.setAttribute("aria-hidden", "true");
+  svg.classList.add(ADMIN_UI_CLASSES.PORTAL_COVERS_CHEVRON);
+
+  const path = document.createElementNS(SVG_NS, "path");
+  path.setAttribute("d", "M6 9l6 6 6-6");
+  svg.appendChild(path);
+  return svg;
+}
 
 function resolveMediaKind(
   isVideo: boolean,
@@ -94,13 +118,16 @@ export class MediaManagerWidget {
   private setStandContextHeaderFn:
     | ((titleText: string, countText: string) => void)
     | null = null;
-  private portalCoversSummaryEl: HTMLElement | null = null;
+  private syncPaginationFn: ((page: number, totalPages: number) => void) | null =
+    null;
   private portalCoversGridEl: HTMLElement | null = null;
   private unsubscribe: (() => void) | null = null;
   private editingItemId: string | null = null;
   private confirmingDeleteId: string | null = null;
-  private confirmingPortalDeleteRoomId: RoomId | null = null;
   private posterPreviewObjectUrl: string | null = null;
+  private currentPage = 1;
+  private lastSelectionKey = "";
+  private portalCoversExpanded = false;
   private cardCleanupFns: Array<() => void> = [];
 
   constructor(store: AdminMediaStore) {
@@ -113,7 +140,7 @@ export class MediaManagerWidget {
     }
 
     const section = document.createElement("section");
-    section.className = `${ADMIN_UI_CLASSES.CARD} ${ADMIN_UI_CLASSES.MEDIA_WIDGET}`;
+    section.className = ADMIN_UI_CLASSES.MEDIA_WIDGET;
 
     const header = document.createElement("div");
     header.className = ADMIN_UI_CLASSES.CARD_HEADER;
@@ -197,9 +224,9 @@ export class MediaManagerWidget {
       ],
     });
 
-    // Upload Form organized in 3 groups
+    // Upload Form organized in 3 flat sections inside a single card
     const form = document.createElement("form");
-    form.className = ADMIN_UI_CLASSES.MEDIA_FORM;
+    form.className = `${ADMIN_UI_CLASSES.CARD} ${ADMIN_UI_CLASSES.MEDIA_FORM}`;
     form.noValidate = true;
 
     const filePicker = createModernFileInput({
@@ -234,7 +261,6 @@ export class MediaManagerWidget {
       id: "cv-media-upload-format",
       labelText: ADMIN_UI_TEXT.MEDIA_FORMAT_LABEL,
       control: formatSelect,
-      hintText: ADMIN_UI_TEXT.MEDIA_FORMAT_HINT,
       help: {
         toggleKey: "format",
         popoverId: "cv-media-format-help",
@@ -519,32 +545,96 @@ export class MediaManagerWidget {
     const listEl = document.createElement("div");
     listEl.className = ADMIN_UI_CLASSES.MEDIA_LIST;
 
-    standListSection.append(standListHeader.header, listEl);
+    const pagination = createListPaginationBar({
+      attrName: "data-media-pagination",
+      ariaLabel: ADMIN_UI_TEXT.MEDIA_PAGINATION_ARIA,
+      onPrev: () => {
+        this.currentPage = Math.max(1, this.currentPage - 1);
+        this.renderStandList(this.store.getSelectedItems());
+      },
+      onNext: () => {
+        this.currentPage += 1;
+        this.renderStandList(this.store.getSelectedItems());
+      },
+    });
+    this.syncPaginationFn = pagination.sync;
 
-    const portalCoversSection = document.createElement("details");
+    const portalCoversSection = document.createElement("div");
     portalCoversSection.className = ADMIN_UI_CLASSES.PORTAL_COVERS_SECTION;
     portalCoversSection.setAttribute("data-portal-covers-section", "true");
 
-    const portalSummary = document.createElement("summary");
-    portalSummary.className = ADMIN_UI_CLASSES.PORTAL_COVERS_SUMMARY;
-    portalSummary.textContent = `${ADMIN_UI_TEXT.PORTAL_COVERS_SUMMARY_PREFIX}0 / ${CULTURE_ROOM_IDS.length}${ADMIN_UI_TEXT.PORTAL_COVERS_SUMMARY_SUFFIX}`;
+    const portalToggleBtn = document.createElement("button");
+    portalToggleBtn.type = "button";
+    portalToggleBtn.className = ADMIN_UI_CLASSES.PORTAL_COVERS_TOGGLE;
+    portalToggleBtn.setAttribute("data-action", "toggle-portal-covers");
+    portalToggleBtn.setAttribute("aria-controls", "cv-portal-covers-body");
 
-    const portalSub = document.createElement("p");
+    const portalToggleText = document.createElement("div");
+    portalToggleText.className = ADMIN_UI_CLASSES.PORTAL_COVERS_TOGGLE_TEXT;
+
+    const portalHeading = document.createElement("h3");
+    portalHeading.className = ADMIN_UI_CLASSES.LIST_CONTEXT_TITLE;
+    portalHeading.textContent = ADMIN_UI_TEXT.PORTAL_COVERS_TITLE;
+
+    const portalSub = document.createElement("span");
     portalSub.className = ADMIN_UI_CLASSES.MEDIA_FIELD_HINT;
     portalSub.textContent = ADMIN_UI_TEXT.PORTAL_COVERS_SUBTITLE;
 
+    portalToggleText.append(portalHeading, portalSub);
+
+    const portalToggleMeta = document.createElement("span");
+    portalToggleMeta.className = ADMIN_UI_CLASSES.PORTAL_COVERS_TOGGLE_META;
+
+    const portalToggleActionLabel = document.createElement("span");
+    portalToggleMeta.append(portalToggleActionLabel, createPortalChevronSvg());
+
+    portalToggleBtn.append(portalToggleText, portalToggleMeta);
+
+    const portalCoversBody = document.createElement("div");
+    portalCoversBody.id = "cv-portal-covers-body";
+    portalCoversBody.className = ADMIN_UI_CLASSES.PORTAL_COVERS_BODY;
+    portalCoversBody.setAttribute("data-portal-covers-body", "true");
+
     const portalCoversGrid = document.createElement("div");
     portalCoversGrid.className = ADMIN_UI_CLASSES.PORTAL_COVERS_GRID;
+    portalCoversBody.appendChild(portalCoversGrid);
 
-    portalCoversSection.append(portalSummary, portalSub, portalCoversGrid);
+    const syncPortalCoversToggle = () => {
+      portalToggleBtn.setAttribute(
+        "aria-expanded",
+        String(this.portalCoversExpanded),
+      );
+      portalToggleActionLabel.textContent = this.portalCoversExpanded
+        ? ADMIN_UI_TEXT.PORTAL_COVERS_HIDE_BTN
+        : ADMIN_UI_TEXT.PORTAL_COVERS_SHOW_BTN;
+      portalCoversBody.hidden = !this.portalCoversExpanded;
+    };
+    syncPortalCoversToggle();
+
+    portalToggleBtn.addEventListener("click", () => {
+      this.portalCoversExpanded = !this.portalCoversExpanded;
+      syncPortalCoversToggle();
+    });
+
+    portalCoversSection.append(portalToggleBtn, portalCoversBody);
+
+    standListSection.append(
+      portalCoversSection,
+      standListHeader.header,
+      listEl,
+      pagination.bar,
+    );
+
+    const splitWorkspace = document.createElement("div");
+    splitWorkspace.className = ADMIN_UI_CLASSES.SPLIT_WORKSPACE;
+    splitWorkspace.setAttribute("data-media-workspace", "split");
+    splitWorkspace.append(form, standListSection);
 
     section.append(
       header,
       errorBanner,
       successBanner,
-      form,
-      standListSection,
-      portalCoversSection,
+      splitWorkspace,
     );
     parent.appendChild(section);
 
@@ -555,7 +645,6 @@ export class MediaManagerWidget {
     this.standSelectEl = standSelect;
     this.submitBtnEl = submitBtn;
     this.listEl = listEl;
-    this.portalCoversSummaryEl = portalSummary;
     this.portalCoversGridEl = portalCoversGrid;
 
     this.unsubscribe = this.store.subscribe((state) => {
@@ -587,11 +676,13 @@ export class MediaManagerWidget {
     this.submitBtnEl = null;
     this.listEl = null;
     this.setStandContextHeaderFn = null;
-    this.portalCoversSummaryEl = null;
+    this.syncPaginationFn = null;
     this.portalCoversGridEl = null;
     this.confirmingDeleteId = null;
-    this.confirmingPortalDeleteRoomId = null;
     this.editingItemId = null;
+    this.currentPage = 1;
+    this.lastSelectionKey = "";
+    this.portalCoversExpanded = false;
   }
 
   public getElement(): HTMLElement | null {
@@ -643,6 +734,12 @@ export class MediaManagerWidget {
         : ADMIN_UI_TEXT.MEDIA_UPLOAD_BTN;
     }
 
+    const selectionKey = `${state.selectedRoomId}:${state.selectedStandId}`;
+    if (selectionKey !== this.lastSelectionKey) {
+      this.lastSelectionKey = selectionKey;
+      this.currentPage = 1;
+    }
+
     const selectedItems = this.store.getSelectedItems();
     const activeStand = ROOM_CATALOG[state.selectedRoomId].stands.find(
       (s) => s.standId === state.selectedStandId,
@@ -652,134 +749,93 @@ export class MediaManagerWidget {
         ? ADMIN_UI_TEXT.MEDIA_LIST_COUNT_SINGULAR
         : ADMIN_UI_TEXT.MEDIA_LIST_COUNT_PLURAL;
     this.setStandContextHeaderFn?.(
-      `${ADMIN_UI_TEXT.MEDIA_LIST_HEADING_PREFIX}${ROOM_TITLES[state.selectedRoomId]} — ${activeStand?.label ?? state.selectedStandId}`,
+      `${ADMIN_UI_TEXT.MEDIA_LIST_HEADING_PREFIX}${ROOM_TITLES[state.selectedRoomId]}${ADMIN_UI_TEXT.MEDIA_LIST_HEADING_SEPARATOR}${activeStand?.label ?? state.selectedStandId}`,
       `${selectedItems.length}${countUnit}`,
     );
 
-    this.renderPortalCovers(state.portalCovers, state.isUploading);
-    this.renderStandList(selectedItems);
+    this.renderPortalCovers(
+      state.portalCovers,
+      state.isUploading,
+      state.isLoading,
+    );
+    this.renderStandList(selectedItems, state.isLoading);
   }
 
   private renderPortalCovers(
     portalCovers: readonly AdminPortalCoverRecord[],
     isUploading: boolean,
+    isLoading = false,
   ): void {
     if (!this.portalCoversGridEl) {
       return;
     }
 
     const coverByRoom = new Map(portalCovers.map((c) => [c.roomId, c]));
-    const configuredCount = CULTURE_ROOM_IDS.filter((id) =>
-      coverByRoom.has(id),
-    ).length;
-    if (this.portalCoversSummaryEl) {
-      this.portalCoversSummaryEl.textContent = `${ADMIN_UI_TEXT.PORTAL_COVERS_SUMMARY_PREFIX}${configuredCount} / ${CULTURE_ROOM_IDS.length}${ADMIN_UI_TEXT.PORTAL_COVERS_SUMMARY_SUFFIX}`;
-    }
+    const slots = CULTURE_ROOM_IDS.map((roomId) => {
+      const slot = document.createElement("div");
+      slot.className = ADMIN_UI_CLASSES.PORTAL_COVER_CARD;
+      slot.setAttribute("data-portal-room", roomId);
 
-    const cards = CULTURE_ROOM_IDS.map((roomId) => {
-      const card = document.createElement("article");
-      card.className = ADMIN_UI_CLASSES.PORTAL_COVER_CARD;
-      card.setAttribute("data-portal-room", roomId);
+      const cultureName =
+        CULTURE_PORTAL_TITLES[roomId as CultureRoomId] ?? ROOM_TITLES[roomId];
+
+      const label = document.createElement("span");
+      label.className = ADMIN_UI_CLASSES.MEDIA_FIELD_LABEL;
+      label.textContent = cultureName;
 
       const existing = coverByRoom.get(roomId);
-      const previewEl = document.createElement("div");
-      previewEl.className = ADMIN_UI_CLASSES.PORTAL_COVER_PREVIEW;
+      const actionLabel = existing
+        ? ADMIN_UI_TEXT.PORTAL_COVER_REPLACE_BTN
+        : ADMIN_UI_TEXT.PORTAL_COVER_UPLOAD_BTN;
+
+      const fileInput = document.createElement("input");
+      fileInput.type = "file";
+      fileInput.id = `cv-portal-cover-file-${roomId.toLowerCase()}`;
+      fileInput.accept = "image/jpeg,image/png,image/webp";
+      fileInput.className = ADMIN_UI_CLASSES.FILE_PICKER_INPUT;
+      fileInput.disabled = isUploading || isLoading;
+      fileInput.setAttribute("data-portal-cover-input", roomId);
+      fileInput.addEventListener("change", () => {
+        const file = fileInput.files?.[0];
+        if (!file) {
+          return;
+        }
+        void this.store.uploadPortalCover(roomId, file);
+        fileInput.value = "";
+      });
+
+      const previewBtn = document.createElement("button");
+      previewBtn.type = "button";
+      previewBtn.className = ADMIN_UI_CLASSES.PORTAL_COVER_PREVIEW;
+      previewBtn.setAttribute("data-action", "select-portal-cover");
+      previewBtn.setAttribute("aria-label", `${actionLabel} — ${cultureName}`);
+      previewBtn.disabled = isUploading || isLoading;
+      previewBtn.addEventListener("click", (event) => {
+        event.preventDefault();
+        fileInput.click();
+      });
+
+      const overlay = document.createElement("span");
       if (existing) {
         const img = document.createElement("img");
         img.src = existing.imageUrl;
-        img.alt = ROOM_TITLES[roomId];
-        previewEl.appendChild(img);
+        img.alt = cultureName;
+        overlay.className = ADMIN_UI_CLASSES.PORTAL_COVER_OVERLAY;
+        overlay.textContent = actionLabel;
+        previewBtn.append(img, overlay);
       } else {
-        const empty = document.createElement("span");
-        empty.className = ADMIN_UI_CLASSES.PORTAL_COVER_EMPTY;
-        empty.textContent = ADMIN_UI_TEXT.PORTAL_COVER_EMPTY;
-        previewEl.appendChild(empty);
+        overlay.className = `${ADMIN_UI_CLASSES.PORTAL_COVER_OVERLAY} ${ADMIN_UI_CLASSES.PORTAL_COVER_OVERLAY_EMPTY}`;
+        overlay.textContent = isLoading
+          ? ADMIN_UI_TEXT.MEDIA_LOADING
+          : actionLabel;
+        previewBtn.appendChild(overlay);
       }
 
-      const body = document.createElement("div");
-      body.className = ADMIN_UI_CLASSES.PORTAL_COVER_BODY;
-
-      const title = document.createElement("strong");
-      title.className = ADMIN_UI_CLASSES.MEDIA_FIELD_LABEL;
-      title.textContent = ROOM_TITLES[roomId];
-
-      const statusHint = document.createElement("span");
-      statusHint.className = ADMIN_UI_CLASSES.MEDIA_FIELD_HINT;
-      statusHint.textContent = existing
-        ? ADMIN_UI_TEXT.PORTAL_COVER_READY_LABEL
-        : ADMIN_UI_TEXT.PORTAL_COVER_EMPTY;
-
-      const actionPicker = createCompactActionFileButton({
-        id: `cv-portal-cover-file-${roomId.toLowerCase()}`,
-        accept: "image/jpeg,image/png,image/webp",
-        buttonLabel: existing
-          ? ADMIN_UI_TEXT.PORTAL_COVER_REPLACE_BTN
-          : ADMIN_UI_TEXT.PORTAL_COVER_UPLOAD_BTN,
-        dataAttrName: "data-portal-cover-input",
-        dataAttrValue: roomId,
-        disabled: isUploading,
-        onSelect: (file) => {
-          this.confirmingPortalDeleteRoomId = null;
-          void this.store.uploadPortalCover(roomId, file);
-        },
-      });
-
-      const actions = document.createElement("div");
-      actions.className = ADMIN_UI_CLASSES.MEDIA_ITEM_ACTIONS;
-      actions.appendChild(actionPicker.wrapper);
-
-      if (existing) {
-        if (this.confirmingPortalDeleteRoomId === roomId) {
-          const confirmWrap = document.createElement("div");
-          confirmWrap.className = ADMIN_UI_CLASSES.DELETE_CONFIRM_GROUP;
-          const prompt = document.createElement("span");
-          prompt.textContent = ADMIN_UI_TEXT.PORTAL_COVER_REMOVE_PROMPT;
-          const confirmBtn = document.createElement("button");
-          confirmBtn.type = "button";
-          confirmBtn.className = ADMIN_UI_CLASSES.BUTTON_DANGER;
-          confirmBtn.setAttribute("data-action", "confirm-remove-portal-cover");
-          confirmBtn.textContent = ADMIN_UI_TEXT.PORTAL_COVER_REMOVE_CONFIRM;
-          confirmBtn.addEventListener("click", () => {
-            this.confirmingPortalDeleteRoomId = null;
-            void this.store.deletePortalCover(roomId);
-          });
-          const cancelBtn = document.createElement("button");
-          cancelBtn.type = "button";
-          cancelBtn.setAttribute("data-action", "cancel-remove-portal-cover");
-          cancelBtn.textContent = ADMIN_UI_TEXT.MEDIA_CANCEL_BTN;
-          cancelBtn.addEventListener("click", () => {
-            this.confirmingPortalDeleteRoomId = null;
-            this.renderPortalCovers(
-              this.store.getState().portalCovers,
-              this.store.getState().isUploading,
-            );
-          });
-          confirmWrap.append(prompt, confirmBtn, cancelBtn);
-          actions.appendChild(confirmWrap);
-        } else {
-          const removeBtn = document.createElement("button");
-          removeBtn.type = "button";
-          removeBtn.className = ADMIN_UI_CLASSES.BUTTON_DANGER;
-          removeBtn.setAttribute("data-action", "remove-portal-cover");
-          removeBtn.textContent = ADMIN_UI_TEXT.PORTAL_COVER_REMOVE_BTN;
-          removeBtn.disabled = isUploading;
-          removeBtn.addEventListener("click", () => {
-            this.confirmingPortalDeleteRoomId = roomId;
-            this.renderPortalCovers(
-              this.store.getState().portalCovers,
-              this.store.getState().isUploading,
-            );
-          });
-          actions.appendChild(removeBtn);
-        }
-      }
-
-      body.append(title, statusHint, actions);
-      card.append(previewEl, body);
-      return card;
+      slot.append(label, fileInput, previewBtn);
+      return slot;
     });
 
-    this.portalCoversGridEl.replaceChildren(...cards);
+    this.portalCoversGridEl.replaceChildren(...slots);
   }
 
   private clearCardCleanups(): void {
@@ -789,20 +845,44 @@ export class MediaManagerWidget {
     this.cardCleanupFns = [];
   }
 
-  private renderStandList(items: readonly AdminMediaItemRecord[]): void {
+  private renderStandList(
+    items: readonly AdminMediaItemRecord[],
+    isLoading = false,
+  ): void {
     this.clearCardCleanups();
     if (!this.listEl) {
       return;
     }
+    if (isLoading) {
+      this.syncPaginationFn?.(1, 1);
+      this.listEl.replaceChildren(
+        createListLoadingSkeleton("media", ADMIN_UI_TEXT.MEDIA_LOADING),
+      );
+      return;
+    }
     if (items.length === 0) {
+      this.currentPage = 1;
+      this.syncPaginationFn?.(1, 1);
       const emptyMsg = document.createElement("p");
       emptyMsg.textContent = ADMIN_UI_TEXT.MEDIA_EMPTY_STAND;
       this.listEl.replaceChildren(emptyMsg);
       return;
     }
 
-    const cards = items.map((item, idx) =>
-      this.buildItemCard(item, idx === 0, idx === items.length - 1),
+    const { page, totalPages, startIndex, pageItems } = paginateSlice(
+      items,
+      this.currentPage,
+      ADMIN_MEDIA_LIMITS.LIST_PAGE_SIZE,
+    );
+    this.currentPage = page;
+    this.syncPaginationFn?.(page, totalPages);
+
+    const cards = pageItems.map((item, idx) =>
+      this.buildItemCard(
+        item,
+        startIndex + idx === 0,
+        startIndex + idx === items.length - 1,
+      ),
     );
     this.listEl.replaceChildren(...cards);
   }

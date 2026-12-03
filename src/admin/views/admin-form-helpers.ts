@@ -137,6 +137,117 @@ export function createListContextHeader(options: ListContextHeaderOptions): {
   };
 }
 
+export interface ListPaginationBarOptions {
+  readonly attrName: string;
+  readonly ariaLabel: string;
+  readonly onPrev: () => void;
+  readonly onNext: () => void;
+}
+
+export function paginateSlice<T>(
+  items: readonly T[],
+  requestedPage: number,
+  pageSize: number,
+): {
+  readonly page: number;
+  readonly totalPages: number;
+  readonly startIndex: number;
+  readonly pageItems: readonly T[];
+} {
+  const safePageSize = Math.max(1, pageSize);
+  const totalPages = Math.max(1, Math.ceil(items.length / safePageSize));
+  const page = Math.min(totalPages, Math.max(1, requestedPage));
+  const startIndex = (page - 1) * safePageSize;
+  return {
+    page,
+    totalPages,
+    startIndex,
+    pageItems: items.slice(startIndex, startIndex + safePageSize),
+  };
+}
+
+export function createListPaginationBar(options: ListPaginationBarOptions): {
+  readonly bar: HTMLElement;
+  readonly sync: (page: number, totalPages: number) => void;
+} {
+  const bar = document.createElement("nav");
+  bar.className = ADMIN_UI_CLASSES.SURVEY_PAGINATION;
+  bar.setAttribute(options.attrName, "true");
+  bar.setAttribute("aria-label", options.ariaLabel);
+  bar.hidden = true;
+
+  const prevBtn = document.createElement("button");
+  prevBtn.type = "button";
+  prevBtn.className = ADMIN_UI_CLASSES.SURVEY_PAGE_BTN;
+  prevBtn.textContent = ADMIN_UI_TEXT.SURVEY_PAGE_PREV;
+  prevBtn.setAttribute("data-list-page", "prev");
+  prevBtn.addEventListener("click", options.onPrev);
+
+  const summary = document.createElement("span");
+  summary.className = ADMIN_UI_CLASSES.SURVEY_PAGE_INFO;
+  summary.setAttribute("data-list-page", "summary");
+
+  const nextBtn = document.createElement("button");
+  nextBtn.type = "button";
+  nextBtn.className = ADMIN_UI_CLASSES.SURVEY_PAGE_BTN;
+  nextBtn.textContent = ADMIN_UI_TEXT.SURVEY_PAGE_NEXT;
+  nextBtn.setAttribute("data-list-page", "next");
+  nextBtn.addEventListener("click", options.onNext);
+
+  bar.append(prevBtn, summary, nextBtn);
+
+  const sync = (page: number, totalPages: number) => {
+    const show = totalPages > 1;
+    bar.hidden = !show;
+    prevBtn.disabled = page <= 1;
+    nextBtn.disabled = page >= totalPages;
+    summary.textContent = `${ADMIN_UI_TEXT.SURVEY_PAGE_PREFIX}${page}${ADMIN_UI_TEXT.SURVEY_PAGE_OF}${totalPages}`;
+  };
+
+  return { bar, sync };
+}
+
+const SKELETON_PLACEHOLDER_COUNT = 3;
+
+export function createListLoadingSkeleton(
+  kind: "media" | "audio",
+  labelText: string,
+): HTMLElement {
+  const wrapper = document.createElement("div");
+  wrapper.className = ADMIN_UI_CLASSES.LIST_LOADING;
+  wrapper.setAttribute("role", "status");
+  wrapper.setAttribute("aria-busy", "true");
+  wrapper.setAttribute("data-list-loading", kind);
+
+  const label = document.createElement("span");
+  label.className = ADMIN_UI_CLASSES.LIST_LOADING_LABEL;
+  label.textContent = labelText;
+  wrapper.appendChild(label);
+
+  for (let i = 0; i < SKELETON_PLACEHOLDER_COUNT; i += 1) {
+    const row = document.createElement("div");
+    row.className = ADMIN_UI_CLASSES.LIST_SKELETON_ROW;
+    row.setAttribute("aria-hidden", "true");
+
+    const thumb = document.createElement("div");
+    thumb.className = ADMIN_UI_CLASSES.LIST_SKELETON_THUMB;
+
+    const lines = document.createElement("div");
+    lines.className = ADMIN_UI_CLASSES.LIST_SKELETON_LINES;
+
+    const linePrimary = document.createElement("div");
+    linePrimary.className = ADMIN_UI_CLASSES.LIST_SKELETON_LINE;
+    const lineSecondary = document.createElement("div");
+    lineSecondary.className = `${ADMIN_UI_CLASSES.LIST_SKELETON_LINE} ${ADMIN_UI_CLASSES.LIST_SKELETON_LINE}--short`;
+
+    lines.append(linePrimary, lineSecondary);
+    row.append(thumb, lines);
+    wrapper.appendChild(row);
+  }
+
+  return wrapper;
+}
+
 export function createFieldHelpPopover(
   options: FieldHelpOptions,
 ): HTMLElement {
@@ -150,6 +261,7 @@ export function createFieldHelpPopover(
   btn.setAttribute("data-help-toggle", options.toggleKey);
   btn.setAttribute("aria-label", options.ariaLabel);
   btn.setAttribute("aria-describedby", options.popoverId);
+  btn.setAttribute("aria-expanded", "false");
 
   const popover = document.createElement("div");
   popover.id = options.popoverId;
@@ -159,9 +271,23 @@ export function createFieldHelpPopover(
   popover.hidden = true;
   popover.textContent = options.bodyText;
 
-  // Clicking the icon intentionally performs no action; visibility is hover-only.
+  const setOpen = (open: boolean) => {
+    popover.hidden = !open;
+    btn.setAttribute("aria-expanded", String(open));
+    wrapper.classList.toggle(ADMIN_UI_CLASSES.FIELD_HELP_OPEN, open);
+  };
+
   btn.addEventListener("click", (event) => {
     event.preventDefault();
+    event.stopPropagation();
+    setOpen(popover.hidden);
+  });
+
+  wrapper.addEventListener("keydown", (event) => {
+    if (event.key === "Escape" && !popover.hidden) {
+      setOpen(false);
+      btn.focus();
+    }
   });
 
   wrapper.append(btn, popover);

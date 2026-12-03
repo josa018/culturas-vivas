@@ -362,12 +362,21 @@ describe("Admin UI Widgets & AdminController", () => {
     liveWidget.mount(parent);
 
     const el = liveWidget.getElement()!;
+    const rowEl = el.querySelector(
+      `.${ADMIN_UI_CLASSES.LIVE_VISITORS_ROW}`,
+    ) as HTMLElement;
     const countEl = el.querySelector(
       '[data-admin-metric="active-online-users"]',
     ) as HTMLElement;
     const statusEl = el.querySelector(
       '[data-admin-metric="connection-status"]',
     ) as HTMLElement;
+    expect(rowEl).not.toBeNull();
+    expect(rowEl.querySelector("header")?.textContent).toContain(
+      ADMIN_UI_TEXT.LIVE_VISITORS_TITLE,
+    );
+    expect(rowEl.contains(countEl)).toBe(true);
+    expect(rowEl.contains(statusEl)).toBe(true);
     expect(countEl).not.toBeNull();
     expect(el.textContent).toContain(ADMIN_UI_TEXT.COUNTER_LABEL);
     expect(statusEl.hidden).toBe(true);
@@ -1576,8 +1585,11 @@ describe("Admin UI Widgets & AdminController", () => {
     await mediaStore.fetchCatalog();
     mediaStore.setSelection(RoomId.WIXARIKA, StandId.ARTE);
 
-    // Three <fieldset> groups inside the upload form
+    // Flat hierarchy: root widget is unboxed while upload form is the single card container
+    const rootSection = widget.getElement() as HTMLElement;
     const uploadFormEl = parent.querySelector("form") as HTMLFormElement;
+    expect(rootSection.classList.contains("cv-admin-card")).toBe(false);
+    expect(uploadFormEl.classList.contains("cv-admin-card")).toBe(true);
     const fieldsets = Array.from(uploadFormEl.querySelectorAll("fieldset"));
     expect(fieldsets.map((fs) => fs.getAttribute("data-form-group"))).toEqual([
       "destination",
@@ -1593,18 +1605,22 @@ describe("Admin UI Widgets & AdminController", () => {
       '[data-stand-list-header="true"]',
     ) as HTMLElement;
     expect(listHeader).not.toBeNull();
-    expect(listHeader.textContent).toContain("Wixárika");
-    expect(listHeader.textContent).toContain("Arte");
+    expect(listHeader.textContent).toContain("Contenido en Cultura Wixárika: Arte");
+    expect(listHeader.textContent).not.toContain(" — ");
     expect(listHeader.textContent).toContain("2");
 
-    // Visible labels for filters & inputs
+    // Visible labels for filters & inputs, Sección terminology, Título label, and 3D (Half-SBS)
     const labelsText = Array.from(parent.querySelectorAll("label")).map(
       (l) => l.textContent,
     );
+    expect(ADMIN_UI_TEXT.MEDIA_STAND_LABEL).toBe("Sección");
+    expect(ADMIN_UI_TEXT.MEDIA_TITLE_LABEL).toBe("Título");
+    expect(ADMIN_UI_TEXT.MEDIA_UPLOAD_BTN).toBe("Agregar contenido");
+    expect(ADMIN_UI_TEXT.MEDIA_FORMAT_HALF_SBS).toBe("3D (Half-SBS)");
     expect(labelsText).toContain(ADMIN_UI_TEXT.MEDIA_ROOM_LABEL);
-    expect(labelsText).toContain(ADMIN_UI_TEXT.MEDIA_STAND_LABEL);
+    expect(labelsText).toContain("Sección");
     expect(labelsText).toContain(ADMIN_UI_TEXT.MEDIA_FILE_LABEL);
-    expect(labelsText).toContain(ADMIN_UI_TEXT.MEDIA_TITLE_LABEL);
+    expect(labelsText).toContain("Título");
     expect(labelsText).toContain(ADMIN_UI_TEXT.MEDIA_FORMAT_LABEL);
 
     // Friendly format chips instead of raw DB enums
@@ -1663,7 +1679,7 @@ describe("Admin UI Widgets & AdminController", () => {
         .value,
     ).toBe(StandId.ARTE);
 
-    // No <details> hint inside the media form; format field shows visible inline hint + hover-only popover
+    // No <details> hint inside the media form; format field omits bottom hint and exposes interactive help popover
     expect(formEl.querySelector("details")).toBeNull();
     const formatSelectEl = parent.querySelector(
       '[data-upload-field="format"]',
@@ -1672,9 +1688,8 @@ describe("Admin UI Widgets & AdminController", () => {
       ".cv-admin-media-field",
     ) as HTMLElement;
     expect(
-      formatFieldWrapper.querySelector(`.${ADMIN_UI_CLASSES.MEDIA_FIELD_HINT}`)
-        ?.textContent?.trim().length,
-    ).toBeGreaterThan(0);
+      formatFieldWrapper.querySelector(`.${ADMIN_UI_CLASSES.MEDIA_FIELD_HINT}`),
+    ).toBeNull();
     const helpBtn = parent.querySelector(
       '[data-help-toggle="format"]',
     ) as HTMLButtonElement;
@@ -1688,11 +1703,21 @@ describe("Admin UI Widgets & AdminController", () => {
     expect(helpPopover).not.toBeNull();
     expect(helpPopover.hidden).toBe(true);
     expect(helpPopover.textContent).toContain("Half-SBS");
+    expect(helpPopover.textContent).toContain("Normal");
 
-    // Clicking the help icon does not toggle or change wrapper state (hover-only CSS)
+    // Clicking the help icon toggles popover visibility for touch and keyboard users
+    helpBtn.click();
+    expect(helpPopover.hidden).toBe(false);
+    expect(helpBtn.getAttribute("aria-expanded")).toBe("true");
+    expect(helpWrapper.classList.contains(ADMIN_UI_CLASSES.FIELD_HELP_OPEN)).toBe(
+      true,
+    );
     helpBtn.click();
     expect(helpPopover.hidden).toBe(true);
-    expect(helpWrapper.className).toBe(ADMIN_UI_CLASSES.FIELD_HELP_WRAPPER);
+    expect(helpBtn.getAttribute("aria-expanded")).toBe("false");
+    expect(helpWrapper.classList.contains(ADMIN_UI_CLASSES.FIELD_HELP_OPEN)).toBe(
+      false,
+    );
 
     // Reorder buttons include accessible aria-label
     const moveDownBtn = parent.querySelector(
@@ -2001,24 +2026,14 @@ describe("Admin UI Widgets & AdminController", () => {
       roomId: RoomId.WIXARIKA,
       storageUsageBytes: 0,
     }));
+    let resolveFetch!: (val: unknown) => void;
     const mediaFetcher: AdminNetworkFetcher = {
-      get: vi.fn(async () => ({
-        items: [],
-        portalCovers: [
-          {
-            roomId: RoomId.WIXARIKA,
-            imageKey: "portals/wixarika/cover.webp",
-            imageUrl: "https://pub.r2.dev/portals/wixarika/cover.webp",
-            mimeType: "image/webp",
-            fileSizeBytes: 120_000,
-            width: 720,
-            height: 1476,
-            updatedAt: 1000,
-          },
-        ],
-        storageUsageBytes: 120_000,
-        maxStorageBytes: 8_589_934_592,
-      })),
+      get: vi.fn(
+        () =>
+          new Promise((resolve) => {
+            resolveFetch = resolve;
+          }),
+      ),
       post: vi.fn(async () => ({})),
       patch: vi.fn(async () => ({})),
       delete: deleteMock,
@@ -2034,26 +2049,67 @@ describe("Admin UI Widgets & AdminController", () => {
     const parent = document.createElement("div");
     document.body.appendChild(parent);
     widget.mount(parent);
-    await mediaStore.fetchCatalog();
+
+    // Loading shimmer renders while catalog fetch is pending without flashing empty-stand copy
+    const pendingFetch = mediaStore.fetchCatalog();
+    const loadingEl = parent.querySelector(
+      '[data-list-loading="media"]',
+    ) as HTMLElement;
+    expect(loadingEl).not.toBeNull();
+    expect(loadingEl.getAttribute("aria-busy")).toBe("true");
+    expect(parent.textContent).not.toContain(ADMIN_UI_TEXT.MEDIA_EMPTY_STAND);
+
+    resolveFetch({
+      items: [],
+      portalCovers: [
+        {
+          roomId: RoomId.WIXARIKA,
+          imageKey: "portals/wixarika/cover.webp",
+          imageUrl: "https://pub.r2.dev/portals/wixarika/cover.webp",
+          mimeType: "image/webp",
+          fileSizeBytes: 120_000,
+          width: 720,
+          height: 1476,
+          updatedAt: 1000,
+        },
+      ],
+      storageUsageBytes: 120_000,
+      maxStorageBytes: 8_589_934_592,
+    });
+    await pendingFetch;
+    expect(parent.querySelector('[data-list-loading="media"]')).toBeNull();
 
     const portalSection = parent.querySelector(
       '[data-portal-covers-section="true"]',
     ) as HTMLElement;
-    const standListEl = parent.querySelector(
-      `.${ADMIN_UI_CLASSES.MEDIA_LIST}`,
+    const splitWorkspace = parent.querySelector(
+      '[data-media-workspace="split"]',
+    ) as HTMLElement;
+    const uploadForm = parent.querySelector("form") as HTMLFormElement;
+    const standListSection = parent.querySelector(
+      `.${ADMIN_UI_CLASSES.STAND_LIST_SECTION}`,
+    ) as HTMLElement;
+    const standListHeader = parent.querySelector(
+      '[data-stand-list-header="true"]',
     ) as HTMLElement;
     expect(portalSection).not.toBeNull();
-    expect(portalSection.tagName).toBe("DETAILS");
+    expect(portalSection.tagName).not.toBe("DETAILS");
+    expect(splitWorkspace).not.toBeNull();
+    expect(
+      splitWorkspace.classList.contains(ADMIN_UI_CLASSES.SPLIT_WORKSPACE),
+    ).toBe(true);
+    expect(splitWorkspace.contains(uploadForm)).toBe(true);
+    expect(splitWorkspace.contains(standListSection)).toBe(true);
+    expect(standListSection.contains(portalSection)).toBe(true);
     expect(
       Boolean(
-        standListEl.compareDocumentPosition(portalSection) &
+        portalSection.compareDocumentPosition(standListHeader) &
           Node.DOCUMENT_POSITION_FOLLOWING,
       ),
     ).toBe(true);
-    expect(portalSection.querySelector("summary")?.textContent).toContain(
-      "1 / 4",
-    );
-    expect(portalSection.textContent).toContain("720 × 1476 px");
+    expect(portalSection.textContent).not.toMatch(/720|1476|\bpx\b/i);
+    expect(portalSection.textContent).not.toContain("Portada activa");
+    expect(portalSection.textContent).not.toContain("Quitar");
     expect(portalSection.textContent).not.toContain(
       ADMIN_UI_TEXT.FILE_PICKER_EMPTY,
     );
@@ -2063,40 +2119,160 @@ describe("Admin UI Widgets & AdminController", () => {
 
     const wixarikaSlot = portalSection.querySelector(
       '[data-portal-room="WIXARIKA"]',
-    );
+    ) as HTMLElement;
     const naayeriSlot = portalSection.querySelector(
       '[data-portal-room="NAAYERI"]',
-    );
-    expect(wixarikaSlot?.querySelector("img")?.getAttribute("src")).toBe(
+    ) as HTMLElement;
+    expect(wixarikaSlot).not.toBeNull();
+    expect(naayeriSlot).not.toBeNull();
+    expect(wixarikaSlot.textContent).toContain("Wixárika");
+    expect(naayeriSlot.textContent).toContain("Náayeri");
+    expect(wixarikaSlot.querySelector("img")?.getAttribute("src")).toBe(
       "https://pub.r2.dev/portals/wixarika/cover.webp",
     );
-    expect(wixarikaSlot?.textContent).toContain(
+
+    const wixarikaPreviewBtn = wixarikaSlot.querySelector(
+      '[data-action="select-portal-cover"]',
+    ) as HTMLButtonElement;
+    const naayeriPreviewBtn = naayeriSlot.querySelector(
+      '[data-action="select-portal-cover"]',
+    ) as HTMLButtonElement;
+    expect(wixarikaPreviewBtn).not.toBeNull();
+    expect(wixarikaPreviewBtn.textContent).toContain(
       ADMIN_UI_TEXT.PORTAL_COVER_REPLACE_BTN,
     );
-    expect(naayeriSlot?.querySelector("img")).toBeNull();
-    expect(naayeriSlot?.textContent).toContain(
+    expect(naayeriPreviewBtn).not.toBeNull();
+    expect(naayeriPreviewBtn.querySelector("img")).toBeNull();
+    expect(naayeriPreviewBtn.textContent).toContain(
       ADMIN_UI_TEXT.PORTAL_COVER_UPLOAD_BTN,
     );
+    expect(
+      portalSection.querySelector('[data-action="remove-portal-cover"]'),
+    ).toBeNull();
 
-    const removeBtn = wixarikaSlot?.querySelector(
-      '[data-action="remove-portal-cover"]',
-    ) as HTMLButtonElement | null;
-    expect(removeBtn).not.toBeNull();
-    removeBtn?.click();
-    expect(deleteMock).not.toHaveBeenCalled();
+    const toggleBtn = portalSection.querySelector(
+      '[data-action="toggle-portal-covers"]',
+    ) as HTMLButtonElement;
+    const coversBody = portalSection.querySelector(
+      '[data-portal-covers-body="true"]',
+    ) as HTMLElement;
+    expect(toggleBtn).not.toBeNull();
+    expect(coversBody).not.toBeNull();
+    expect(toggleBtn.getAttribute("aria-expanded")).toBe("false");
+    expect(toggleBtn.textContent).toContain(ADMIN_UI_TEXT.PORTAL_COVERS_SHOW_BTN);
+    expect(coversBody.hidden).toBe(true);
 
-    const confirmBtn = portalSection?.querySelector(
-      '[data-portal-room="WIXARIKA"] [data-action="confirm-remove-portal-cover"]',
-    ) as HTMLButtonElement | null;
-    expect(confirmBtn).not.toBeNull();
-    confirmBtn?.click();
+    // Expanding reveals the 4 previews and keeps state open across room switches
+    toggleBtn.click();
+    expect(toggleBtn.getAttribute("aria-expanded")).toBe("true");
+    expect(toggleBtn.textContent).toContain(ADMIN_UI_TEXT.PORTAL_COVERS_HIDE_BTN);
+    expect(coversBody.hidden).toBe(false);
 
-    await vi.waitFor(() => {
-      expect(deleteMock).toHaveBeenCalledWith(
-        "/api/admin/media?portalRoomId=WIXARIKA",
-        { Authorization: "Bearer jwt-token" },
-      );
+    mediaStore.setSelection(RoomId.NAAYERI);
+    expect(coversBody.hidden).toBe(false);
+
+    // Clicking the preview itself triggers the hidden file input
+    const naayeriInput = naayeriSlot.querySelector(
+      '[data-portal-cover-input="NAAYERI"]',
+    ) as HTMLInputElement;
+    const inputClickSpy = vi.spyOn(naayeriInput, "click");
+    naayeriPreviewBtn.click();
+    expect(inputClickSpy).toHaveBeenCalledTimes(1);
+
+    // Clicking toggle again collapses the previews
+    toggleBtn.click();
+    expect(toggleBtn.getAttribute("aria-expanded")).toBe("false");
+    expect(coversBody.hidden).toBe(true);
+
+    widget.unmount();
+  });
+
+  it("MediaManagerWidget paginates section items across pages while preserving global reorder boundaries and resetting on section change", async () => {
+    const items = Array.from({ length: 8 }, (_, idx) => ({
+      id: `m-${idx + 1}`,
+      roomId: RoomId.WIXARIKA,
+      standId: StandId.ARTE,
+      mediaType: ExhibitMediaType.IMAGE_2D,
+      title: `Pieza ${idx + 1}`,
+      creatorName: "",
+      description: "",
+      mediaUrl: `https://pub.r2.dev/m-${idx + 1}.webp`,
+      posterUrl: null,
+      fileSizeBytes: 1000,
+      sortOrder: idx,
+      createdAt: 1000 + idx,
+    }));
+    let currentItems = [...items];
+    const mediaFetcher: AdminNetworkFetcher = {
+      get: vi.fn(async () => ({
+        items: currentItems,
+        portalCovers: [],
+        storageUsageBytes: 8000,
+        maxStorageBytes: 8_589_934_592,
+      })),
+      post: vi.fn(async () => ({})),
+      patch: vi.fn(async () => ({})),
+      delete: vi.fn(async (url: string) => {
+        const deletedId = new URL(url, "https://example.test").searchParams.get("id");
+        currentItems = currentItems.filter((item) => item.id !== deletedId);
+        return { ok: true, storageUsageBytes: currentItems.length * 1000 };
+      }),
+      putBinary: vi.fn(async () => {}),
+    };
+
+    const mediaStore = new AdminMediaStore({
+      getToken: () => "jwt-token",
+      onUnauthorized: () => {},
+      fetcher: mediaFetcher,
     });
+    const widget = new MediaManagerWidget(mediaStore);
+    const parent = document.createElement("div");
+    document.body.appendChild(parent);
+    widget.mount(parent);
+    await mediaStore.fetchCatalog();
+    mediaStore.setSelection(RoomId.WIXARIKA, StandId.ARTE);
+
+    const paginationBar = parent.querySelector(
+      '[data-media-pagination="true"]',
+    ) as HTMLElement;
+    expect(paginationBar).not.toBeNull();
+    expect(paginationBar.hidden).toBe(false);
+    expect(
+      paginationBar.querySelector('[data-list-page="summary"]')?.textContent,
+    ).toBe("Página 1 de 2");
+
+    // Page 1 shows items 1..6; item 6 retains enabled move-down across page boundary
+    expect(parent.querySelectorAll("[data-item-id]")).toHaveLength(6);
+    expect(
+      (
+        parent.querySelector(
+          '[data-item-id="m-6"] [data-action="move-down"]',
+        ) as HTMLButtonElement
+      ).disabled,
+    ).toBe(false);
+
+    (
+      paginationBar.querySelector('[data-list-page="next"]') as HTMLButtonElement
+    ).click();
+    expect(
+      paginationBar.querySelector('[data-list-page="summary"]')?.textContent,
+    ).toBe("Página 2 de 2");
+    expect(
+      Array.from(parent.querySelectorAll("[data-item-id]")).map((el) =>
+        el.getAttribute("data-item-id"),
+      ),
+    ).toEqual(["m-7", "m-8"]);
+    expect(
+      (
+        parent.querySelector(
+          '[data-item-id="m-7"] [data-action="move-up"]',
+        ) as HTMLButtonElement
+      ).disabled,
+    ).toBe(false);
+
+    // Changing section resets pagination back to page 1
+    mediaStore.setSelection(RoomId.WIXARIKA, StandId.VESTIMENTA);
+    expect(paginationBar.hidden).toBe(true);
 
     widget.unmount();
   });
