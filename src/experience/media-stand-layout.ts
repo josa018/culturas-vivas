@@ -144,7 +144,9 @@ export function computeStandCloseButtonPosition(
     y: staticSingle
       ? STAND_DIMENSIONS.STATIC_CLOSE_BTN_Y_M
       : STAND_DIMENSIONS.CLOSE_BTN_Y_M,
-    z: STAND_DIMENSIONS.CLOSE_BTN_Z_OFFSET_M,
+    z: staticSingle
+      ? STAND_DIMENSIONS.STATIC_CLOSE_BTN_Z_OFFSET_M
+      : STAND_DIMENSIONS.CLOSE_BTN_Z_OFFSET_M,
   };
 }
 

@@ -491,4 +491,81 @@ describe("ExperienceScreenView Room Transition", () => {
     );
     expect(ExhibitRoomBuilder.getActiveRoomId()).toBe(DEFAULT_ROOM_ID);
   });
+
+  it("resets mobile magicWindow look-controls deltas on first Lobby spawn and compensates async WebXR enter-vr pose", () => {
+    const rig = document.createElement("a-entity");
+    rig.setAttribute("id", "cv-camera-rig");
+    (rig as HTMLElement & { object3D?: { rotation: { y: number } } }).object3D = {
+      rotation: { y: 0 },
+    };
+    rig.appendChild(camera);
+    scene.appendChild(rig);
+
+    let headsetConnected = false;
+    (
+      scene as unknown as {
+        checkHeadsetConnected?: () => boolean;
+        enterVR?: () => Promise<void>;
+      }
+    ).checkHeadsetConnected = () => headsetConnected;
+    (
+      scene as unknown as { enterVR?: () => Promise<void> }
+    ).enterVR = () => Promise.resolve();
+
+    const lookControlsMock = {
+      touchStarted: true,
+      mouseDown: false,
+      data: { touchEnabled: true, enabled: true },
+      yawObject: { rotation: { y: 0.7 } },
+      pitchObject: { rotation: { x: 0.2 } },
+      magicWindowDeltaEuler: { x: 0.15, y: 1.4, z: -0.1 },
+      magicWindowAbsoluteEuler: { x: 0.1, y: -2.1, z: 0 },
+      previousMagicWindowYaw: -2.1 as number | undefined,
+    };
+    (camera as HTMLElement & { components?: Record<string, unknown> }).components = {
+      "look-controls": lookControlsMock,
+    };
+
+    screen.unmount();
+    screen = new ExperienceScreenView(() => {}, "vr");
+    screen.mount(container);
+    screen.show();
+
+    // Mobile magic-window sensor accumulation from before entering Experience is zeroed on first Lobby spawn
+    expect(rig.getAttribute("rotation")).toBe("0 180 0");
+    expect(lookControlsMock.yawObject.rotation.y).toBe(0);
+    expect(lookControlsMock.pitchObject.rotation.x).toBe(0);
+    expect(lookControlsMock.magicWindowDeltaEuler.x).toBe(0);
+    expect(lookControlsMock.magicWindowDeltaEuler.y).toBe(0);
+    expect(lookControlsMock.magicWindowDeltaEuler.z).toBe(0);
+    expect(lookControlsMock.previousMagicWindowYaw).toBeUndefined();
+
+    // When async WebXR enter-vr delivers a non-zero initial mobile headset/Cardboard yaw (+60 deg),
+    // #cv-camera-rig compensates to 120 deg so total world yaw remains 180 deg (+Z welcome panels)
+    headsetConnected = true;
+    const xrYaw = Math.PI / 3;
+    (
+      camera as HTMLElement & {
+        object3D?: {
+          rotation: { y: number };
+          quaternion?: { x: number; y: number; z: number; w: number };
+        };
+      }
+    ).object3D = {
+      rotation: { y: 0 },
+      quaternion: {
+        x: 0,
+        y: Math.sin(xrYaw / 2),
+        z: 0,
+        w: Math.cos(xrYaw / 2),
+      },
+    };
+    scene.dispatchEvent(new CustomEvent("enter-vr", { bubbles: true }));
+
+    expect(
+      (rig as HTMLElement & { object3D?: { rotation: { y: number } } }).object3D?.rotation
+        .y,
+    ).toBeCloseTo((2 * Math.PI) / 3, 4);
+    expect(rig.getAttribute("rotation")).toBe("0 120 0");
+  });
 });

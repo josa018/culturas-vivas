@@ -995,9 +995,9 @@ describe("cv-media-stand A-Frame Component", () => {
       z: 0.03,
     });
     expect(computeStandCloseButtonPosition(true)).toEqual({
-      x: 0.82,
-      y: 0.56,
-      z: 0.03,
+      x: 0.94,
+      y: 0.64,
+      z: 0.085,
     });
     expect(computeStandFrameLayout(false)).toEqual({
       maxMediaWidth: 1.5,
@@ -1571,7 +1571,7 @@ describe("cv-media-stand A-Frame Component", () => {
     expect(nextBtn.classList.contains("clickable")).toBe(false);
     expect(closeBtn.getAttribute("visible")).toBe("true");
     expect(closeBtn.classList.contains("clickable")).toBe(true);
-    expect(closeBtn.getAttribute("position")).toBe("0.82 0.56 0.03");
+    expect(closeBtn.getAttribute("position")).toBe("0.94 0.64 0.085");
 
     instance.returnToGallery();
     expect(billboard.getAttribute("visible")).toBe("false");

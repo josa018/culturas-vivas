@@ -20,7 +20,12 @@ import {
   ROOM_PORTAL_ACCENTS,
   VR_HUD_ELEMENT_IDS,
 } from "../experience/constants";
-import { computeRigTargetYawRad } from "../experience/camera-orientation";
+import {
+  LOBBY_ENTRY_YAW_RAD,
+  computeInitialLobbyVrRigYawRad,
+  computeRigTargetYawRad,
+  extractLocalYawRadFromObject3D,
+} from "../experience/camera-orientation";
 import type { GazeReticleComponentInstance } from "../experience/components/gaze-reticle";
 import {
   ensureTouchRaycaster,
@@ -85,6 +90,7 @@ interface AFrameSceneElement extends HTMLElement {
   resize?: () => void;
   enterVR?: () => Promise<void> | void;
   exitVR?: () => Promise<void> | void;
+  checkHeadsetConnected?: () => boolean;
   is?: (state: string) => boolean;
   removeState?: (state: string) => void;
   renderer?: {
@@ -107,7 +113,9 @@ export class ExperienceScreenView implements ScreenView {
   private readonly dispatch: NavigationDispatcher;
   private viewMode: string = "vr";
   private hasVisitedLobby: boolean = false;
+  private pendingInitialLobbyVrAlign: boolean = false;
   private isProgrammaticExit: boolean = false;
+  private enterVRHandler: (() => void) | null = null;
   private exitVRHandler: (() => void) | null = null;
   private portalHandler: ((evt: Event) => void) | null = null;
   private menuPedestalHandler: (() => void) | null = null;
@@ -266,6 +274,7 @@ export class ExperienceScreenView implements ScreenView {
     this.teardownSceneListeners();
     this.teardownSettingsModal();
     this.hasVisitedLobby = false;
+    this.pendingInitialLobbyVrAlign = false;
     this.topBarEl = null;
     if (this.container) {
       this.container.remove();
@@ -383,6 +392,7 @@ export class ExperienceScreenView implements ScreenView {
 
     this.transitionStateMachine.reset(DEFAULT_ROOM_ID);
     this.hasVisitedLobby = false;
+    this.pendingInitialLobbyVrAlign = false;
     this.synchronizeRoomPresentation(DEFAULT_ROOM_ID);
     this.toggleSceneLifecycle(false);
   }
@@ -665,6 +675,23 @@ export class ExperienceScreenView implements ScreenView {
       return;
     }
 
+    if (!this.enterVRHandler) {
+      this.enterVRHandler = () => {
+        if (!this.pendingInitialLobbyVrAlign) {
+          return;
+        }
+        const activeRoomId =
+          ExhibitRoomBuilder.getActiveRoomId() ?? DEFAULT_ROOM_ID;
+        if (activeRoomId !== RoomId.LOBBY) {
+          this.pendingInitialLobbyVrAlign = false;
+          return;
+        }
+        this.pendingInitialLobbyVrAlign = false;
+        this.alignInitialLobbyVrSpawn(scene);
+      };
+      scene.addEventListener("enter-vr", this.enterVRHandler);
+    }
+
     if (!this.exitVRHandler) {
       this.exitVRHandler = () => {
         if (this.isProgrammaticExit) {
@@ -747,6 +774,11 @@ export class ExperienceScreenView implements ScreenView {
     const scene = document.querySelector<AFrameSceneElement>("a-scene");
     if (!scene || typeof scene.removeEventListener !== "function") {
       return;
+    }
+
+    if (this.enterVRHandler) {
+      scene.removeEventListener("enter-vr", this.enterVRHandler);
+      this.enterVRHandler = null;
     }
 
     if (this.exitVRHandler) {
@@ -1201,6 +1233,132 @@ export class ExperienceScreenView implements ScreenView {
     this.disablePointerMode(scene);
   }
 
+  private applyRigYawRad(scene: AFrameSceneElement, rigYawRad: number): void {
+    const rigEl = scene.querySelector(`#${PLAYER_RIG_TOKENS.CAMERA_RIG_ID}`);
+    if (!rigEl) {
+      return;
+    }
+    const rigYawDeg =
+      Number((rigYawRad * (180 / Math.PI)).toFixed(4)) || 0;
+    rigEl.setAttribute("rotation", `0 ${rigYawDeg} 0`);
+    const rigObj = (
+      rigEl as unknown as {
+        object3D?: {
+          rotation?: { y: number };
+          updateMatrix?: () => void;
+        };
+      }
+    ).object3D;
+    if (rigObj?.rotation) {
+      rigObj.rotation.y = rigYawRad;
+      rigObj.updateMatrix?.();
+    }
+  }
+
+  private resetLocalLookControlsAndCamera(cameraEl: Element | null): void {
+    if (!cameraEl) {
+      return;
+    }
+    const aframeCamera = cameraEl as unknown as {
+      object3D?: {
+        rotation?: { x?: number; y?: number; z?: number };
+        updateMatrix?: () => void;
+      };
+      components?: Record<
+        string,
+        {
+          yawObject?: { rotation?: { y?: number } };
+          pitchObject?: { rotation?: { x?: number } };
+          magicWindowDeltaEuler?: {
+            x?: number;
+            y?: number;
+            z?: number;
+            set?: (x: number, y: number, z: number) => void;
+          };
+          magicWindowAbsoluteEuler?: {
+            x?: number;
+            y?: number;
+            z?: number;
+            set?: (x: number, y: number, z: number) => void;
+          };
+          previousMagicWindowYaw?: number;
+        }
+      >;
+    };
+    const lookControls = aframeCamera.components?.["look-controls"];
+    if (lookControls) {
+      if (lookControls.yawObject?.rotation) {
+        lookControls.yawObject.rotation.y = 0;
+      }
+      if (lookControls.pitchObject?.rotation) {
+        lookControls.pitchObject.rotation.x = 0;
+      }
+      if (lookControls.magicWindowDeltaEuler) {
+        if (typeof lookControls.magicWindowDeltaEuler.set === "function") {
+          lookControls.magicWindowDeltaEuler.set(0, 0, 0);
+        } else {
+          lookControls.magicWindowDeltaEuler.x = 0;
+          lookControls.magicWindowDeltaEuler.y = 0;
+          lookControls.magicWindowDeltaEuler.z = 0;
+        }
+      }
+      if (lookControls.magicWindowAbsoluteEuler) {
+        if (typeof lookControls.magicWindowAbsoluteEuler.set === "function") {
+          lookControls.magicWindowAbsoluteEuler.set(0, 0, 0);
+        } else {
+          lookControls.magicWindowAbsoluteEuler.x = 0;
+          lookControls.magicWindowAbsoluteEuler.y = 0;
+          lookControls.magicWindowAbsoluteEuler.z = 0;
+        }
+      }
+      lookControls.previousMagicWindowYaw = undefined;
+    }
+    const cameraObj = aframeCamera.object3D;
+    if (cameraObj?.rotation) {
+      cameraObj.rotation.x = 0;
+      cameraObj.rotation.y = 0;
+      cameraObj.rotation.z = 0;
+      cameraObj.updateMatrix?.();
+    }
+    cameraEl.setAttribute("rotation", ZERO_ROTATION_ATTR);
+  }
+
+  private alignInitialLobbyVrSpawn(scene: AFrameSceneElement): void {
+    const cameraEl =
+      scene.querySelector("a-camera") || scene.querySelector("[camera]");
+    const cameraObj = (
+      cameraEl as unknown as {
+        object3D?: {
+          rotation?: { y?: number };
+          quaternion?: { x: number; y: number; z: number; w: number };
+        };
+      } | null
+    )?.object3D;
+
+    if (typeof scene.checkHeadsetConnected === "function" && scene.checkHeadsetConnected()) {
+      const localYawRad = extractLocalYawRadFromObject3D(cameraObj, 0);
+      this.applyRigYawRad(scene, computeInitialLobbyVrRigYawRad(localYawRad));
+      // If WebXR hasn't pushed the first XRFrame pose yet when enter-vr emits, sync once on next frame.
+      if (localYawRad === 0 && typeof requestAnimationFrame === "function") {
+        requestAnimationFrame(() => {
+          if (
+            (ExhibitRoomBuilder.getActiveRoomId() ?? DEFAULT_ROOM_ID) !== RoomId.LOBBY
+          ) {
+            return;
+          }
+          const xrYaw = extractLocalYawRadFromObject3D(cameraObj, 0);
+          if (xrYaw !== 0) {
+            this.applyRigYawRad(scene, computeInitialLobbyVrRigYawRad(xrYaw));
+          }
+        });
+      }
+      return;
+    }
+
+    this.resetLocalLookControlsAndCamera(cameraEl);
+    this.applyRigYawRad(scene, LOBBY_ENTRY_YAW_RAD);
+  }
+
   private applyContextualCameraOrientation(
     scene: AFrameSceneElement,
     targetRoomId: RoomId,
@@ -1212,6 +1370,7 @@ export class ExperienceScreenView implements ScreenView {
       cameraEl as unknown as {
         object3D?: {
           rotation?: { x?: number; y?: number };
+          quaternion?: { x: number; y: number; z: number; w: number };
           updateMatrix?: () => void;
         };
       } | null
@@ -1228,17 +1387,15 @@ export class ExperienceScreenView implements ScreenView {
       } | null
     )?.components?.["look-controls"];
 
-    const localObjYaw =
-      cameraObj?.rotation && Number.isFinite(cameraObj.rotation.y)
-        ? Number(cameraObj.rotation.y)
-        : 0;
     const localLookYaw =
       lookControls?.yawObject?.rotation &&
       Number.isFinite(lookControls.yawObject.rotation.y)
         ? Number(lookControls.yawObject.rotation.y)
         : 0;
-    const currentCameraLocalYawRad =
-      localObjYaw !== 0 ? localObjYaw : localLookYaw;
+    const currentCameraLocalYawRad = extractLocalYawRadFromObject3D(
+      cameraObj,
+      localLookYaw,
+    );
 
     const orientation = computeRigTargetYawRad({
       targetRoomId,
@@ -1248,78 +1405,28 @@ export class ExperienceScreenView implements ScreenView {
       currentCameraLocalYawRad,
     });
 
-    if (orientation.resetLocalLookControls && cameraEl) {
-      if (lookControls?.yawObject?.rotation) {
-        lookControls.yawObject.rotation.y = 0;
-      }
-      if (lookControls?.pitchObject?.rotation) {
-        lookControls.pitchObject.rotation.x = 0;
-      }
-      if (cameraObj?.rotation) {
-        cameraObj.rotation.y = 0;
-        cameraObj.updateMatrix?.();
-      }
-      cameraEl.setAttribute("rotation", "0 0 0");
+    if (orientation.resetLocalLookControls) {
+      this.resetLocalLookControlsAndCamera(cameraEl);
     }
 
     if (orientation.rigYawRad !== null) {
-      const rigEl = scene.querySelector(`#${PLAYER_RIG_TOKENS.CAMERA_RIG_ID}`);
-      if (rigEl) {
-        const rigYawDeg =
-          Number((orientation.rigYawRad * (180 / Math.PI)).toFixed(4)) || 0;
-        rigEl.setAttribute("rotation", `0 ${rigYawDeg} 0`);
-        const rigObj = (
-          rigEl as unknown as {
-            object3D?: {
-              rotation?: { y: number };
-              updateMatrix?: () => void;
-            };
-          }
-        ).object3D;
-        if (rigObj?.rotation) {
-          rigObj.rotation.y = orientation.rigYawRad;
-          rigObj.updateMatrix?.();
-        }
-      }
+      this.applyRigYawRad(scene, orientation.rigYawRad);
     }
 
     if (targetRoomId === RoomId.LOBBY) {
+      if (!this.hasVisitedLobby && this.viewMode === ViewMode.VR) {
+        this.pendingInitialLobbyVrAlign = true;
+      }
       this.hasVisitedLobby = true;
+    } else {
+      this.pendingInitialLobbyVrAlign = false;
     }
   }
 
   private resetCameraAndRigOrientation(scene: AFrameSceneElement): void {
     const cameraEl =
       scene.querySelector("a-camera") || scene.querySelector("[camera]");
-    if (cameraEl) {
-      const aframeCamera = cameraEl as unknown as {
-        object3D?: {
-          rotation?: { x?: number; y?: number; z?: number };
-          updateMatrix?: () => void;
-        };
-        components?: Record<
-          string,
-          {
-            yawObject?: { rotation?: { y?: number } };
-            pitchObject?: { rotation?: { x?: number } };
-          }
-        >;
-      };
-      const lookControls = aframeCamera.components?.["look-controls"];
-      if (lookControls?.yawObject?.rotation) {
-        lookControls.yawObject.rotation.y = 0;
-      }
-      if (lookControls?.pitchObject?.rotation) {
-        lookControls.pitchObject.rotation.x = 0;
-      }
-      if (aframeCamera.object3D?.rotation) {
-        aframeCamera.object3D.rotation.x = 0;
-        aframeCamera.object3D.rotation.y = 0;
-        aframeCamera.object3D.rotation.z = 0;
-        aframeCamera.object3D.updateMatrix?.();
-      }
-      cameraEl.setAttribute("rotation", ZERO_ROTATION_ATTR);
-    }
+    this.resetLocalLookControlsAndCamera(cameraEl);
 
     const rigEl = scene.querySelector(`#${PLAYER_RIG_TOKENS.CAMERA_RIG_ID}`);
     if (rigEl) {
