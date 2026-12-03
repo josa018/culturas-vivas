@@ -17,7 +17,6 @@ import {
   DEFAULT_ROOM_ID,
   PLAYER_RIG_TOKENS,
   RETICLE_TOKENS,
-  ROOM_DEFINITIONS,
   ROOM_PORTAL_ACCENTS,
   VR_HUD_ELEMENT_IDS,
 } from "../experience/constants";
@@ -105,7 +104,6 @@ export class ExperienceScreenView implements ScreenView {
   public readonly id = ScreenId.EXPERIENCE_3D;
   private container: HTMLElement | null = null;
   private topBarEl: HTMLElement | null = null;
-  private roomBadgeEl: HTMLElement | null = null;
   private readonly dispatch: NavigationDispatcher;
   private viewMode: string = "vr";
   private hasVisitedLobby: boolean = false;
@@ -174,12 +172,7 @@ export class ExperienceScreenView implements ScreenView {
     }
   }
 
-  public updateRoomBadge(roomId: RoomId): void {
-    const roomDef =
-      ROOM_DEFINITIONS[roomId] ?? ROOM_DEFINITIONS[DEFAULT_ROOM_ID];
-    if (this.roomBadgeEl) {
-      this.roomBadgeEl.textContent = roomDef.title;
-    }
+  public synchronizeRoomPresentation(roomId: RoomId): void {
     if (typeof document !== "undefined") {
       const hudEl = document.getElementById(VR_HUD_ELEMENT_IDS.HUD_ROOT);
       if (hudEl) {
@@ -222,10 +215,6 @@ export class ExperienceScreenView implements ScreenView {
     const topBar = document.createElement("div");
     topBar.className = "cv-hud-topbar";
 
-    const badge = document.createElement("span");
-    badge.className = "cv-badge";
-    this.roomBadgeEl = badge;
-
     const actionsGroup = document.createElement("div");
     actionsGroup.className = "cv-hud-topbar-actions";
 
@@ -242,7 +231,7 @@ export class ExperienceScreenView implements ScreenView {
     });
     this.settingsBtnEl = settingsButton;
 
-    this.updateRoomBadge(
+    this.synchronizeRoomPresentation(
       ExhibitRoomBuilder.getActiveRoomId() ?? DEFAULT_ROOM_ID,
     );
 
@@ -261,7 +250,7 @@ export class ExperienceScreenView implements ScreenView {
     });
 
     actionsGroup.append(settingsButton, exitButton);
-    topBar.append(badge, actionsGroup);
+    topBar.append(actionsGroup);
 
     const settingsModal = this.buildSettingsModal();
     hudOverlay.append(topBar, settingsModal);
@@ -278,7 +267,6 @@ export class ExperienceScreenView implements ScreenView {
     this.teardownSettingsModal();
     this.hasVisitedLobby = false;
     this.topBarEl = null;
-    this.roomBadgeEl = null;
     if (this.container) {
       this.container.remove();
       this.container = null;
@@ -294,7 +282,7 @@ export class ExperienceScreenView implements ScreenView {
     }
     const activeRoomId =
       ExhibitRoomBuilder.getActiveRoomId() ?? DEFAULT_ROOM_ID;
-    this.updateRoomBadge(activeRoomId);
+    this.synchronizeRoomPresentation(activeRoomId);
     this.synchronizeDomHud();
     this.setupSceneListeners();
     this.toggleSceneLifecycle(true);
@@ -395,7 +383,7 @@ export class ExperienceScreenView implements ScreenView {
 
     this.transitionStateMachine.reset(DEFAULT_ROOM_ID);
     this.hasVisitedLobby = false;
-    this.updateRoomBadge(DEFAULT_ROOM_ID);
+    this.synchronizeRoomPresentation(DEFAULT_ROOM_ID);
     this.toggleSceneLifecycle(false);
   }
 
@@ -466,7 +454,7 @@ export class ExperienceScreenView implements ScreenView {
     if (curtain && typeof curtain.fadeOut === "function") {
       this.audioEngine.notifyCurtainFadeOut();
       const finishSwap = () => {
-        this.updateRoomBadge(targetRoomId);
+        this.synchronizeRoomPresentation(targetRoomId);
         this.transitionStateMachine.notifyRoomReady();
         this.audioEngine.notifyCurtainFadeIn(targetRoomId);
 
@@ -524,7 +512,7 @@ export class ExperienceScreenView implements ScreenView {
         this.mediaProvider,
       );
       this.applyContextualCameraOrientation(scene, targetRoomId, sourceRoomId);
-      this.updateRoomBadge(targetRoomId);
+      this.synchronizeRoomPresentation(targetRoomId);
       this.transitionStateMachine.notifyRoomReady();
       this.audioEngine.notifyCurtainFadeIn(targetRoomId);
       this.transitionStateMachine.notifyFadeInComplete();

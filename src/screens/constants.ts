@@ -58,6 +58,7 @@ export const UI_CLASSES = {
   SPLASH_CREDITS_LABEL: "cv-splash-credits-label",
   SPLASH_CREDITS_LIST: "cv-splash-credits-list",
   SPLASH_CREDITS_ITEM: "cv-splash-credits-item",
+  SPLASH_CREDITS_LINK: "cv-splash-credits-link",
   TUTORIAL_HEADER: "cv-tutorial-header",
   TUTORIAL_BACK_BTN: "cv-tutorial-back-btn",
   TUTORIAL_SOUND_SECTION: "cv-tutorial-sound-section",
@@ -120,12 +121,72 @@ export const SPLASH_TIMING = {
   POST_LOAD_REVEAL_DELAY_MS: 1400,
 } as const;
 
-export const SPLASH_DEVELOPERS: readonly string[] = [
-  "José Alfredo Camarena Martínez",
-  "Rodolfo Humberto Covarrubias García",
-  "Saúl Miguel González Ayala",
-  "Nelly Esmeralda González Nonato",
-  "Josadet Pérez Guerra",
+export type SplashDeveloperContact =
+  | {
+      readonly kind: "linkedin";
+      readonly url: string;
+    }
+  | {
+      readonly kind: "email";
+      readonly address: string;
+    };
+
+export interface SplashDeveloperEntry {
+  readonly id: string;
+  readonly name: string;
+  readonly contact: SplashDeveloperContact;
+}
+
+export interface DeveloperContactPresentation {
+  readonly kind: SplashDeveloperContact["kind"];
+  readonly href: string;
+  readonly ariaLabel: string;
+  readonly isExternal: boolean;
+}
+
+const MAILTO_URI_PREFIX = "mailto:";
+
+export const SPLASH_DEVELOPERS: readonly SplashDeveloperEntry[] = [
+  {
+    id: "jose-alfredo-camarena",
+    name: "José Alfredo Camarena Martínez",
+    contact: {
+      kind: "linkedin",
+      url: "https://www.linkedin.com/in/alfredo-camarena-mtz",
+    },
+  },
+  {
+    id: "rodolfo-humberto-covarrubias",
+    name: "Rodolfo Humberto Covarrubias García",
+    contact: {
+      kind: "email",
+      address: "Humberto03covarrubias@gmail.com",
+    },
+  },
+  {
+    id: "saul-miguel-gonzalez",
+    name: "Saúl Miguel González Ayala",
+    contact: {
+      kind: "email",
+      address: "saulsmga19@gmail.com",
+    },
+  },
+  {
+    id: "nelly-esmeralda-gonzalez",
+    name: "Nelly Esmeralda González Nonato",
+    contact: {
+      kind: "email",
+      address: "nellyglezno@gmail.com",
+    },
+  },
+  {
+    id: "josadet-perez-guerra",
+    name: "Josadet Pérez Guerra",
+    contact: {
+      kind: "email",
+      address: "josadet27@gmail.com",
+    },
+  },
 ] as const;
 
 export const UI_TEXT = {
@@ -133,6 +194,8 @@ export const UI_TEXT = {
   SPLASH_TAGLINE: "El latido de nuestras raíces",
   SPLASH_LOADING: "Cargando entorno interactivo...",
   SPLASH_CREDITS_LABEL: "Desarrolladores",
+  SPLASH_CONTACT_LINKEDIN_LABEL: "LinkedIn",
+  SPLASH_CONTACT_EMAIL_LABEL: "Correo",
   SPLASH_BTN_ENTER: "Entrar",
 
   WELCOME_HERO: "¡Bienvenido!",
@@ -186,3 +249,26 @@ export const UI_TEXT = {
 } as const;
 
 export const SCREEN_TEXTS = UI_TEXT;
+
+/**
+ * Maps a typed developer contact entry into pure presentation fields for anchor rendering.
+ */
+export function buildDeveloperContactPresentation(
+  entry: SplashDeveloperEntry,
+): DeveloperContactPresentation {
+  if (entry.contact.kind === "linkedin") {
+    return {
+      kind: "linkedin",
+      href: entry.contact.url,
+      ariaLabel: `${entry.name} - ${UI_TEXT.SPLASH_CONTACT_LINKEDIN_LABEL}`,
+      isExternal: true,
+    };
+  }
+
+  return {
+    kind: "email",
+    href: `${MAILTO_URI_PREFIX}${entry.contact.address}`,
+    ariaLabel: `${entry.name} - ${UI_TEXT.SPLASH_CONTACT_EMAIL_LABEL} (${entry.contact.address})`,
+    isExternal: false,
+  };
+}

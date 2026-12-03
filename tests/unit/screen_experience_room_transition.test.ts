@@ -82,9 +82,9 @@ describe("ExperienceScreenView Room Transition", () => {
     expect(container.querySelector('[data-action="return-lobby"]')).toBeNull();
 
     expect(ExhibitRoomBuilder.getActiveRoomId()).toBe(RoomId.LOBBY);
-    expect(container.querySelector(".cv-badge")?.textContent).toBe(
-      ROOM_DEFINITIONS[RoomId.LOBBY].title,
-    );
+    expect(container.querySelector(".cv-badge")).toBeNull();
+    expect(container.querySelector('[data-action="open-settings"]')).toBeTruthy();
+    expect(container.querySelector('[data-action="request-exit"]')).toBeTruthy();
     expect(scene.querySelector(`#${VR_HUD_ELEMENT_IDS.HUD_ROOT}`)).toBeTruthy();
     expect(
       scene.querySelector(`#${VR_HUD_ELEMENT_IDS.TAP_TRIGGER}`),
@@ -106,9 +106,7 @@ describe("ExperienceScreenView Room Transition", () => {
     );
     expect(stateMachine.getActiveRoomId()).toBe(RoomId.WIXARIKA);
     expect(stateMachine.getState()).toBe(RoomTransitionState.IDLE);
-    expect(container.querySelector(".cv-badge")?.textContent).toBe(
-      ROOM_DEFINITIONS[RoomId.WIXARIKA].title,
-    );
+    expect(container.querySelector(".cv-badge")).toBeNull();
     expect(container.querySelector('[data-action="return-lobby"]')).toBeNull();
     expect(cursor.getAttribute("raycaster")).toBe("objects: .clickable");
 
@@ -129,9 +127,7 @@ describe("ExperienceScreenView Room Transition", () => {
     expect(inspectionController.getState()).toBe(InspectionState.IDLE);
     expect(inspectionController.getActiveExhibit()).toBeNull();
     expect(ExhibitRoomBuilder.getActiveRoomId()).toBe(RoomId.LOBBY);
-    expect(container.querySelector(".cv-badge")?.textContent).toBe(
-      ROOM_DEFINITIONS[RoomId.LOBBY].title,
-    );
+    expect(container.querySelector(".cv-badge")).toBeNull();
   });
 
   it("returns false when <a-scene> is absent from the document", () => {
@@ -483,9 +479,7 @@ describe("ExperienceScreenView Room Transition", () => {
     expect(lookControlsMock.yawObject.rotation.y).toBe(0);
     expect(lookControlsMock.pitchObject.rotation.x).toBe(0);
     expect(camera.getAttribute("rotation")).toBe("0 0 0");
-    expect(container.querySelector(".cv-badge")?.textContent).toBe(
-      ROOM_DEFINITIONS[DEFAULT_ROOM_ID].title,
-    );
+    expect(container.querySelector(".cv-badge")).toBeNull();
 
     // Detached portal listener should not trigger room transition after hide()
     scene.dispatchEvent(

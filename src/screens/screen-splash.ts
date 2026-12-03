@@ -7,6 +7,7 @@ import {
   PARTNER_LOGOS,
   SPLASH_DEVELOPERS,
   SPLASH_TIMING,
+  buildDeveloperContactPresentation,
 } from "./constants";
 import {
   ScenePreloadManager,
@@ -223,7 +224,23 @@ export class SplashScreenView implements ScreenView {
     for (const developer of SPLASH_DEVELOPERS) {
       const item = document.createElement("li");
       item.className = UI_CLASSES.SPLASH_CREDITS_ITEM;
-      item.textContent = developer;
+
+      const presentation = buildDeveloperContactPresentation(developer);
+      const devLink = document.createElement("a");
+      devLink.className = UI_CLASSES.SPLASH_CREDITS_LINK;
+      devLink.href = presentation.href;
+      devLink.setAttribute("data-developer-id", developer.id);
+      devLink.setAttribute("aria-label", presentation.ariaLabel);
+      devLink.textContent = developer.name;
+      if (presentation.isExternal) {
+        devLink.target = "_blank";
+        devLink.rel = "noopener noreferrer";
+      }
+      devLink.addEventListener("click", (event) => {
+        event.stopPropagation();
+      });
+
+      item.appendChild(devLink);
       creditsList.appendChild(item);
     }
 

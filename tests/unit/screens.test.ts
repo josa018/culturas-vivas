@@ -15,6 +15,7 @@ import {
   PARTNER_LOGOS,
   SPLASH_DEVELOPERS,
   SPLASH_TIMING,
+  buildDeveloperContactPresentation,
 } from "../../src/screens/index";
 import { SURVEY_CONSTANTS } from "../../src/survey/constants";
 import { SurveySubmissionService } from "../../src/survey/survey-submission-service";
@@ -98,13 +99,72 @@ describe("Screen Views & Interactions", () => {
 
     expect(fs.existsSync(path.resolve(process.cwd(), "public/assets/logos"))).toBe(false);
     expect(UI_TEXT.SPLASH_CREDITS_LABEL).toBe("Desarrolladores");
-    expect(SPLASH_DEVELOPERS).toEqual([
+    expect(SPLASH_DEVELOPERS.map((entry) => entry.name)).toEqual([
       "José Alfredo Camarena Martínez",
       "Rodolfo Humberto Covarrubias García",
       "Saúl Miguel González Ayala",
       "Nelly Esmeralda González Nonato",
       "Josadet Pérez Guerra",
     ]);
+    expect(SPLASH_DEVELOPERS).toEqual([
+      {
+        id: "jose-alfredo-camarena",
+        name: "José Alfredo Camarena Martínez",
+        contact: {
+          kind: "linkedin",
+          url: "https://www.linkedin.com/in/alfredo-camarena-mtz",
+        },
+      },
+      {
+        id: "rodolfo-humberto-covarrubias",
+        name: "Rodolfo Humberto Covarrubias García",
+        contact: {
+          kind: "email",
+          address: "Humberto03covarrubias@gmail.com",
+        },
+      },
+      {
+        id: "saul-miguel-gonzalez",
+        name: "Saúl Miguel González Ayala",
+        contact: {
+          kind: "email",
+          address: "saulsmga19@gmail.com",
+        },
+      },
+      {
+        id: "nelly-esmeralda-gonzalez",
+        name: "Nelly Esmeralda González Nonato",
+        contact: {
+          kind: "email",
+          address: "nellyglezno@gmail.com",
+        },
+      },
+      {
+        id: "josadet-perez-guerra",
+        name: "Josadet Pérez Guerra",
+        contact: {
+          kind: "email",
+          address: "josadet27@gmail.com",
+        },
+      },
+    ]);
+
+    const linkedinPresentation = buildDeveloperContactPresentation(SPLASH_DEVELOPERS[0]);
+    expect(linkedinPresentation).toEqual({
+      kind: "linkedin",
+      href: "https://www.linkedin.com/in/alfredo-camarena-mtz",
+      ariaLabel: `José Alfredo Camarena Martínez - ${UI_TEXT.SPLASH_CONTACT_LINKEDIN_LABEL}`,
+      isExternal: true,
+    });
+
+    const emailPresentation = buildDeveloperContactPresentation(SPLASH_DEVELOPERS[1]);
+    expect(emailPresentation).toEqual({
+      kind: "email",
+      href: "mailto:Humberto03covarrubias@gmail.com",
+      ariaLabel: `Rodolfo Humberto Covarrubias García - ${UI_TEXT.SPLASH_CONTACT_EMAIL_LABEL} (Humberto03covarrubias@gmail.com)`,
+      isExternal: false,
+    });
+
     expect(SPLASH_TIMING.SCENE_LOADED_TIMEOUT_MS).toBeGreaterThan(0);
     expect(SPLASH_TIMING.POST_LOAD_REVEAL_DELAY_MS).toBeGreaterThan(0);
   });
@@ -142,7 +202,25 @@ describe("Screen Views & Interactions", () => {
     const creditItems = Array.from(
       footer.querySelectorAll(`.${UI_CLASSES.SPLASH_CREDITS_LIST} > .${UI_CLASSES.SPLASH_CREDITS_ITEM}`),
     ) as HTMLElement[];
-    expect(creditItems.map((li) => li.textContent)).toEqual([...SPLASH_DEVELOPERS]);
+    expect(creditItems.map((li) => li.textContent)).toEqual(
+      SPLASH_DEVELOPERS.map((entry) => entry.name),
+    );
+    SPLASH_DEVELOPERS.forEach((entry, index) => {
+      const link = creditItems[index].querySelector(`a.${UI_CLASSES.SPLASH_CREDITS_LINK}[data-developer-id="${entry.id}"]`) as HTMLAnchorElement;
+      expect(link).toBeTruthy();
+      const expected = buildDeveloperContactPresentation(entry);
+      expect(link.getAttribute("href")).toBe(expected.href);
+      expect(link.getAttribute("aria-label")).toBe(expected.ariaLabel);
+      if (expected.isExternal) {
+        expect(link.getAttribute("target")).toBe("_blank");
+        expect(link.getAttribute("rel")).toBe("noopener noreferrer");
+      } else {
+        expect(link.getAttribute("target")).toBeNull();
+      }
+    });
+
+    expect(splashEl.querySelector('[data-action="open-developer-contacts"]')).toBeNull();
+    expect(splashEl.querySelector('[data-developer-contacts-modal]')).toBeNull();
 
     splash.setReady();
 
@@ -154,6 +232,30 @@ describe("Screen Views & Interactions", () => {
       expect(img.style.display).not.toBe("none");
     }
 
+    splash.unmount();
+  });
+
+  it("SplashScreenView clicking developer credit links never dispatches FINISH_LOADING and renders no contact modal", () => {
+    const splash = new SplashScreenView(dispatch);
+    splash.mount(root);
+    splash.show();
+    splash.setReady();
+
+    const splashEl = splash.getElement()!;
+    expect(splashEl.querySelector('[data-action="open-developer-contacts"]')).toBeNull();
+    expect(splashEl.querySelector('[data-developer-contacts-modal]')).toBeNull();
+
+    const links = Array.from(
+      splashEl.querySelectorAll(`a.${UI_CLASSES.SPLASH_CREDITS_LINK}[data-developer-id]`),
+    ) as HTMLAnchorElement[];
+    expect(links).toHaveLength(SPLASH_DEVELOPERS.length);
+
+    for (const link of links) {
+      link.addEventListener("click", (event) => event.preventDefault());
+      link.click();
+    }
+
+    expect(dispatched).toHaveLength(0);
     splash.unmount();
   });
 
@@ -373,7 +475,10 @@ describe("Screen Views & Interactions", () => {
     experience.mount(root);
     experience.show();
 
-    expect(root.querySelector(".cv-badge")?.textContent).toBe("Vestíbulo Cultural");
+    expect(root.querySelector(".cv-badge")).toBeNull();
+    expect(root.querySelectorAll(".cv-hud-topbar-actions button")).toHaveLength(2);
+    expect(root.querySelector('[data-action="open-settings"]')).not.toBeNull();
+    expect(root.querySelector('[data-action="request-exit"]')).not.toBeNull();
     expect(mockScene.enterVR).toHaveBeenCalledTimes(1);
     expect(mockScene.resize).not.toHaveBeenCalled();
     expect(mockScene.classList.contains(UI_CLASSES.SCENE_ACTIVE)).toBe(true);
@@ -644,6 +749,11 @@ describe("Screen Views & Interactions", () => {
     expect(styleCss).toMatch(/@media\s*\(min-width:\s*1024px\)\s*\{[\s\S]*\.cv-splash-credits-list\s*\{[^}]*justify-content:\s*space-between/);
     expect(styleCss).toContain("@media (orientation: landscape) and (max-height: 520px)");
     expect(styleCss).not.toContain(".cv-splash-brand-carousel");
+    expect(styleCss).toContain(`.${UI_CLASSES.SPLASH_CREDITS_LINK}`);
+    expect(styleCss).toMatch(/\.cv-splash-credits-link\s*\{[^}]*text-decoration-style:\s*dotted/);
+    expect(styleCss).not.toContain(".cv-splash-credits-header");
+    expect(styleCss).not.toContain(".cv-splash-credits-trigger");
+    expect(styleCss).not.toContain(".cv-developer-contacts");
 
     // Flat segmented tutorial audio styling without nested gradient cards or glowing dots
     expect(styleCss).toContain("--cv-tutorial-segmented-bg");
@@ -693,11 +803,12 @@ describe("Screen Views & Interactions", () => {
     exp.unmount();
   });
 
-  it("scales EXPERIENCE_3D 2D HUD topbar, badge, icon, and modal text sizes +20% without altering splash/tutorial styles", () => {
+  it("scales EXPERIENCE_3D 2D HUD topbar, icon, and modal text sizes +20% and right-aligns topbar without .cv-badge", () => {
     const cssPath = path.resolve(process.cwd(), "src", "style.css");
     const styleCss = fs.readFileSync(cssPath, "utf8");
 
-    expect(styleCss).toMatch(/\.cv-badge\s*\{[^}]*font-size:\s*16px/);
+    expect(styleCss).not.toContain(".cv-badge");
+    expect(styleCss).toMatch(/\.cv-hud-topbar\s*\{[^}]*justify-content:\s*flex-end/);
     expect(styleCss).toMatch(/\.cv-hud-topbar\s+\.cv-btn\s*\{[^}]*font-size:\s*17px/);
     expect(styleCss).toMatch(/\.cv-hud-exit-btn,\s*\.cv-hud-settings-btn\s*\{[^}]*font-size:\s*17px\s*!important/);
     expect(styleCss).toMatch(/\.cv-btn-icon\s*\{[^}]*font-size:\s*22px/);

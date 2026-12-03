@@ -908,6 +908,7 @@ describe("VR Tap Trigger Pure Helpers & Component", () => {
 
     const hudInstance = createMockHudInstance(hudEl);
     hudInstance.init();
+    const setRoomTitleSpy = vi.spyOn(hudInstance, "setRoomTitle");
     const tapInstance = createMockTapTriggerInstance(tapEl);
     tapInstance.init();
     (hudEl as unknown as { components?: Record<string, VrHologramHudComponentInstance> }).components = {
@@ -944,9 +945,8 @@ describe("VR Tap Trigger Pure Helpers & Component", () => {
     expect(hudInstance.isOpen).toBe(false);
     expect(tapInstance.isTransitionIdle).toBe(true);
     expect(scene.querySelector(`#${VR_HUD_ELEMENT_IDS.HUD_ROOT}`)).toBe(hudEl);
-    expect(
-      appRoot.querySelector(".cv-badge")?.textContent,
-    ).toBe(ROOM_DEFINITIONS[RoomId.WIXARIKA].title);
+    expect(appRoot.querySelector(".cv-badge")).toBeNull();
+    expect(setRoomTitleSpy).toHaveBeenCalledWith(RoomId.WIXARIKA);
     expect(
       scene.querySelector(`#${VR_MENU_PEDESTAL_TOKENS.BUTTON_ID}`)?.classList.contains("clickable"),
     ).toBe(true);
@@ -1054,6 +1054,7 @@ describe("VR Tap Trigger Pure Helpers & Component", () => {
     const tapEl = scene.querySelector(`#${VR_HUD_ELEMENT_IDS.TAP_TRIGGER}`) as VrTapTriggerEntity;
     const hudInstance = createMockHudInstance(hudEl);
     hudInstance.init();
+    const setRoomTitleSpy = vi.spyOn(hudInstance, "setRoomTitle");
     const tapInstance = createMockTapTriggerInstance(tapEl);
     tapInstance.init();
     (hudEl as unknown as { components?: Record<string, VrHologramHudComponentInstance> }).components = {
