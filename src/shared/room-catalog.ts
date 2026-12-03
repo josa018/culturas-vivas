@@ -57,7 +57,7 @@ export const ROOM_TITLES: Record<RoomId, string> = {
   [RoomId.WIXARIKA]: "Cultura Wixárika",
   [RoomId.NAAYERI]: "Cultura Náayeri",
   [RoomId.ODAM]: "Cultura O'dam",
-  [RoomId.MEXICANERO]: "Cultura Mexikan",
+  [RoomId.MEXICANERO]: "Cultura Mexhikan",
 } as const;
 
 export type CultureRoomId = Exclude<RoomId, typeof RoomId.LOBBY>;
@@ -66,7 +66,7 @@ export const CULTURE_PORTAL_TITLES: Record<CultureRoomId, string> = {
   [RoomId.WIXARIKA]: "Wixárika",
   [RoomId.NAAYERI]: "Náayeri",
   [RoomId.ODAM]: "O'dam",
-  [RoomId.MEXICANERO]: "Mexikan",
+  [RoomId.MEXICANERO]: "Mexhikan",
 } as const;
 
 export const STAND_LABELS: Record<StandId, string> = {

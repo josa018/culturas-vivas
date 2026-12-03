@@ -514,7 +514,7 @@ describe("ExhibitRoomBuilder Lifecycle", () => {
       [RoomId.WIXARIKA, "Cultura Wixárika"],
       [RoomId.NAAYERI, "Cultura Náayeri"],
       [RoomId.ODAM, "Cultura O'dam"],
-      [RoomId.MEXICANERO, "Cultura Mexikan"],
+      [RoomId.MEXICANERO, "Cultura Mexhikan"],
     ] as const) {
       const cultureRoom = ExhibitRoomBuilder.mountRoom(scene, roomId, "vr");
       const canopy = cultureRoom.querySelector("#cv-room-entrance-canopy");

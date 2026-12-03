@@ -26,7 +26,7 @@ describe("Culture Room Catalog & Polar Layout", () => {
     expect(ROOM_TITLES[RoomId.WIXARIKA]).toBe("Cultura Wixárika");
     expect(ROOM_TITLES[RoomId.NAAYERI]).toBe("Cultura Náayeri");
     expect(ROOM_TITLES[RoomId.ODAM]).toBe("Cultura O'dam");
-    expect(ROOM_TITLES[RoomId.MEXICANERO]).toBe("Cultura Mexikan");
+    expect(ROOM_TITLES[RoomId.MEXICANERO]).toBe("Cultura Mexhikan");
     expect(getLobbyReturnTarget()).toBe(RoomId.LOBBY);
 
     const lobby = ROOM_CATALOG[RoomId.LOBBY];
@@ -41,7 +41,7 @@ describe("Culture Room Catalog & Polar Layout", () => {
       "Wixárika",
       "Náayeri",
       "O'dam",
-      "Mexikan",
+      "Mexhikan",
     ]);
 
     for (const cultureId of [
