@@ -2381,6 +2381,12 @@ describe("Admin UI Widgets & AdminController", () => {
         '[data-item-id="w-1"] [data-action="edit"]',
       ) as HTMLButtonElement
     ).click();
+    const editingCard = parent.querySelector(
+      '[data-item-id="w-1"]',
+    ) as HTMLElement;
+    expect(
+      editingCard.classList.contains(ADMIN_UI_CLASSES.MEDIA_ITEM_EDITING),
+    ).toBe(true);
     const saveBtn = parent.querySelector(
       '[data-item-id="w-1"] [data-action="save-edit"]',
     ) as HTMLButtonElement;

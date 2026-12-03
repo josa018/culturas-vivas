@@ -599,6 +599,21 @@ export function createInlineErrorBanner(): {
   return { element, setError };
 }
 
+/**
+ * Creates a compact section heading row spanning an inline card editor drawer.
+ */
+export function createInlineEditHeader(headingText: string): HTMLElement {
+  const header = document.createElement("div");
+  header.className = `${ADMIN_UI_CLASSES.MEDIA_EDIT_HEADER} ${ADMIN_UI_CLASSES.MEDIA_FORM_FULL}`;
+
+  const title = document.createElement("span");
+  title.className = ADMIN_UI_CLASSES.MEDIA_EDIT_TITLE;
+  title.textContent = headingText;
+
+  header.appendChild(title);
+  return header;
+}
+
 export function createUploadProgressBar(kind: "media" | "audio"): {
   container: HTMLElement;
   syncProgress: (progress: UploadProgressState | null) => void;

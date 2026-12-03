@@ -14,6 +14,7 @@ import type {
 import {
   createCounterField,
   createFormSectionGroup,
+  createInlineEditHeader,
   createInlineErrorBanner,
   createItemActionMenu,
   createLabeledField,
@@ -488,8 +489,11 @@ export class PlaylistManagerWidget {
     isFirst: boolean,
     isLast: boolean,
   ): HTMLElement {
+    const isEditing = this.editingTrackId === track.id;
     const card = document.createElement("article");
-    card.className = `${ADMIN_UI_CLASSES.MEDIA_ITEM_CARD} ${ADMIN_UI_CLASSES.AUDIO_TRACK_CARD}`;
+    card.className = isEditing
+      ? `${ADMIN_UI_CLASSES.MEDIA_ITEM_CARD} ${ADMIN_UI_CLASSES.AUDIO_TRACK_CARD} ${ADMIN_UI_CLASSES.MEDIA_ITEM_EDITING}`
+      : `${ADMIN_UI_CLASSES.MEDIA_ITEM_CARD} ${ADMIN_UI_CLASSES.AUDIO_TRACK_CARD}`;
     card.setAttribute("data-track-id", track.id);
 
     const preview = document.createElement("audio");
@@ -641,15 +645,23 @@ export class PlaylistManagerWidget {
       this.renderTrackList(this.store.getState());
     });
 
-    editActions.append(saveBtn, cancelBtn);
+    editActions.append(cancelBtn, saveBtn);
 
     form.append(
+      createInlineEditHeader(ADMIN_UI_TEXT.AUDIO_EDIT_FORM_HEADING),
       titleField.wrapper,
       creditField.wrapper,
       licenseField.wrapper,
       editInlineError.element,
       editActions,
     );
+
+    form.addEventListener("keydown", (event) => {
+      if (event.key === "Escape") {
+        this.editingTrackId = null;
+        this.renderTrackList(this.store.getState());
+      }
+    });
 
     form.addEventListener("submit", (event) => {
       event.preventDefault();

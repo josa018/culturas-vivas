@@ -2347,9 +2347,55 @@ a-scene canvas.a-canvas {
 
 .cv-admin-media-edit-form {
   grid-column: 1 / -1;
+  margin-top: 4px;
   margin-bottom: 0;
+  padding: 16px;
+  border-radius: var(--cv-radius-medium);
+  background-color: var(--md-sys-color-surface-container-low);
+  border: 1px solid var(--md-sys-color-outline-variant);
+}
+
+.cv-admin-media-edit-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding-bottom: 10px;
+  border-bottom: 1px solid rgba(255, 255, 255, 0.08);
+}
+
+.cv-admin-media-edit-title {
+  font-size: 13px;
+  font-weight: 700;
+  color: var(--md-sys-color-primary);
+  letter-spacing: 0.01em;
+}
+
+.cv-admin-media-edit-form .cv-admin-media-item-actions {
+  justify-content: flex-end;
+  gap: 8px;
+  padding-top: 4px;
+}
+
+.cv-admin-media-edit-subsection {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
   padding-top: 14px;
-  border-top: 1px solid var(--md-sys-color-outline-variant);
+  margin-top: 4px;
+  border-top: 1px dashed var(--md-sys-color-outline-variant);
+}
+
+.cv-admin-media-edit-poster-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px;
+}
+
+.cv-admin-media-edit-poster-row .cv-admin-file-picker {
+  flex: 1 1 240px;
+  min-width: 0;
 }
 
 .cv-admin-media-form-full {
@@ -2702,6 +2748,14 @@ a-scene canvas.a-canvas {
   border-radius: var(--cv-radius-medium);
   background-color: var(--md-sys-color-surface-container);
   border: 1px solid var(--md-sys-color-outline-variant);
+  transition:
+    border-color 150ms ease,
+    box-shadow 150ms ease;
+}
+
+.cv-admin-media-item--editing {
+  border-color: rgba(217, 155, 38, 0.55);
+  box-shadow: 0 0 0 1px rgba(217, 155, 38, 0.18);
 }
 
 .cv-admin-media-thumb {
@@ -2739,11 +2793,10 @@ a-scene canvas.a-canvas {
   gap: 6px;
 }
 
-.cv-admin-media-item-actions button,
-.cv-admin-media-edit-form button,
+:where(.cv-admin-media-item-actions button, .cv-admin-media-edit-form button:not(.cv-admin-file-btn)),
 .cv-admin-btn-inline {
   min-height: 44px;
-  padding: 8px 14px;
+  padding: 8px 16px;
   border-radius: var(--cv-radius-small);
   border: 1px solid var(--md-sys-color-outline-variant);
   background-color: var(--md-sys-color-surface-container-high);
@@ -2753,10 +2806,34 @@ a-scene canvas.a-canvas {
   font-weight: 600;
   cursor: pointer;
   width: auto !important;
+  transition:
+    background-color 150ms ease,
+    border-color 150ms ease;
 }
 
+.cv-admin-media-edit-form .cv-btn--primary {
+  background-color: var(--md-sys-color-primary);
+  color: var(--md-sys-color-on-primary);
+  border-color: var(--md-sys-color-primary);
+}
+
+.cv-admin-media-edit-form .cv-btn--primary:hover:not(:disabled) {
+  filter: brightness(1.06);
+}
+
+.cv-admin-media-edit-form .cv-btn--outline {
+  background-color: transparent;
+  color: var(--md-sys-color-on-surface);
+  border-color: var(--md-sys-color-outline-variant);
+}
+
+.cv-admin-media-edit-form .cv-btn--outline:hover:not(:disabled) {
+  background-color: rgba(255, 255, 255, 0.06);
+}
+
+.cv-admin-media-edit-form button:disabled,
 .cv-admin-media-item-actions button:disabled {
-  opacity: 0.4;
+  opacity: 0.45;
   cursor: not-allowed;
 }
 
@@ -3272,10 +3349,18 @@ a-scene canvas.a-canvas {
     aspect-ratio: 16 / 9;
   }
 
-  .cv-admin-media-item-actions button,
-  .cv-admin-media-edit-form button,
+  :where(.cv-admin-media-item-actions button, .cv-admin-media-edit-form button:not(.cv-admin-file-btn)),
   .cv-admin-btn-inline {
     min-height: var(--cv-min-touch-target);
+  }
+
+  .cv-admin-media-edit-form .cv-admin-media-item-actions {
+    justify-content: stretch;
+  }
+
+  .cv-admin-media-edit-form .cv-admin-media-item-actions button,
+  .cv-admin-media-edit-poster-row > button {
+    flex: 1 1 140px;
   }
 
   .cv-admin-media-item-actions .cv-admin-reorder-btn,

@@ -28,6 +28,7 @@ import type {
 import {
   createCounterField,
   createFormSectionGroup,
+  createInlineEditHeader,
   createInlineErrorBanner,
   createItemActionMenu,
   createLabeledField,
@@ -901,8 +902,11 @@ export class MediaManagerWidget {
     isFirst: boolean,
     isLast: boolean,
   ): HTMLElement {
+    const isEditing = this.editingItemId === item.id;
     const card = document.createElement("article");
-    card.className = ADMIN_UI_CLASSES.MEDIA_ITEM_CARD;
+    card.className = isEditing
+      ? `${ADMIN_UI_CLASSES.MEDIA_ITEM_CARD} ${ADMIN_UI_CLASSES.MEDIA_ITEM_EDITING}`
+      : ADMIN_UI_CLASSES.MEDIA_ITEM_CARD;
     card.setAttribute("data-item-id", item.id);
 
     const thumb = document.createElement("img");
@@ -984,14 +988,16 @@ export class MediaManagerWidget {
     return card;
   }
 
-  private buildInlineEditForm(item: AdminMediaItemRecord): HTMLElement {
-    const form = document.createElement("div");
+  private buildInlineEditForm(item: AdminMediaItemRecord): HTMLFormElement {
+    const form = document.createElement("form");
     form.className = ADMIN_UI_CLASSES.MEDIA_EDIT_FORM;
+    form.noValidate = true;
 
     const titleInput = document.createElement("input");
     titleInput.type = "text";
     titleInput.value = item.title;
     titleInput.placeholder = ADMIN_UI_TEXT.MEDIA_TITLE_PLACEHOLDER;
+    titleInput.required = true;
     titleInput.className = ADMIN_UI_CLASSES.INPUT_TEXT;
     titleInput.setAttribute("data-edit-field", "title");
     const titleField = createCounterField({
@@ -1001,6 +1007,7 @@ export class MediaManagerWidget {
       counterAttrName: "data-counter-for",
       counterAttrValue: "edit-title",
       maxLength: ADMIN_MEDIA_LIMITS.MAX_TITLE_LENGTH,
+      fullWidth: true,
     });
 
     const creatorInput = document.createElement("input");
@@ -1060,12 +1067,33 @@ export class MediaManagerWidget {
     const editActions = document.createElement("div");
     editActions.className = `${ADMIN_UI_CLASSES.MEDIA_ITEM_ACTIONS} ${ADMIN_UI_CLASSES.MEDIA_FORM_FULL}`;
 
+    const cancelBtn = document.createElement("button");
+    cancelBtn.type = "button";
+    cancelBtn.className = ADMIN_UI_CLASSES.BUTTON_INLINE;
+    cancelBtn.textContent = ADMIN_UI_TEXT.MEDIA_CANCEL_BTN;
+    cancelBtn.setAttribute("data-action", "cancel-edit");
+    cancelBtn.addEventListener("click", () => {
+      this.editingItemId = null;
+      this.renderStandList(this.store.getSelectedItems());
+    });
+
     const saveBtn = document.createElement("button");
-    saveBtn.type = "button";
+    saveBtn.type = "submit";
     saveBtn.className = "cv-btn cv-btn--primary cv-admin-btn-inline";
     saveBtn.textContent = ADMIN_UI_TEXT.MEDIA_SAVE_BTN;
     saveBtn.setAttribute("data-action", "save-edit");
-    saveBtn.addEventListener("click", () => {
+
+    editActions.append(cancelBtn, saveBtn);
+
+    form.addEventListener("keydown", (event) => {
+      if (event.key === "Escape") {
+        this.editingItemId = null;
+        this.renderStandList(this.store.getSelectedItems());
+      }
+    });
+
+    form.addEventListener("submit", (event) => {
+      event.preventDefault();
       const cleanTitle = titleInput.value.trim();
       if (!cleanTitle) {
         editInlineError.setError(ADMIN_UI_TEXT.MEDIA_MISSING_TITLE_ERROR);
@@ -1094,28 +1122,25 @@ export class MediaManagerWidget {
         });
     });
 
-    const cancelBtn = document.createElement("button");
-    cancelBtn.type = "button";
-    cancelBtn.className = ADMIN_UI_CLASSES.BUTTON_INLINE;
-    cancelBtn.textContent = ADMIN_UI_TEXT.MEDIA_CANCEL_BTN;
-    cancelBtn.setAttribute("data-action", "cancel-edit");
-    cancelBtn.addEventListener("click", () => {
-      this.editingItemId = null;
-      this.renderStandList(this.store.getSelectedItems());
-    });
-
-    editActions.append(saveBtn, cancelBtn);
-
     form.append(
+      createInlineEditHeader(ADMIN_UI_TEXT.MEDIA_EDIT_FORM_HEADING),
       titleField.wrapper,
       creatorField.wrapper,
-      descField.wrapper,
       formatField,
+      descField.wrapper,
       editInlineError.element,
       editActions,
     );
 
     if (isVideoMediaType(item.mediaType)) {
+      const posterSection = document.createElement("div");
+      posterSection.className = `${ADMIN_UI_CLASSES.MEDIA_EDIT_SUBSECTION} ${ADMIN_UI_CLASSES.MEDIA_FORM_FULL}`;
+
+      const posterLabel = document.createElement("label");
+      posterLabel.className = ADMIN_UI_CLASSES.MEDIA_FIELD_LABEL;
+      posterLabel.htmlFor = `cv-media-edit-poster-${item.id}`;
+      posterLabel.textContent = ADMIN_UI_TEXT.MEDIA_EDIT_POSTER_HEADING;
+
       const posterFilePicker = createModernFileInput({
         id: `cv-media-edit-poster-${item.id}`,
         accept: "image/jpeg,image/png,image/webp",
@@ -1123,16 +1148,12 @@ export class MediaManagerWidget {
         dataAttrValue: "posterFile",
       });
       const posterFileInput = posterFilePicker.input;
-      posterFileInput.addEventListener("change", () =>
-        editInlineError.setError(null),
-      );
+      posterFileInput.id = `cv-media-edit-poster-${item.id}`;
 
-      const posterField = createLabeledField({
-        id: `cv-media-edit-poster-${item.id}`,
-        labelText: ADMIN_UI_TEXT.MEDIA_POSTER_CUSTOM_LABEL,
-        control: posterFilePicker.wrapper,
-        controlTargetForId: posterFileInput,
-      });
+      const posterInlineError = createInlineErrorBanner();
+      posterFileInput.addEventListener("change", () =>
+        posterInlineError.setError(null),
+      );
 
       const replacePosterBtn = document.createElement("button");
       replacePosterBtn.type = "button";
@@ -1142,10 +1163,10 @@ export class MediaManagerWidget {
       replacePosterBtn.addEventListener("click", () => {
         const posterFile = posterFileInput.files?.[0];
         if (!posterFile) {
-          editInlineError.setError(ADMIN_UI_TEXT.MEDIA_MISSING_POSTER_ERROR);
+          posterInlineError.setError(ADMIN_UI_TEXT.MEDIA_MISSING_POSTER_ERROR);
           return;
         }
-        editInlineError.setError(null);
+        posterInlineError.setError(null);
         replacePosterBtn.disabled = true;
         void this.store
           .replaceVideoPoster(item.id, posterFile)
@@ -1158,7 +1179,12 @@ export class MediaManagerWidget {
           });
       });
 
-      form.append(posterField, replacePosterBtn);
+      const posterRow = document.createElement("div");
+      posterRow.className = ADMIN_UI_CLASSES.MEDIA_EDIT_POSTER_ROW;
+      posterRow.append(posterFilePicker.wrapper, replacePosterBtn);
+
+      posterSection.append(posterLabel, posterRow, posterInlineError.element);
+      form.appendChild(posterSection);
     }
 
     return form;
