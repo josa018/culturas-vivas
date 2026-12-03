@@ -423,6 +423,7 @@ export function createInlineDeleteControls(
 
   const cancelBtn = document.createElement("button");
   cancelBtn.type = "button";
+  cancelBtn.className = ADMIN_UI_CLASSES.BUTTON_INLINE;
   cancelBtn.textContent = options.cancelLabel;
   cancelBtn.setAttribute(options.actionAttr, "cancel-delete");
   if (options.idAttr) {
@@ -434,41 +435,168 @@ export function createInlineDeleteControls(
   return confirmGroup;
 }
 
-export function createStatusBanners(): {
+export interface StatusBannersOptions {
+  readonly onDismissError?: () => void;
+  readonly onDismissSuccess?: () => void;
+}
+
+function createFeedbackIconSvg(kind: "error" | "success" | "close"): SVGSVGElement {
+  const svg = document.createElementNS(SVG_NS, "svg");
+  svg.setAttribute("viewBox", "0 0 24 24");
+  svg.setAttribute("width", kind === "close" ? "16" : "18");
+  svg.setAttribute("height", kind === "close" ? "16" : "18");
+  svg.setAttribute("fill", "none");
+  svg.setAttribute("stroke", "currentColor");
+  svg.setAttribute("stroke-width", "2");
+  svg.setAttribute("stroke-linecap", "round");
+  svg.setAttribute("stroke-linejoin", "round");
+  svg.setAttribute("aria-hidden", "true");
+  svg.classList.add(ADMIN_UI_CLASSES.TOAST_ICON);
+
+  const addPath = (d: string) => {
+    const p = document.createElementNS(SVG_NS, "path");
+    p.setAttribute("d", d);
+    svg.appendChild(p);
+  };
+
+  if (kind === "success") {
+    addPath("M22 11.08V12a10 10 0 1 1-5.93-9.14");
+    addPath("M22 4 12 14.01l-3-3");
+  } else if (kind === "error") {
+    const circle = document.createElementNS(SVG_NS, "circle");
+    circle.setAttribute("cx", "12");
+    circle.setAttribute("cy", "12");
+    circle.setAttribute("r", "10");
+    svg.appendChild(circle);
+    addPath("M12 8v4");
+    addPath("M12 16h.01");
+  } else {
+    addPath("M18 6 6 18");
+    addPath("m6 6 12 12");
+  }
+  return svg;
+}
+
+function buildToastCard(
+  kind: "error" | "success",
+  onDismiss?: () => void,
+): {
+  card: HTMLElement;
+  messageEl: HTMLSpanElement;
+  setMessage: (text: string | null) => void;
+} {
+  const card = document.createElement("div");
+  const isError = kind === "error";
+  const hiddenClass = isError
+    ? ADMIN_UI_CLASSES.ERROR_HIDDEN
+    : ADMIN_UI_CLASSES.SUCCESS_HIDDEN;
+  card.className = isError
+    ? `${ADMIN_UI_CLASSES.TOAST_CARD} ${ADMIN_UI_CLASSES.TOAST_ERROR} ${ADMIN_UI_CLASSES.ERROR_CONTAINER} ${ADMIN_UI_CLASSES.ERROR_TEXT} ${hiddenClass}`
+    : `${ADMIN_UI_CLASSES.TOAST_CARD} ${ADMIN_UI_CLASSES.TOAST_SUCCESS} ${ADMIN_UI_CLASSES.SUCCESS_CONTAINER} ${ADMIN_UI_CLASSES.SUCCESS_TEXT} ${hiddenClass}`;
+  card.setAttribute("role", isError ? "alert" : "status");
+  card.hidden = true;
+
+  const messageEl = document.createElement("span");
+  messageEl.className = ADMIN_UI_CLASSES.TOAST_CONTENT;
+
+  const closeBtn = document.createElement("button");
+  closeBtn.type = "button";
+  closeBtn.className = ADMIN_UI_CLASSES.TOAST_CLOSE_BTN;
+  closeBtn.setAttribute("aria-label", ADMIN_UI_TEXT.TOAST_DISMISS_ARIA);
+  closeBtn.title = ADMIN_UI_TEXT.TOAST_DISMISS_ARIA;
+  closeBtn.appendChild(createFeedbackIconSvg("close"));
+
+  const setMessage = (text: string | null) => {
+    if (text) {
+      messageEl.textContent = text;
+      card.hidden = false;
+      card.classList.remove(hiddenClass);
+    } else {
+      messageEl.textContent = "";
+      card.hidden = true;
+      card.classList.add(hiddenClass);
+    }
+  };
+
+  closeBtn.addEventListener("click", () => {
+    setMessage(null);
+    onDismiss?.();
+  });
+
+  card.append(createFeedbackIconSvg(kind), messageEl, closeBtn);
+  return { card, messageEl, setMessage };
+}
+
+/**
+ * Creates a viewport-fixed toast notification dock for async action errors and confirmations.
+ */
+export function createStatusBanners(options: StatusBannersOptions = {}): {
+  toastRegion: HTMLElement;
   errorBanner: HTMLElement;
   successBanner: HTMLElement;
   syncBanners: (error: string | null, successMessage: string | null) => void;
 } {
-  const errorBanner = document.createElement("p");
-  errorBanner.className = `${ADMIN_UI_CLASSES.ERROR_CONTAINER} ${ADMIN_UI_CLASSES.ERROR_TEXT} ${ADMIN_UI_CLASSES.ERROR_HIDDEN}`;
-  errorBanner.setAttribute("role", "alert");
+  const toastRegion = document.createElement("div");
+  toastRegion.className = ADMIN_UI_CLASSES.TOAST_REGION;
+  toastRegion.setAttribute("data-toast-region", "true");
+  toastRegion.setAttribute("aria-live", "polite");
+  toastRegion.hidden = true;
 
-  const successBanner = document.createElement("p");
-  successBanner.className = `${ADMIN_UI_CLASSES.SUCCESS_CONTAINER} ${ADMIN_UI_CLASSES.SUCCESS_TEXT} ${ADMIN_UI_CLASSES.SUCCESS_HIDDEN}`;
-  successBanner.setAttribute("role", "status");
+  const errorToast = buildToastCard("error", () => {
+    toastRegion.hidden = successToast.card.classList.contains(
+      ADMIN_UI_CLASSES.SUCCESS_HIDDEN,
+    );
+    options.onDismissError?.();
+  });
+  const successToast = buildToastCard("success", () => {
+    toastRegion.hidden = errorToast.card.classList.contains(
+      ADMIN_UI_CLASSES.ERROR_HIDDEN,
+    );
+    options.onDismissSuccess?.();
+  });
+
+  toastRegion.append(errorToast.card, successToast.card);
 
   const syncBanners = (
     error: string | null,
     successMessage: string | null,
   ) => {
-    if (error) {
-      errorBanner.textContent = error;
-      errorBanner.classList.remove(ADMIN_UI_CLASSES.ERROR_HIDDEN);
-    } else {
-      errorBanner.textContent = "";
-      errorBanner.classList.add(ADMIN_UI_CLASSES.ERROR_HIDDEN);
-    }
+    errorToast.setMessage(error);
+    successToast.setMessage(error ? null : successMessage);
+    toastRegion.hidden = !error && !successMessage;
+  };
 
-    if (successMessage && !error) {
-      successBanner.textContent = successMessage;
-      successBanner.classList.remove(ADMIN_UI_CLASSES.SUCCESS_HIDDEN);
+  return {
+    toastRegion,
+    errorBanner: errorToast.card,
+    successBanner: successToast.card,
+    syncBanners,
+  };
+}
+
+/**
+ * Creates an inline validation error message placed right beside form or drawer controls.
+ */
+export function createInlineErrorBanner(): {
+  element: HTMLElement;
+  setError: (message: string | null) => void;
+} {
+  const element = document.createElement("p");
+  element.className = `${ADMIN_UI_CLASSES.INLINE_ERROR} ${ADMIN_UI_CLASSES.ERROR_CONTAINER} ${ADMIN_UI_CLASSES.ERROR_TEXT} ${ADMIN_UI_CLASSES.ERROR_HIDDEN}`;
+  element.setAttribute("role", "alert");
+  element.setAttribute("data-inline-error", "true");
+
+  const setError = (message: string | null) => {
+    if (message) {
+      element.textContent = message;
+      element.classList.remove(ADMIN_UI_CLASSES.ERROR_HIDDEN);
     } else {
-      successBanner.textContent = "";
-      successBanner.classList.add(ADMIN_UI_CLASSES.SUCCESS_HIDDEN);
+      element.textContent = "";
+      element.classList.add(ADMIN_UI_CLASSES.ERROR_HIDDEN);
     }
   };
 
-  return { errorBanner, successBanner, syncBanners };
+  return { element, setError };
 }
 
 export function createUploadProgressBar(kind: "media" | "audio"): {

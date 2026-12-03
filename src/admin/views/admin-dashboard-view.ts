@@ -5,6 +5,7 @@ import { ADMIN_UI_CLASSES, ADMIN_UI_TEXT } from "../constants";
 import { AdminMediaStore } from "../media-store";
 import { AdminUsersStore } from "../users-store";
 import { AdminHeaderWidget } from "./admin-header";
+import { createStatusBanners } from "./admin-form-helpers";
 import { AttendanceChartWidget } from "./attendance-chart";
 import { LiveVisitorsWidget } from "./live-visitors-widget";
 import { MediaManagerWidget } from "./media-manager-widget";
@@ -13,6 +14,69 @@ import { SurveysTableWidget } from "./surveys-table";
 import { UsersManagerWidget } from "./users-manager-widget";
 
 export type AdminDashboardTab = "telemetry" | "media" | "playlists" | "users";
+
+const SVG_NS = "http://www.w3.org/2000/svg";
+
+function createTabIconSvg(tab: AdminDashboardTab): SVGSVGElement {
+  const svg = document.createElementNS(SVG_NS, "svg");
+  svg.setAttribute("viewBox", "0 0 24 24");
+  svg.setAttribute("width", "18");
+  svg.setAttribute("height", "18");
+  svg.setAttribute("fill", "none");
+  svg.setAttribute("stroke", "currentColor");
+  svg.setAttribute("stroke-width", "2");
+  svg.setAttribute("stroke-linecap", "round");
+  svg.setAttribute("stroke-linejoin", "round");
+  svg.setAttribute("aria-hidden", "true");
+  svg.setAttribute("class", ADMIN_UI_CLASSES.TAB_ICON);
+
+  const addPath = (d: string) => {
+    const p = document.createElementNS(SVG_NS, "path");
+    p.setAttribute("d", d);
+    svg.appendChild(p);
+  };
+  const addCircle = (cx: string, cy: string, r: string) => {
+    const c = document.createElementNS(SVG_NS, "circle");
+    c.setAttribute("cx", cx);
+    c.setAttribute("cy", cy);
+    c.setAttribute("r", r);
+    svg.appendChild(c);
+  };
+
+  switch (tab) {
+    case "telemetry":
+      addPath("M3 20h18");
+      addPath("M7 16v-5");
+      addPath("M12 16V7");
+      addPath("M17 16v-8");
+      break;
+    case "media": {
+      const rect = document.createElementNS(SVG_NS, "rect");
+      rect.setAttribute("x", "3");
+      rect.setAttribute("y", "3");
+      rect.setAttribute("width", "18");
+      rect.setAttribute("height", "18");
+      rect.setAttribute("rx", "2");
+      svg.appendChild(rect);
+      addCircle("8.5", "8.5", "1.5");
+      addPath("M21 15l-5-5L5 21");
+      break;
+    }
+    case "playlists":
+      addPath("M9 18V5l12-2v13");
+      addCircle("6", "18", "3");
+      addCircle("18", "16", "3");
+      break;
+    case "users":
+      addPath("M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2");
+      addCircle("9", "7", "4");
+      addPath("M22 21v-2a4 4 0 0 0-3-3.87");
+      addPath("M16 3.13a4 4 0 0 1 0 7.75");
+      break;
+  }
+
+  return svg;
+}
 
 export interface AdminDashboardViewOptions {
   readonly authStore: AdminAuthStore;
@@ -42,6 +106,10 @@ export class AdminDashboardView {
   private playlistsPanelEl: HTMLElement | null = null;
   private usersPanelEl: HTMLElement | null = null;
   private activeTab: AdminDashboardTab = "telemetry";
+  private unsubscribeStatsToast: (() => void) | null = null;
+  private syncStatsToastFn:
+    | ((error: string | null, success: string | null) => void)
+    | null = null;
   private readonly authStore: AdminAuthStore;
   private readonly dashboardStore: AdminDashboardStore;
   private readonly mediaStore: AdminMediaStore;
@@ -83,6 +151,9 @@ export class AdminDashboardView {
     const wrapper = document.createElement("main");
     wrapper.className = ADMIN_UI_CLASSES.DASHBOARD_CONTAINER;
 
+    const topBar = document.createElement("div");
+    topBar.className = ADMIN_UI_CLASSES.TOP_BAR;
+
     const user = this.authStore.getState().user;
     this.headerWidget = new AdminHeaderWidget({
       username: user?.username ?? ADMIN_UI_TEXT.DEFAULT_HEADER_USERNAME,
@@ -90,7 +161,7 @@ export class AdminDashboardView {
       onLogout: this.onLogout,
       onReturnToTour: this.onReturnToTour,
     });
-    this.headerWidget.mount(wrapper);
+    this.headerWidget.mount(topBar);
 
     const canTelemetry = this.authStore.hasPermission("telemetry");
     const canMedia = this.authStore.hasPermission("media");
@@ -104,17 +175,33 @@ export class AdminDashboardView {
     const panels: HTMLElement[] = [];
     const availableTabs: AdminDashboardTab[] = [];
 
+    const buildTabButton = (
+      tab: AdminDashboardTab,
+      labelText: string,
+    ): HTMLButtonElement => {
+      const btn = document.createElement("button");
+      btn.type = "button";
+      btn.className = ADMIN_UI_CLASSES.TAB_BTN;
+      btn.setAttribute("role", "tab");
+      btn.setAttribute("data-admin-tab", tab);
+
+      const labelSpan = document.createElement("span");
+      labelSpan.className = ADMIN_UI_CLASSES.TAB_LABEL;
+      labelSpan.textContent = labelText;
+
+      btn.append(createTabIconSvg(tab), labelSpan);
+      btn.addEventListener("click", () => {
+        this.setActiveTab(tab);
+      });
+      return btn;
+    };
+
     if (canTelemetry) {
       availableTabs.push("telemetry");
-      const telemetryBtn = document.createElement("button");
-      telemetryBtn.type = "button";
-      telemetryBtn.className = ADMIN_UI_CLASSES.TAB_BTN;
-      telemetryBtn.textContent = ADMIN_UI_TEXT.TAB_TELEMETRY;
-      telemetryBtn.setAttribute("role", "tab");
-      telemetryBtn.setAttribute("data-admin-tab", "telemetry");
-      telemetryBtn.addEventListener("click", () => {
-        this.setActiveTab("telemetry");
-      });
+      const telemetryBtn = buildTabButton(
+        "telemetry",
+        ADMIN_UI_TEXT.TAB_TELEMETRY,
+      );
       tabBar.appendChild(telemetryBtn);
       this.telemetryTabBtn = telemetryBtn;
 
@@ -140,22 +227,25 @@ export class AdminDashboardView {
       this.surveyWidget = new SurveysTableWidget(this.dashboardStore);
       this.surveyWidget.mount(grid);
 
-      telemetryPanel.appendChild(grid);
+      const statsBanners = createStatusBanners({
+        onDismissError: () => this.dashboardStore.clearStatsError(),
+      });
+      this.syncStatsToastFn = statsBanners.syncBanners;
+      this.unsubscribeStatsToast = this.dashboardStore.subscribe((state) => {
+        this.syncStatsToastFn?.(
+          this.activeTab === "telemetry" ? state.statsError : null,
+          null,
+        );
+      });
+
+      telemetryPanel.append(grid, statsBanners.toastRegion);
       this.telemetryPanelEl = telemetryPanel;
       panels.push(telemetryPanel);
     }
 
     if (canMedia) {
       availableTabs.push("media");
-      const mediaBtn = document.createElement("button");
-      mediaBtn.type = "button";
-      mediaBtn.className = ADMIN_UI_CLASSES.TAB_BTN;
-      mediaBtn.textContent = ADMIN_UI_TEXT.TAB_MEDIA;
-      mediaBtn.setAttribute("role", "tab");
-      mediaBtn.setAttribute("data-admin-tab", "media");
-      mediaBtn.addEventListener("click", () => {
-        this.setActiveTab("media");
-      });
+      const mediaBtn = buildTabButton("media", ADMIN_UI_TEXT.TAB_MEDIA);
       tabBar.appendChild(mediaBtn);
       this.mediaTabBtn = mediaBtn;
 
@@ -175,15 +265,10 @@ export class AdminDashboardView {
 
     if (canAudio) {
       availableTabs.push("playlists");
-      const playlistsBtn = document.createElement("button");
-      playlistsBtn.type = "button";
-      playlistsBtn.className = ADMIN_UI_CLASSES.TAB_BTN;
-      playlistsBtn.textContent = ADMIN_UI_TEXT.TAB_PLAYLISTS;
-      playlistsBtn.setAttribute("role", "tab");
-      playlistsBtn.setAttribute("data-admin-tab", "playlists");
-      playlistsBtn.addEventListener("click", () => {
-        this.setActiveTab("playlists");
-      });
+      const playlistsBtn = buildTabButton(
+        "playlists",
+        ADMIN_UI_TEXT.TAB_PLAYLISTS,
+      );
       tabBar.appendChild(playlistsBtn);
       this.playlistsTabBtn = playlistsBtn;
 
@@ -203,15 +288,7 @@ export class AdminDashboardView {
 
     if (canUsers) {
       availableTabs.push("users");
-      const usersBtn = document.createElement("button");
-      usersBtn.type = "button";
-      usersBtn.className = ADMIN_UI_CLASSES.TAB_BTN;
-      usersBtn.textContent = ADMIN_UI_TEXT.TAB_USERS;
-      usersBtn.setAttribute("role", "tab");
-      usersBtn.setAttribute("data-admin-tab", "users");
-      usersBtn.addEventListener("click", () => {
-        this.setActiveTab("users");
-      });
+      const usersBtn = buildTabButton("users", ADMIN_UI_TEXT.TAB_USERS);
       tabBar.appendChild(usersBtn);
       this.usersTabBtn = usersBtn;
 
@@ -229,7 +306,13 @@ export class AdminDashboardView {
       panels.push(usersPanel);
     }
 
-    wrapper.appendChild(tabBar);
+    if (availableTabs.length <= 1) {
+      tabBar.classList.add(ADMIN_UI_CLASSES.TAB_BAR_SINGLE);
+      wrapper.classList.add(ADMIN_UI_CLASSES.DASHBOARD_SINGLE_TAB);
+    }
+
+    topBar.appendChild(tabBar);
+    wrapper.appendChild(topBar);
     for (const panel of panels) {
       wrapper.appendChild(panel);
     }
@@ -300,9 +383,16 @@ export class AdminDashboardView {
       ADMIN_UI_CLASSES.TAB_PANEL_HIDDEN,
       !isUsers,
     );
+    this.syncStatsToastFn?.(
+      isTelemetry ? this.dashboardStore.getState().statsError : null,
+      null,
+    );
   }
 
   public unmount(): void {
+    this.unsubscribeStatsToast?.();
+    this.unsubscribeStatsToast = null;
+    this.syncStatsToastFn = null;
     if (this.headerWidget) {
       this.headerWidget.unmount();
       this.headerWidget = null;

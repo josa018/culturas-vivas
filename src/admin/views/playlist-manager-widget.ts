@@ -14,6 +14,7 @@ import type {
 import {
   createCounterField,
   createFormSectionGroup,
+  createInlineErrorBanner,
   createItemActionMenu,
   createLabeledField,
   createListContextHeader,
@@ -119,7 +120,10 @@ export class PlaylistManagerWidget {
     quotaContainer.append(quotaLabel, quotaTrack);
     header.append(titleGroup, quotaContainer);
 
-    const { errorBanner, successBanner, syncBanners } = createStatusBanners();
+    const { toastRegion, syncBanners } = createStatusBanners({
+      onDismissError: () => this.store.clearFeedback(),
+      onDismissSuccess: () => this.store.clearFeedback(),
+    });
     this.syncBannersFn = syncBanners;
 
     // Room selector (Group 1) & playback mode control (for track list header)
@@ -258,6 +262,8 @@ export class PlaylistManagerWidget {
     const progressBar = createUploadProgressBar("audio");
     this.syncProgressFn = progressBar.syncProgress;
 
+    const formInlineError = createInlineErrorBanner();
+
     const submitBtn = document.createElement("button");
     submitBtn.type = "submit";
     submitBtn.className = `${ADMIN_UI_CLASSES.BUTTON_SUBMIT} ${ADMIN_UI_CLASSES.MEDIA_FORM_FULL}`;
@@ -268,6 +274,7 @@ export class PlaylistManagerWidget {
       fileGroup,
       detailsGroup,
       progressBar.container,
+      formInlineError.element,
       submitBtn,
     );
 
@@ -275,7 +282,12 @@ export class PlaylistManagerWidget {
       roomSelect.value = this.store.getState().selectedRoomId;
     };
 
+    roomSelect.addEventListener("change", () => formInlineError.setError(null));
+    fileInput.addEventListener("change", () => formInlineError.setError(null));
+    titleInput.addEventListener("input", () => formInlineError.setError(null));
+
     form.addEventListener("reset", () => {
+      formInlineError.setError(null);
       queueMicrotask(restoreDestinationRoom);
     });
 
@@ -283,13 +295,14 @@ export class PlaylistManagerWidget {
       event.preventDefault();
       const selectedFile = fileInput.files?.[0];
       if (!selectedFile) {
-        this.store.setValidationError(ADMIN_UI_TEXT.AUDIO_MISSING_FILE_ERROR);
+        formInlineError.setError(ADMIN_UI_TEXT.AUDIO_MISSING_FILE_ERROR);
         return;
       }
       if (!titleInput.value.trim()) {
-        this.store.setValidationError(ADMIN_UI_TEXT.AUDIO_MISSING_TITLE_ERROR);
+        formInlineError.setError(ADMIN_UI_TEXT.AUDIO_MISSING_TITLE_ERROR);
         return;
       }
+      formInlineError.setError(null);
       const state = this.store.getState();
       void this.store
         .uploadTrack({
@@ -350,12 +363,7 @@ export class PlaylistManagerWidget {
     splitWorkspace.setAttribute("data-audio-workspace", "split");
     splitWorkspace.append(form, audioListSection);
 
-    section.append(
-      header,
-      errorBanner,
-      successBanner,
-      splitWorkspace,
-    );
+    section.append(header, toastRegion, splitWorkspace);
     parent.appendChild(section);
 
     this.container = section;
@@ -613,6 +621,9 @@ export class PlaylistManagerWidget {
       fullWidth: true,
     });
 
+    const editInlineError = createInlineErrorBanner();
+    titleInput.addEventListener("input", () => editInlineError.setError(null));
+
     const editActions = document.createElement("div");
     editActions.className = `${ADMIN_UI_CLASSES.MEDIA_ITEM_ACTIONS} ${ADMIN_UI_CLASSES.MEDIA_FORM_FULL}`;
 
@@ -623,6 +634,7 @@ export class PlaylistManagerWidget {
 
     const cancelBtn = document.createElement("button");
     cancelBtn.type = "button";
+    cancelBtn.className = ADMIN_UI_CLASSES.BUTTON_INLINE;
     cancelBtn.textContent = ADMIN_UI_TEXT.MEDIA_CANCEL_BTN;
     cancelBtn.addEventListener("click", () => {
       this.editingTrackId = null;
@@ -635,22 +647,32 @@ export class PlaylistManagerWidget {
       titleField.wrapper,
       creditField.wrapper,
       licenseField.wrapper,
+      editInlineError.element,
       editActions,
     );
 
     form.addEventListener("submit", (event) => {
       event.preventDefault();
       if (!titleInput.value.trim()) {
-        this.store.setValidationError(ADMIN_UI_TEXT.AUDIO_MISSING_TITLE_ERROR);
+        editInlineError.setError(ADMIN_UI_TEXT.AUDIO_MISSING_TITLE_ERROR);
         return;
       }
-      this.editingTrackId = null;
-      void this.store.updateTrackMetadata({
-        id: track.id,
-        title: titleInput.value,
-        artistCredit: creditInput.value,
-        licenseNote: licenseInput.value,
-      });
+      editInlineError.setError(null);
+      saveBtn.disabled = true;
+      void this.store
+        .updateTrackMetadata({
+          id: track.id,
+          title: titleInput.value,
+          artistCredit: creditInput.value,
+          licenseNote: licenseInput.value,
+        })
+        .then((ok) => {
+          saveBtn.disabled = false;
+          if (ok) {
+            this.editingTrackId = null;
+            this.renderTrackList(this.store.getState());
+          }
+        });
     });
 
     return form;

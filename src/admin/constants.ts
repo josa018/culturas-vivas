@@ -14,6 +14,15 @@ export const ADMIN_UI_CLASSES = {
   SUCCESS_CONTAINER: "cv-admin-success-container",
   SUCCESS_TEXT: "cv-admin-success-text",
   SUCCESS_HIDDEN: "cv-admin-success-text--hidden",
+  TOAST_REGION: "cv-admin-toast-region",
+  TOAST_CARD: "cv-admin-toast",
+  TOAST_ERROR: "cv-admin-toast--error",
+  TOAST_SUCCESS: "cv-admin-toast--success",
+  TOAST_CONTENT: "cv-admin-toast-content",
+  TOAST_ICON: "cv-admin-toast-icon",
+  TOAST_CLOSE_BTN: "cv-admin-toast-close",
+  INLINE_ERROR: "cv-admin-inline-error",
+  BUTTON_INLINE: "cv-admin-btn-inline",
   BUTTON_SUBMIT: "cv-btn cv-btn--primary cv-admin-btn-submit",
   BUTTON_RETURN_LINK: "cv-btn cv-btn--outline cv-admin-btn-return-link",
   MODAL_HEADER: "cv-admin-modal-header",
@@ -22,6 +31,8 @@ export const ADMIN_UI_CLASSES = {
 
   // Dashboard Shell & Top App Bar
   DASHBOARD_CONTAINER: "cv-admin-dashboard",
+  DASHBOARD_SINGLE_TAB: "cv-admin-dashboard--single-tab",
+  TOP_BAR: "cv-admin-topbar",
   HEADER: "cv-admin-header",
   HEADER_BRAND: "cv-admin-header-brand",
   HEADER_TITLE_GROUP: "cv-admin-header-title-group",
@@ -91,8 +102,11 @@ export const ADMIN_UI_CLASSES = {
 
   // Dashboard Tabs & Multimedia CMS
   TAB_BAR: "cv-admin-tabs",
+  TAB_BAR_SINGLE: "cv-admin-tabs--single",
   TAB_BTN: "cv-admin-tab-btn",
   TAB_BTN_ACTIVE: "cv-admin-tab-btn--active",
+  TAB_ICON: "cv-admin-tab-icon",
+  TAB_LABEL: "cv-admin-tab-label",
   TAB_PANEL: "cv-admin-tab-panel",
   TAB_PANEL_HIDDEN: "cv-admin-tab-panel--hidden",
   MEDIA_WIDGET: "cv-admin-media-widget",
@@ -289,6 +303,8 @@ export const ADMIN_UI_TEXT = {
   PEAK_LABEL_SUFFIX: " visitas",
   CONNECTION_ONLINE: "En vivo",
   CONNECTION_OFFLINE: "Sin conexión — reintentando...",
+  STATS_FETCH_ERROR: "No se pudieron actualizar las estadísticas. Reintentando...",
+  TOAST_DISMISS_ARIA: "Cerrar aviso",
 
   // Survey Table & Formatting Tokens
   SURVEY_TITLE: "Opiniones",

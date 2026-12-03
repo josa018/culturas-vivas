@@ -756,4 +756,70 @@ describe("AdminAudioStore & PlaylistManagerWidget", () => {
 
     widget.unmount();
   });
+
+  it("PlaylistManagerWidget shows inline form validation, keeps track editor open on failure, and auto-dismisses audio success toast", async () => {
+    vi.useFakeTimers();
+    try {
+      const fetcher = new StubAudioFetcher();
+      fetcher.patch = vi.fn(async () => {
+        throw new Error("No se pudieron guardar los cambios");
+      });
+      const store = new AdminAudioStore({
+        getToken: () => "jwt",
+        onUnauthorized: vi.fn(),
+        fetcher,
+      });
+      await store.fetchPlaylist(RoomId.LOBBY);
+
+      const root = document.createElement("div");
+      document.body.appendChild(root);
+      const widget = new PlaylistManagerWidget(store);
+      widget.mount(root);
+
+      const form = root.querySelector("form") as HTMLFormElement;
+      form.dispatchEvent(new Event("submit", { bubbles: true, cancelable: true }));
+      const inlineErr = form.querySelector(
+        '[data-inline-error="true"]',
+      ) as HTMLElement;
+      expect(inlineErr.textContent).toBe(
+        ADMIN_UI_TEXT.AUDIO_MISSING_FILE_ERROR,
+      );
+
+      // Edit track t1 and fail PATCH: editor stays open and toast displays error
+      (
+        root.querySelector(
+          'article[data-track-id="t1"] [data-audio-action="more-actions"]',
+        ) as HTMLButtonElement
+      ).click();
+      (
+        root.querySelector(
+          'article[data-track-id="t1"] [data-audio-action="edit"]',
+        ) as HTMLButtonElement
+      ).click();
+
+      const editForm = root.querySelector(
+        'article[data-track-id="t1"] form',
+      ) as HTMLFormElement;
+      editForm.dispatchEvent(
+        new Event("submit", { bubbles: true, cancelable: true }),
+      );
+      await Promise.resolve();
+      await Promise.resolve();
+
+      expect(root.querySelector('article[data-track-id="t1"] form')).not.toBeNull();
+      expect(store.getState().error).toBe("No se pudieron guardar los cambios");
+
+      // Success toast auto-dismisses after 4 seconds
+      await store.setPlaybackMode(RoomId.LOBBY, "SHUFFLE");
+      expect(store.getState().successMessage).toBe(
+        ADMIN_UI_TEXT.AUDIO_SUCCESS_MODE,
+      );
+      await vi.advanceTimersByTimeAsync(4500);
+      expect(store.getState().successMessage).toBeNull();
+
+      widget.unmount();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
 });

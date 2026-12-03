@@ -14,6 +14,7 @@ import {
   isCultureRoom,
 } from "../shared/room-catalog";
 import { mapAdminErrorMessage } from "./admin-error-mapper";
+import { AdminFeedbackTimer } from "./admin-feedback-timer";
 import {
   AdminHttpError,
   createDefaultAdminFetcher,
@@ -159,7 +160,7 @@ export class AdminMediaStore {
   private readonly getToken: () => string | null;
   private readonly onUnauthorized: () => void;
   private readonly listeners = new Set<AdminMediaListener>();
-  private successDismissTimer: ReturnType<typeof setTimeout> | null = null;
+  private readonly successTimer: AdminFeedbackTimer;
 
   private state: AdminMediaState = {
     items: [],
@@ -183,6 +184,12 @@ export class AdminMediaStore {
     this.processor = options.processor ?? new AdminMediaProcessor();
     this.downloadTrigger =
       options.downloadTrigger ?? createDefaultAdminDownloadTrigger();
+    this.successTimer = new AdminFeedbackTimer(
+      ADMIN_MEDIA_LIMITS.SUCCESS_AUTO_DISMISS_MS,
+      () => {
+        this.updateState({ successMessage: null, itemSuccess: null });
+      },
+    );
   }
 
   public getState(): AdminMediaState {
@@ -216,6 +223,13 @@ export class AdminMediaStore {
 
   public setValidationError(message: string): void {
     this.updateState({ error: message, successMessage: null });
+  }
+
+  public clearFeedback(): void {
+    if (!this.state.error && !this.state.successMessage && !this.state.itemSuccess) {
+      return;
+    }
+    this.updateState({ error: null, successMessage: null, itemSuccess: null });
   }
 
   public getSelectedItems(): AdminMediaItemRecord[] {
@@ -480,17 +494,17 @@ export class AdminMediaStore {
     return extracted.posterBlob;
   }
 
-  public async replaceVideoPoster(id: string, posterFile: Blob): Promise<void> {
+  public async replaceVideoPoster(id: string, posterFile: Blob): Promise<boolean> {
     const headers = this.buildAuthHeaders();
     if (!headers || !this.fetcher.putBinary || !this.fetcher.patch) {
-      return;
+      return false;
     }
     const targetItem = this.state.items.find((item) => item.id === id);
     if (!targetItem || !isVideoMediaType(targetItem.mediaType)) {
       this.updateState({
         error: "Hubo un error: solo se puede cambiar la miniatura de los videos.",
       });
-      return;
+      return false;
     }
 
     this.updateState({
@@ -560,19 +574,21 @@ export class AdminMediaStore {
           message: ADMIN_UI_TEXT.MEDIA_SUCCESS_POSTER,
         },
       });
+      return true;
     } catch (error) {
       this.handleApiError(error, "No se pudo actualizar la miniatura.", {
         isUploading: false,
       });
+      return false;
     }
   }
 
   public async updateItemMetadata(
     input: UpdateMediaMetadataInput,
-  ): Promise<void> {
+  ): Promise<boolean> {
     const headers = this.buildAuthHeaders();
     if (!headers || !this.fetcher.patch) {
-      return;
+      return false;
     }
 
     try {
@@ -594,9 +610,12 @@ export class AdminMediaStore {
             message: ADMIN_UI_TEXT.MEDIA_SUCCESS_EDIT,
           },
         });
+        return true;
       }
+      return false;
     } catch (error) {
       this.handleApiError(error, "No se pudo actualizar el elemento.");
+      return false;
     }
   }
 
@@ -889,13 +908,6 @@ export class AdminMediaStore {
     });
   }
 
-  private clearSuccessDismissTimer(): void {
-    if (this.successDismissTimer !== null) {
-      clearTimeout(this.successDismissTimer);
-      this.successDismissTimer = null;
-    }
-  }
-
   private updateState(patch: Partial<AdminMediaState>): void {
     const touchesFeedback =
       patch.successMessage !== undefined ||
@@ -909,21 +921,9 @@ export class AdminMediaStore {
     this.state = { ...this.state, ...nextPatch };
 
     if (touchesFeedback) {
-      this.clearSuccessDismissTimer();
+      this.successTimer.clear();
       if (this.state.successMessage || this.state.itemSuccess) {
-        const timer = setTimeout(() => {
-          this.successDismissTimer = null;
-          this.updateState({ successMessage: null, itemSuccess: null });
-        }, ADMIN_MEDIA_LIMITS.SUCCESS_AUTO_DISMISS_MS);
-        if (
-          typeof timer === "object" &&
-          timer !== null &&
-          "unref" in timer &&
-          typeof (timer as { unref?: unknown }).unref === "function"
-        ) {
-          (timer as { unref: () => void }).unref();
-        }
-        this.successDismissTimer = timer;
+        this.successTimer.schedule();
       }
     }
 

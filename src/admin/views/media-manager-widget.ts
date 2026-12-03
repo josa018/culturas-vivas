@@ -28,6 +28,7 @@ import type {
 import {
   createCounterField,
   createFormSectionGroup,
+  createInlineErrorBanner,
   createItemActionMenu,
   createLabeledField,
   createListContextHeader,
@@ -172,7 +173,10 @@ export class MediaManagerWidget {
 
     header.append(titleGroup, quotaContainer);
 
-    const { errorBanner, successBanner, syncBanners } = createStatusBanners();
+    const { toastRegion, syncBanners } = createStatusBanners({
+      onDismissError: () => this.store.clearFeedback(),
+      onDismissSuccess: () => this.store.clearFeedback(),
+    });
     this.syncBannersFn = syncBanners;
 
     // Group 1: Destination (Room + Stand)
@@ -461,6 +465,8 @@ export class MediaManagerWidget {
     const progressBar = createUploadProgressBar("media");
     this.syncProgressFn = progressBar.syncProgress;
 
+    const formInlineError = createInlineErrorBanner();
+
     const submitBtn = document.createElement("button");
     submitBtn.type = "submit";
     submitBtn.className = `${ADMIN_UI_CLASSES.BUTTON_SUBMIT} ${ADMIN_UI_CLASSES.MEDIA_FORM_FULL}`;
@@ -471,6 +477,7 @@ export class MediaManagerWidget {
       fileGroup,
       detailsGroup,
       progressBar.container,
+      formInlineError.element,
       submitBtn,
     );
 
@@ -480,7 +487,13 @@ export class MediaManagerWidget {
       standSelect.value = state.selectedStandId;
     };
 
+    roomSelect.addEventListener("change", () => formInlineError.setError(null));
+    standSelect.addEventListener("change", () => formInlineError.setError(null));
+    fileInput.addEventListener("change", () => formInlineError.setError(null));
+    titleInput.addEventListener("input", () => formInlineError.setError(null));
+
     form.addEventListener("reset", () => {
+      formInlineError.setError(null);
       queueMicrotask(restoreDestinationSelects);
     });
 
@@ -488,14 +501,15 @@ export class MediaManagerWidget {
       event.preventDefault();
       const selectedFile = fileInput.files?.[0];
       if (!selectedFile) {
-        this.store.setValidationError(ADMIN_UI_TEXT.MEDIA_MISSING_FILE_ERROR);
+        formInlineError.setError(ADMIN_UI_TEXT.MEDIA_MISSING_FILE_ERROR);
         return;
       }
       const cleanTitle = titleInput.value.trim();
       if (!cleanTitle) {
-        this.store.setValidationError(ADMIN_UI_TEXT.MEDIA_MISSING_TITLE_ERROR);
+        formInlineError.setError(ADMIN_UI_TEXT.MEDIA_MISSING_TITLE_ERROR);
         return;
       }
+      formInlineError.setError(null);
 
       const state = this.store.getState();
       const isVideo = selectedFile.type.startsWith("video/");
@@ -630,12 +644,7 @@ export class MediaManagerWidget {
     splitWorkspace.setAttribute("data-media-workspace", "split");
     splitWorkspace.append(form, standListSection);
 
-    section.append(
-      header,
-      errorBanner,
-      successBanner,
-      splitWorkspace,
-    );
+    section.append(header, toastRegion, splitWorkspace);
     parent.appendChild(section);
 
     this.container = section;
@@ -1045,6 +1054,9 @@ export class MediaManagerWidget {
       control: formatSelect,
     });
 
+    const editInlineError = createInlineErrorBanner();
+    titleInput.addEventListener("input", () => editInlineError.setError(null));
+
     const editActions = document.createElement("div");
     editActions.className = `${ADMIN_UI_CLASSES.MEDIA_ITEM_ACTIONS} ${ADMIN_UI_CLASSES.MEDIA_FORM_FULL}`;
 
@@ -1056,25 +1068,35 @@ export class MediaManagerWidget {
     saveBtn.addEventListener("click", () => {
       const cleanTitle = titleInput.value.trim();
       if (!cleanTitle) {
-        this.store.setValidationError(ADMIN_UI_TEXT.MEDIA_MISSING_TITLE_ERROR);
+        editInlineError.setError(ADMIN_UI_TEXT.MEDIA_MISSING_TITLE_ERROR);
         return;
       }
+      editInlineError.setError(null);
       const nextKind = resolveMediaKind(
         isVideoMediaType(item.mediaType),
         formatSelect.value === ADMIN_MEDIA_FORMAT.HALF_SBS,
       );
-      this.editingItemId = null;
-      void this.store.updateItemMetadata({
-        id: item.id,
-        title: cleanTitle,
-        creatorName: creatorInput.value.trim(),
-        description: descInput.value.trim(),
-        mediaKind: nextKind,
-      });
+      saveBtn.disabled = true;
+      void this.store
+        .updateItemMetadata({
+          id: item.id,
+          title: cleanTitle,
+          creatorName: creatorInput.value.trim(),
+          description: descInput.value.trim(),
+          mediaKind: nextKind,
+        })
+        .then((ok) => {
+          saveBtn.disabled = false;
+          if (ok) {
+            this.editingItemId = null;
+            this.renderStandList(this.store.getSelectedItems());
+          }
+        });
     });
 
     const cancelBtn = document.createElement("button");
     cancelBtn.type = "button";
+    cancelBtn.className = ADMIN_UI_CLASSES.BUTTON_INLINE;
     cancelBtn.textContent = ADMIN_UI_TEXT.MEDIA_CANCEL_BTN;
     cancelBtn.setAttribute("data-action", "cancel-edit");
     cancelBtn.addEventListener("click", () => {
@@ -1089,6 +1111,7 @@ export class MediaManagerWidget {
       creatorField.wrapper,
       descField.wrapper,
       formatField,
+      editInlineError.element,
       editActions,
     );
 
@@ -1100,6 +1123,9 @@ export class MediaManagerWidget {
         dataAttrValue: "posterFile",
       });
       const posterFileInput = posterFilePicker.input;
+      posterFileInput.addEventListener("change", () =>
+        editInlineError.setError(null),
+      );
 
       const posterField = createLabeledField({
         id: `cv-media-edit-poster-${item.id}`,
@@ -1110,18 +1136,26 @@ export class MediaManagerWidget {
 
       const replacePosterBtn = document.createElement("button");
       replacePosterBtn.type = "button";
+      replacePosterBtn.className = "cv-btn cv-btn--outline cv-admin-btn-inline";
       replacePosterBtn.textContent = ADMIN_UI_TEXT.MEDIA_CHANGE_POSTER_BTN;
       replacePosterBtn.setAttribute("data-action", "replace-poster");
       replacePosterBtn.addEventListener("click", () => {
         const posterFile = posterFileInput.files?.[0];
         if (!posterFile) {
-          this.store.setValidationError(
-            ADMIN_UI_TEXT.MEDIA_MISSING_POSTER_ERROR,
-          );
+          editInlineError.setError(ADMIN_UI_TEXT.MEDIA_MISSING_POSTER_ERROR);
           return;
         }
-        this.editingItemId = null;
-        void this.store.replaceVideoPoster(item.id, posterFile);
+        editInlineError.setError(null);
+        replacePosterBtn.disabled = true;
+        void this.store
+          .replaceVideoPoster(item.id, posterFile)
+          .then((ok) => {
+            replacePosterBtn.disabled = false;
+            if (ok) {
+              this.editingItemId = null;
+              this.renderStandList(this.store.getSelectedItems());
+            }
+          });
       });
 
       form.append(posterField, replacePosterBtn);

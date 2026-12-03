@@ -3,12 +3,14 @@ import type {
   AdminUserRole,
 } from "../shared/admin-permissions";
 import { mapAdminErrorMessage } from "./admin-error-mapper";
+import { AdminFeedbackTimer } from "./admin-feedback-timer";
 import {
   AdminHttpError,
   createDefaultAdminFetcher,
   type AdminNetworkFetcher,
 } from "./admin-http-client";
 import {
+  ADMIN_MEDIA_LIMITS,
   ADMIN_USERS_ENDPOINTS,
   ADMIN_USERS_LIMITS,
   ADMIN_UI_TEXT,
@@ -93,6 +95,7 @@ export class AdminUsersStore {
   private readonly onUnauthorized?: () => void;
   private readonly fetcher: AdminNetworkFetcher;
   private readonly listeners = new Set<AdminUsersListener>();
+  private readonly successTimer: AdminFeedbackTimer;
   private state: AdminUsersState = {
     users: [],
     auditLogs: [],
@@ -114,6 +117,16 @@ export class AdminUsersStore {
     this.getToken = options.getToken;
     this.onUnauthorized = options.onUnauthorized;
     this.fetcher = options.fetcher ?? createDefaultAdminFetcher();
+    this.successTimer = new AdminFeedbackTimer(
+      ADMIN_MEDIA_LIMITS.SUCCESS_AUTO_DISMISS_MS,
+      () => {
+        if (!this.state.successMessage) {
+          return;
+        }
+        this.state = { ...this.state, successMessage: null };
+        this.notify();
+      },
+    );
   }
 
   public getState(): AdminUsersState {
@@ -126,6 +139,7 @@ export class AdminUsersStore {
   }
 
   public clearFeedback(): void {
+    this.successTimer.clear();
     if (!this.state.error && !this.state.successMessage) {
       return;
     }
@@ -167,6 +181,7 @@ export class AdminUsersStore {
     if (!headers) {
       return false;
     }
+    this.successTimer.clear();
     this.state = {
       ...this.state,
       submitting: true,
@@ -186,6 +201,7 @@ export class AdminUsersStore {
         submitting: false,
         successMessage: ADMIN_UI_TEXT.USERS_SUCCESS_CREATE,
       };
+      this.successTimer.schedule();
       this.notify();
       return true;
     } catch (error) {
@@ -204,6 +220,7 @@ export class AdminUsersStore {
     if (!headers || !this.fetcher.patch) {
       return false;
     }
+    this.successTimer.clear();
     this.state = {
       ...this.state,
       submitting: true,
@@ -225,6 +242,7 @@ export class AdminUsersStore {
         submitting: false,
         successMessage: ADMIN_UI_TEXT.USERS_SUCCESS_UPDATE,
       };
+      this.successTimer.schedule();
       this.notify();
       return true;
     } catch (error) {

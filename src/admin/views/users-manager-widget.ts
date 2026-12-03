@@ -14,6 +14,7 @@ import {
 import {
   createFormSectionGroup,
   createInlineDeleteControls,
+  createInlineErrorBanner,
   createLabeledField,
   createListContextHeader,
   createListLoadingSkeleton,
@@ -166,7 +167,7 @@ export class UsersManagerWidget {
   private syncBanners:
     | ((error: string | null, success: string | null) => void)
     | null = null;
-  private localError: string | null = null;
+  private setCreateFormError: ((message: string | null) => void) | null = null;
   private activeCardMode: UserCardMode = { kind: "idle" };
   private cardCleanupFns: Array<() => void> = [];
 
@@ -226,6 +227,7 @@ export class UsersManagerWidget {
       this.container = null;
     }
     this.syncBanners = null;
+    this.setCreateFormError = null;
     this.createFormEl = null;
     this.createUsernameInput = null;
     this.createPasswordInput = null;
@@ -269,7 +271,10 @@ export class UsersManagerWidget {
     titleGroup.append(title, subtitle);
     header.appendChild(titleGroup);
 
-    const banners = createStatusBanners();
+    const banners = createStatusBanners({
+      onDismissError: () => this.store.clearFeedback(),
+      onDismissSuccess: () => this.store.clearFeedback(),
+    });
     this.syncBanners = banners.syncBanners;
 
     const workspace = document.createElement("div");
@@ -293,12 +298,7 @@ export class UsersManagerWidget {
     listSection.append(listContext.header, usersList);
     workspace.append(createForm, listSection);
 
-    section.append(
-      header,
-      banners.errorBanner,
-      banners.successBanner,
-      workspace,
-    );
+    section.append(header, banners.toastRegion, workspace);
     return section;
   }
 
@@ -306,6 +306,7 @@ export class UsersManagerWidget {
     const form = document.createElement("form");
     form.className = `${ADMIN_UI_CLASSES.CARD} ${ADMIN_UI_CLASSES.MEDIA_FORM} ${ADMIN_UI_CLASSES.USERS_FORM}`;
     form.setAttribute("data-user-create-form", "true");
+    form.noValidate = true;
 
     const usernameInput = document.createElement("input");
     usernameInput.type = "text";
@@ -356,6 +357,16 @@ export class UsersManagerWidget {
       permsWrapper.appendChild(label);
     }
 
+    const createFormError = createInlineErrorBanner();
+    this.setCreateFormError = createFormError.setError;
+
+    const clearCreateError = () => this.setCreateFormError?.(null);
+    usernameInput.addEventListener("input", clearCreateError);
+    passwordInput.addEventListener("input", clearCreateError);
+    for (const checkbox of this.createPermCheckboxes.values()) {
+      checkbox.addEventListener("change", clearCreateError);
+    }
+
     const submitBtn = document.createElement("button");
     submitBtn.type = "submit";
     submitBtn.className = `${ADMIN_UI_CLASSES.BUTTON_SUBMIT} ${ADMIN_UI_CLASSES.MEDIA_FORM_FULL}`;
@@ -390,7 +401,13 @@ export class UsersManagerWidget {
       children: [permsWrapper],
     });
 
-    form.append(credentialsGroup, permissionsGroup, submitBtn);
+    form.append(
+      credentialsGroup,
+      permissionsGroup,
+      createFormError.element,
+      submitBtn,
+    );
+    form.addEventListener("reset", clearCreateError);
     form.addEventListener("submit", (event) => {
       event.preventDefault();
       void this.handleCreateUserSubmit();
@@ -414,24 +431,21 @@ export class UsersManagerWidget {
       username.length < ADMIN_USERS_LIMITS.MIN_USERNAME_LENGTH ||
       /\s/.test(username)
     ) {
-      this.localError = ADMIN_UI_TEXT.USERS_MISSING_USERNAME_ERROR;
-      this.renderBanners(this.store.getState());
+      this.setCreateFormError?.(ADMIN_UI_TEXT.USERS_MISSING_USERNAME_ERROR);
       return;
     }
 
     if (password.length < ADMIN_USERS_LIMITS.MIN_PASSWORD_LENGTH) {
-      this.localError = ADMIN_UI_TEXT.USERS_SHORT_PASSWORD_ERROR;
-      this.renderBanners(this.store.getState());
+      this.setCreateFormError?.(ADMIN_UI_TEXT.USERS_SHORT_PASSWORD_ERROR);
       return;
     }
 
     if (selectedPerms.length === 0) {
-      this.localError = ADMIN_UI_TEXT.USERS_NO_PERMISSIONS_ERROR;
-      this.renderBanners(this.store.getState());
+      this.setCreateFormError?.(ADMIN_UI_TEXT.USERS_NO_PERMISSIONS_ERROR);
       return;
     }
 
-    this.localError = null;
+    this.setCreateFormError?.(null);
     const ok = await this.store.createUser({
       username,
       password,
@@ -603,10 +617,7 @@ export class UsersManagerWidget {
   }
 
   private renderBanners(state: AdminUsersState): void {
-    this.syncBanners?.(
-      this.localError ?? state.error,
-      state.successMessage,
-    );
+    this.syncBanners?.(state.error, state.successMessage);
   }
 
   private renderUsersList(state: AdminUsersState): void {
@@ -736,7 +747,6 @@ export class UsersManagerWidget {
           onRequestConfirm: () => {},
           onConfirm: () => {
             this.activeCardMode = { kind: "idle" };
-            this.localError = null;
             void this.store
               .updateUser({ id: user.id, isActive: !user.isActive })
               .then((ok) => {
@@ -766,7 +776,6 @@ export class UsersManagerWidget {
               icon: "edit",
               action: "open-edit-perms",
               onClick: () => {
-                this.localError = null;
                 this.activeCardMode = { kind: "edit-perms", userId: user.id };
                 this.renderUsersList(this.store.getState());
               },
@@ -776,7 +785,6 @@ export class UsersManagerWidget {
               icon: "key",
               action: "open-reset-password",
               onClick: () => {
-                this.localError = null;
                 this.activeCardMode = {
                   kind: "reset-password",
                   userId: user.id,
@@ -794,7 +802,6 @@ export class UsersManagerWidget {
               disabled: submitting || isSelf,
               title: isSelf ? ADMIN_UI_TEXT.USERS_SELF_LOCK_TITLE : undefined,
               onClick: () => {
-                this.localError = null;
                 this.activeCardMode = {
                   kind: "confirm-status",
                   userId: user.id,
@@ -855,6 +862,11 @@ export class UsersManagerWidget {
       permsGroup.appendChild(label);
     }
 
+    const panelError = createInlineErrorBanner();
+    for (const checkbox of rowCheckboxes.values()) {
+      checkbox.addEventListener("change", () => panelError.setError(null));
+    }
+
     const actions = document.createElement("div");
     actions.className = `${ADMIN_UI_CLASSES.USER_INLINE_ACTIONS} ${ADMIN_UI_CLASSES.MEDIA_FORM_FULL}`;
 
@@ -871,11 +883,10 @@ export class UsersManagerWidget {
           .map(([perm]) => perm),
       );
       if (nextPerms.length === 0) {
-        this.localError = ADMIN_UI_TEXT.USERS_NO_PERMISSIONS_ERROR;
-        this.renderBanners(this.store.getState());
+        panelError.setError(ADMIN_UI_TEXT.USERS_NO_PERMISSIONS_ERROR);
         return;
       }
-      this.localError = null;
+      panelError.setError(null);
       void this.store
         .updateUser({ id: user.id, permissions: nextPerms })
         .then((ok) => {
@@ -893,14 +904,12 @@ export class UsersManagerWidget {
     cancelBtn.textContent = ADMIN_UI_TEXT.MEDIA_CANCEL_BTN;
     cancelBtn.setAttribute("data-user-action", "cancel-inline");
     cancelBtn.addEventListener("click", () => {
-      this.localError = null;
       this.activeCardMode = { kind: "idle" };
-      this.renderBanners(this.store.getState());
       this.renderUsersList(this.store.getState());
     });
 
     actions.append(saveBtn, cancelBtn);
-    panel.append(permsGroup, actions);
+    panel.append(permsGroup, panelError.element, actions);
     return panel;
   }
 
@@ -930,6 +939,9 @@ export class UsersManagerWidget {
       fullWidth: true,
     });
 
+    const panelError = createInlineErrorBanner();
+    resetInput.addEventListener("input", () => panelError.setError(null));
+
     const actions = document.createElement("div");
     actions.className = `${ADMIN_UI_CLASSES.USER_INLINE_ACTIONS} ${ADMIN_UI_CLASSES.MEDIA_FORM_FULL}`;
 
@@ -942,11 +954,10 @@ export class UsersManagerWidget {
     saveBtn.addEventListener("click", () => {
       const newPassword = resetInput.value;
       if (newPassword.length < ADMIN_USERS_LIMITS.MIN_PASSWORD_LENGTH) {
-        this.localError = ADMIN_UI_TEXT.USERS_SHORT_PASSWORD_ERROR;
-        this.renderBanners(this.store.getState());
+        panelError.setError(ADMIN_UI_TEXT.USERS_SHORT_PASSWORD_ERROR);
         return;
       }
-      this.localError = null;
+      panelError.setError(null);
       void this.store
         .updateUser({ id: user.id, password: newPassword })
         .then((ok) => {
@@ -964,14 +975,12 @@ export class UsersManagerWidget {
     cancelBtn.textContent = ADMIN_UI_TEXT.MEDIA_CANCEL_BTN;
     cancelBtn.setAttribute("data-user-action", "cancel-inline");
     cancelBtn.addEventListener("click", () => {
-      this.localError = null;
       this.activeCardMode = { kind: "idle" };
-      this.renderBanners(this.store.getState());
       this.renderUsersList(this.store.getState());
     });
 
     actions.append(saveBtn, cancelBtn);
-    panel.append(field, actions);
+    panel.append(field, panelError.element, actions);
     return panel;
   }
 

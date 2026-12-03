@@ -3,6 +3,7 @@ import {
   createDefaultAdminFetcher,
   type AdminNetworkFetcher,
 } from "./admin-http-client";
+import { ADMIN_UI_TEXT } from "./constants";
 
 const HOURS_IN_DAY = 24;
 
@@ -79,6 +80,7 @@ export interface DashboardState {
   readonly selectedRange: ChartTimeRange;
   readonly connectionStatus: ConnectionStatus;
   readonly connected: boolean;
+  readonly statsError: string | null;
 }
 
 export type DashboardListener = (state: DashboardState) => void;
@@ -162,6 +164,7 @@ export class AdminDashboardStore {
   private readonly onUnauthorized?: () => void;
   private readonly pollIntervalMs: number;
   private pollingTimer: ReturnType<typeof setInterval> | null = null;
+  private offlineNoticeDismissed = false;
 
   constructor(options: AdminDashboardStoreOptions = {}) {
     const initialSurveys = options.initialSurveys
@@ -206,6 +209,7 @@ export class AdminDashboardStore {
       selectedRange: "day",
       connectionStatus: "connecting",
       connected: false,
+      statsError: null,
     };
   }
 
@@ -236,6 +240,18 @@ export class AdminDashboardStore {
     }
   }
 
+  public clearStatsError(): void {
+    this.offlineNoticeDismissed = true;
+    if (!this.state.statsError) {
+      return;
+    }
+    this.state = {
+      ...this.state,
+      statsError: null,
+    };
+    this.notify();
+  }
+
   public async setRange(range: ChartTimeRange): Promise<void> {
     if (this.state.selectedRange === range) {
       return;
@@ -245,7 +261,7 @@ export class AdminDashboardStore {
       selectedRange: range,
     };
     this.notify();
-    await this.fetchStats();
+    await this.fetchStats({ surfaceError: true });
   }
 
   public async setSurveyFilters(
@@ -263,7 +279,7 @@ export class AdminDashboardStore {
       },
     };
     this.notify();
-    await this.fetchStats();
+    await this.fetchStats({ surfaceError: true });
   }
 
   public async setSurveyPage(page: number): Promise<void> {
@@ -280,7 +296,7 @@ export class AdminDashboardStore {
       },
     };
     this.notify();
-    await this.fetchStats();
+    await this.fetchStats({ surfaceError: true });
   }
 
   private buildStatsUrl(): string {
@@ -313,7 +329,7 @@ export class AdminDashboardStore {
       : ADMIN_DASHBOARD_CONSTANTS.ENDPOINTS.STATS;
   }
 
-  public async fetchStats(): Promise<void> {
+  public async fetchStats(options: { surfaceError?: boolean } = {}): Promise<void> {
     const token = this.getToken ? this.getToken() : null;
     if (!token) {
       this.state = {
@@ -405,7 +421,9 @@ export class AdminDashboardStore {
         },
         connectionStatus: "online",
         connected: true,
+        statsError: null,
       };
+      this.offlineNoticeDismissed = false;
       this.notify();
     } catch (error) {
       if (
@@ -417,16 +435,24 @@ export class AdminDashboardStore {
           ...this.state,
           connectionStatus: "offline",
           connected: false,
+          statsError: null,
         };
         this.notify();
         this.onUnauthorized?.();
         return;
       }
 
+      const wasOnlineOrConnecting = this.state.connectionStatus !== "offline";
+      if (options.surfaceError || wasOnlineOrConnecting) {
+        this.offlineNoticeDismissed = false;
+      }
       this.state = {
         ...this.state,
         connectionStatus: "offline",
         connected: false,
+        statsError: this.offlineNoticeDismissed
+          ? null
+          : ADMIN_UI_TEXT.STATS_FETCH_ERROR,
       };
       this.notify();
     }

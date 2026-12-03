@@ -1442,12 +1442,26 @@ describe("Admin UI Widgets & AdminController", () => {
     expect(
       el.querySelector('[data-admin-tab="telemetry"]')?.textContent,
     ).toBe(ADMIN_UI_TEXT.TAB_TELEMETRY);
+    expect(
+      el.querySelector('[data-admin-tab="telemetry"] svg[aria-hidden="true"]'),
+    ).not.toBeNull();
     expect(el.querySelector('[data-admin-tab="media"]')?.textContent).toBe(
       ADMIN_UI_TEXT.TAB_MEDIA,
     );
     expect(
+      el.querySelector('[data-admin-tab="media"] svg[aria-hidden="true"]'),
+    ).not.toBeNull();
+    expect(
       el.querySelector('[data-admin-tab="playlists"]')?.textContent,
     ).toBe(ADMIN_UI_TEXT.TAB_PLAYLISTS);
+    expect(
+      el.querySelector('[data-admin-tab="playlists"] svg[aria-hidden="true"]'),
+    ).not.toBeNull();
+    expect(
+      el
+        .querySelector('[role="tablist"]')
+        ?.classList.contains(ADMIN_UI_CLASSES.TAB_BAR_SINGLE),
+    ).toBe(false);
 
     const telemetryGrid = el.querySelector(
       `[data-admin-panel="telemetry"] .${ADMIN_UI_CLASSES.GRID_TELEMETRY}`,
@@ -2277,6 +2291,112 @@ describe("Admin UI Widgets & AdminController", () => {
     // Changing section resets pagination back to page 1
     mediaStore.setSelection(RoomId.WIXARIKA, StandId.VESTIMENTA);
     expect(paginationBar.hidden).toBe(true);
+
+    widget.unmount();
+  });
+
+  it("AdminDashboardStore tracks statsError with dismiss and MediaManagerWidget keeps inline edit open on API failure while rendering toast dismiss controls", async () => {
+    const mediaFetcher: AdminNetworkFetcher = {
+      get: vi.fn(async () => ({
+        items: [
+          {
+            id: "w-1",
+            roomId: RoomId.WIXARIKA,
+            standId: StandId.ARTE,
+            mediaType: ExhibitMediaType.IMAGE_2D,
+            title: "Estambre Original",
+            creatorName: "Autor",
+            description: "Desc",
+            mediaUrl: "https://r2.example/w1.webp",
+            posterUrl: null,
+            sortOrder: 0,
+            createdAt: 1000,
+          },
+        ],
+        portalCovers: [],
+        storageUsageBytes: 1024,
+        maxStorageBytes: 8_589_934_592,
+      })),
+      post: vi.fn(async () => ({})),
+      patch: vi.fn(async () => {
+        throw new AdminHttpError(500, "Server error");
+      }),
+      delete: vi.fn(async () => ({})),
+    };
+
+    const statsFetcher = {
+      get: vi.fn(async () => {
+        throw new AdminHttpError(503, "Offline");
+      }),
+      post: vi.fn(async () => ({})),
+    };
+    const dashboardStore = new AdminDashboardStore({
+      getToken: () => "jwt",
+      fetcher: statsFetcher,
+    });
+    await dashboardStore.fetchStats();
+    expect(dashboardStore.getState().statsError).toBe(
+      ADMIN_UI_TEXT.STATS_FETCH_ERROR,
+    );
+    dashboardStore.clearStatsError();
+    expect(dashboardStore.getState().statsError).toBeNull();
+
+    // Explicit filter change while still offline re-surfaces error to the user
+    await dashboardStore.setSurveyFilters({ mode: "vr" });
+    expect(dashboardStore.getState().statsError).toBe(
+      ADMIN_UI_TEXT.STATS_FETCH_ERROR,
+    );
+
+    const mediaStore = new AdminMediaStore({
+      getToken: () => "jwt",
+      onUnauthorized: vi.fn(),
+      fetcher: mediaFetcher,
+    });
+    const widget = new MediaManagerWidget(mediaStore);
+    const parent = document.createElement("div");
+    document.body.appendChild(parent);
+    widget.mount(parent);
+    await mediaStore.fetchCatalog();
+    mediaStore.setSelection(RoomId.WIXARIKA, StandId.ARTE);
+
+    // Form validation renders inline inside <form>, not only in global toast
+    const uploadForm = parent.querySelector("form") as HTMLFormElement;
+    uploadForm.dispatchEvent(new Event("submit", { bubbles: true, cancelable: true }));
+    const inlineFormErr = uploadForm.querySelector(
+      '[data-inline-error="true"]',
+    ) as HTMLElement;
+    expect(inlineFormErr.textContent).toBe(ADMIN_UI_TEXT.MEDIA_MISSING_FILE_ERROR);
+    expect(
+      inlineFormErr.classList.contains(ADMIN_UI_CLASSES.ERROR_HIDDEN),
+    ).toBe(false);
+
+    // Failed inline edit keeps edit form open and allows manual toast dismissal
+    (
+      parent.querySelector(
+        '[data-item-id="w-1"] [data-action="more-actions"]',
+      ) as HTMLButtonElement
+    ).click();
+    (
+      parent.querySelector(
+        '[data-item-id="w-1"] [data-action="edit"]',
+      ) as HTMLButtonElement
+    ).click();
+    const saveBtn = parent.querySelector(
+      '[data-item-id="w-1"] [data-action="save-edit"]',
+    ) as HTMLButtonElement;
+    saveBtn.click();
+
+    await vi.waitFor(() => expect(mediaStore.getState().error).not.toBeNull());
+    expect(
+      parent.querySelector('[data-item-id="w-1"] [data-action="save-edit"]'),
+    ).not.toBeNull();
+
+    const closeToastBtn = parent.querySelector(
+      `[data-toast-region="true"] .${ADMIN_UI_CLASSES.TOAST_ERROR} .${ADMIN_UI_CLASSES.TOAST_CLOSE_BTN}`,
+    ) as HTMLButtonElement;
+    expect(closeToastBtn).not.toBeNull();
+    closeToastBtn.click();
+    expect(mediaStore.getState().error).toBeNull();
 
     widget.unmount();
   });

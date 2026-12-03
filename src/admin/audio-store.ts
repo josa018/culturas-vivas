@@ -1,5 +1,6 @@
 import { DEFAULT_ROOM_ID, RoomId } from "../shared/room-catalog";
 import { mapAdminErrorMessage } from "./admin-error-mapper";
+import { AdminFeedbackTimer } from "./admin-feedback-timer";
 import {
   AdminHttpError,
   createDefaultAdminFetcher,
@@ -200,6 +201,7 @@ export class AdminAudioStore {
   private readonly probeDurationMs: AudioDurationProbe;
   private readonly downloadTrigger: AdminDownloadTrigger;
   private readonly listeners = new Set<AdminAudioListener>();
+  private readonly successTimer: AdminFeedbackTimer;
 
   private state: AdminAudioState = {
     selectedRoomId: DEFAULT_ROOM_ID,
@@ -222,6 +224,12 @@ export class AdminAudioStore {
       options.probeDurationMs ?? createDefaultAudioDurationProbe();
     this.downloadTrigger =
       options.downloadTrigger ?? createDefaultAdminDownloadTrigger();
+    this.successTimer = new AdminFeedbackTimer(
+      ADMIN_MEDIA_LIMITS.SUCCESS_AUTO_DISMISS_MS,
+      () => {
+        this.updateState({ successMessage: null });
+      },
+    );
   }
 
   public getState(): AdminAudioState {
@@ -243,6 +251,13 @@ export class AdminAudioStore {
 
   public setValidationError(message: string): void {
     this.updateState({ error: message, successMessage: null });
+  }
+
+  public clearFeedback(): void {
+    if (!this.state.error && !this.state.successMessage) {
+      return;
+    }
+    this.updateState({ error: null, successMessage: null });
   }
 
   public async fetchPlaylist(
@@ -462,10 +477,10 @@ export class AdminAudioStore {
 
   public async updateTrackMetadata(
     input: UpdateAudioTrackMetadataInput,
-  ): Promise<void> {
+  ): Promise<boolean> {
     const headers = this.buildAuthHeaders();
     if (!headers || !this.fetcher.patch) {
-      return;
+      return false;
     }
 
     try {
@@ -482,9 +497,12 @@ export class AdminAudioStore {
           error: null,
           successMessage: ADMIN_UI_TEXT.AUDIO_SUCCESS_EDIT,
         });
+        return true;
       }
+      return false;
     } catch (error) {
       this.handleApiError(error, "No se pudieron guardar los cambios de la pista.");
+      return false;
     }
   }
 
@@ -595,7 +613,15 @@ export class AdminAudioStore {
   }
 
   private updateState(patch: Partial<AdminAudioState>): void {
+    const touchesFeedback =
+      patch.successMessage !== undefined || patch.error !== undefined;
     this.state = { ...this.state, ...patch };
+    if (touchesFeedback) {
+      this.successTimer.clear();
+      if (this.state.successMessage) {
+        this.successTimer.schedule();
+      }
+    }
     for (const listener of this.listeners) {
       listener(this.state);
     }

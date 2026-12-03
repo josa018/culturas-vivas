@@ -482,4 +482,117 @@ describe("Task 4.1: Client Permissions, AdminUsersStore, & UsersManagerWidget", 
 
     widget.unmount();
   });
+
+  it("UsersManagerWidget places validation errors inside form/card drawers and auto-dismisses success toast", async () => {
+    vi.useFakeTimers();
+    try {
+      const fetcher: AdminNetworkFetcher = {
+        get: vi.fn(async (url: string) => {
+          if (url.includes("audit-logs")) {
+            return {
+              logs: [],
+              pagination: { page: 1, pageSize: 20, totalItems: 0, totalPages: 1 },
+            };
+          }
+          return {
+            users: [
+              {
+                id: 1,
+                username: "director",
+                role: "admin",
+                isActive: true,
+                permissions: ["telemetry", "media", "audio", "users"],
+                createdAt: "2026-12-01",
+                lastLoginAt: null,
+                updatedAt: "2026-12-01",
+              },
+            ],
+          };
+        }),
+        post: vi.fn(async (_url: string, body?: unknown) => ({
+          user: {
+            id: 2,
+            username: (body as { username: string }).username,
+            role: "librarian",
+            isActive: true,
+            permissions: (body as { permissions: string[] }).permissions,
+            createdAt: "2026-12-02",
+            lastLoginAt: null,
+            updatedAt: "2026-12-02",
+          },
+        })),
+      };
+
+      const store = new AdminUsersStore({ getToken: () => "jwt", fetcher });
+      await store.fetchUsers();
+
+      const parent = document.createElement("div");
+      document.body.appendChild(parent);
+      const widget = new UsersManagerWidget(store, () => 1);
+      widget.mount(parent);
+
+      const createForm = parent.querySelector(
+        "[data-user-create-form]",
+      ) as HTMLFormElement;
+      expect(createForm.noValidate).toBe(true);
+      createForm.dispatchEvent(
+        new Event("submit", { bubbles: true, cancelable: true }),
+      );
+      const createErr = createForm.querySelector(
+        '[data-inline-error="true"]',
+      ) as HTMLElement;
+      expect(createErr.textContent).toBe(
+        ADMIN_UI_TEXT.USERS_MISSING_USERNAME_ERROR,
+      );
+      expect(store.getState().error).toBeNull();
+
+      // Open password reset drawer -> short password validates inline inside drawer
+      (
+        parent.querySelector(
+          '[data-user-row="1"] [data-user-action="more-actions"]',
+        ) as HTMLButtonElement
+      ).click();
+      (
+        parent.querySelector(
+          '[data-user-row="1"] [data-user-action="open-reset-password"]',
+        ) as HTMLButtonElement
+      ).click();
+      (
+        parent.querySelector(
+          '[data-user-row="1"] [data-user-action="reset-password"]',
+        ) as HTMLButtonElement
+      ).click();
+      const drawerErr = parent.querySelector(
+        '[data-user-reset-panel="1"] [data-inline-error="true"]',
+      ) as HTMLElement;
+      expect(drawerErr.textContent).toBe(
+        ADMIN_UI_TEXT.USERS_SHORT_PASSWORD_ERROR,
+      );
+
+      // Successful create shows ONLY success toast (error toast stays hidden) and auto-dismisses after 4 seconds
+      await store.createUser({
+        username: "curador_ok",
+        password: "password_1234",
+        permissions: ["media"],
+      });
+      expect(store.getState().successMessage).toBe(
+        ADMIN_UI_TEXT.USERS_SUCCESS_CREATE,
+      );
+      const errorToast = parent.querySelector(
+        `[data-toast-region="true"] .${ADMIN_UI_CLASSES.TOAST_ERROR}`,
+      ) as HTMLElement;
+      const successToast = parent.querySelector(
+        `[data-toast-region="true"] .${ADMIN_UI_CLASSES.TOAST_SUCCESS}`,
+      ) as HTMLElement;
+      expect(errorToast.hidden).toBe(true);
+      expect(successToast.hidden).toBe(false);
+      await vi.advanceTimersByTimeAsync(4500);
+      expect(store.getState().successMessage).toBeNull();
+      expect(successToast.hidden).toBe(true);
+
+      widget.unmount();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
 });
