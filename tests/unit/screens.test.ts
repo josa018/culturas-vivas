@@ -15,6 +15,7 @@ import {
   PARTNER_LOGOS,
   SPLASH_DEVELOPERS,
   SPLASH_TIMING,
+  buildDeveloperContactPresentation,
 } from "../../src/screens/index";
 import { SURVEY_CONSTANTS } from "../../src/survey/constants";
 import { SurveySubmissionService } from "../../src/survey/survey-submission-service";
@@ -98,13 +99,72 @@ describe("Screen Views & Interactions", () => {
 
     expect(fs.existsSync(path.resolve(process.cwd(), "public/assets/logos"))).toBe(false);
     expect(UI_TEXT.SPLASH_CREDITS_LABEL).toBe("Desarrolladores");
-    expect(SPLASH_DEVELOPERS).toEqual([
+    expect(SPLASH_DEVELOPERS.map((entry) => entry.name)).toEqual([
       "José Alfredo Camarena Martínez",
       "Rodolfo Humberto Covarrubias García",
       "Saúl Miguel González Ayala",
       "Nelly Esmeralda González Nonato",
       "Josadet Pérez Guerra",
     ]);
+    expect(SPLASH_DEVELOPERS).toEqual([
+      {
+        id: "jose-alfredo-camarena",
+        name: "José Alfredo Camarena Martínez",
+        contact: {
+          kind: "linkedin",
+          url: "https://www.linkedin.com/in/alfredo-camarena-mtz",
+        },
+      },
+      {
+        id: "rodolfo-humberto-covarrubias",
+        name: "Rodolfo Humberto Covarrubias García",
+        contact: {
+          kind: "email",
+          address: "Humberto03covarrubias@gmail.com",
+        },
+      },
+      {
+        id: "saul-miguel-gonzalez",
+        name: "Saúl Miguel González Ayala",
+        contact: {
+          kind: "email",
+          address: "saulsmga19@gmail.com",
+        },
+      },
+      {
+        id: "nelly-esmeralda-gonzalez",
+        name: "Nelly Esmeralda González Nonato",
+        contact: {
+          kind: "email",
+          address: "nellyglezno@gmail.com",
+        },
+      },
+      {
+        id: "josadet-perez-guerra",
+        name: "Josadet Pérez Guerra",
+        contact: {
+          kind: "email",
+          address: "josadet27@gmail.com",
+        },
+      },
+    ]);
+
+    const linkedinPresentation = buildDeveloperContactPresentation(SPLASH_DEVELOPERS[0]);
+    expect(linkedinPresentation).toEqual({
+      kind: "linkedin",
+      href: "https://www.linkedin.com/in/alfredo-camarena-mtz",
+      ariaLabel: `José Alfredo Camarena Martínez - ${UI_TEXT.SPLASH_CONTACT_LINKEDIN_LABEL}`,
+      isExternal: true,
+    });
+
+    const emailPresentation = buildDeveloperContactPresentation(SPLASH_DEVELOPERS[1]);
+    expect(emailPresentation).toEqual({
+      kind: "email",
+      href: "mailto:Humberto03covarrubias@gmail.com",
+      ariaLabel: `Rodolfo Humberto Covarrubias García - ${UI_TEXT.SPLASH_CONTACT_EMAIL_LABEL} (Humberto03covarrubias@gmail.com)`,
+      isExternal: false,
+    });
+
     expect(SPLASH_TIMING.SCENE_LOADED_TIMEOUT_MS).toBeGreaterThan(0);
     expect(SPLASH_TIMING.POST_LOAD_REVEAL_DELAY_MS).toBeGreaterThan(0);
   });
@@ -142,7 +202,25 @@ describe("Screen Views & Interactions", () => {
     const creditItems = Array.from(
       footer.querySelectorAll(`.${UI_CLASSES.SPLASH_CREDITS_LIST} > .${UI_CLASSES.SPLASH_CREDITS_ITEM}`),
     ) as HTMLElement[];
-    expect(creditItems.map((li) => li.textContent)).toEqual([...SPLASH_DEVELOPERS]);
+    expect(creditItems.map((li) => li.textContent)).toEqual(
+      SPLASH_DEVELOPERS.map((entry) => entry.name),
+    );
+    SPLASH_DEVELOPERS.forEach((entry, index) => {
+      const link = creditItems[index].querySelector(`a.${UI_CLASSES.SPLASH_CREDITS_LINK}[data-developer-id="${entry.id}"]`) as HTMLAnchorElement;
+      expect(link).toBeTruthy();
+      const expected = buildDeveloperContactPresentation(entry);
+      expect(link.getAttribute("href")).toBe(expected.href);
+      expect(link.getAttribute("aria-label")).toBe(expected.ariaLabel);
+      if (expected.isExternal) {
+        expect(link.getAttribute("target")).toBe("_blank");
+        expect(link.getAttribute("rel")).toBe("noopener noreferrer");
+      } else {
+        expect(link.getAttribute("target")).toBeNull();
+      }
+    });
+
+    expect(splashEl.querySelector('[data-action="open-developer-contacts"]')).toBeNull();
+    expect(splashEl.querySelector('[data-developer-contacts-modal]')).toBeNull();
 
     splash.setReady();
 
@@ -154,6 +232,30 @@ describe("Screen Views & Interactions", () => {
       expect(img.style.display).not.toBe("none");
     }
 
+    splash.unmount();
+  });
+
+  it("SplashScreenView clicking developer credit links never dispatches FINISH_LOADING and renders no contact modal", () => {
+    const splash = new SplashScreenView(dispatch);
+    splash.mount(root);
+    splash.show();
+    splash.setReady();
+
+    const splashEl = splash.getElement()!;
+    expect(splashEl.querySelector('[data-action="open-developer-contacts"]')).toBeNull();
+    expect(splashEl.querySelector('[data-developer-contacts-modal]')).toBeNull();
+
+    const links = Array.from(
+      splashEl.querySelectorAll(`a.${UI_CLASSES.SPLASH_CREDITS_LINK}[data-developer-id]`),
+    ) as HTMLAnchorElement[];
+    expect(links).toHaveLength(SPLASH_DEVELOPERS.length);
+
+    for (const link of links) {
+      link.addEventListener("click", (event) => event.preventDefault());
+      link.click();
+    }
+
+    expect(dispatched).toHaveLength(0);
     splash.unmount();
   });
 
@@ -202,18 +304,53 @@ describe("Screen Views & Interactions", () => {
     ]);
   });
 
-  it("TutorialScreenView dispatches CONFIRM_INSERTION", () => {
-    const tutorial = new TutorialScreenView(dispatch);
+  it("TutorialScreenView dispatches CONFIRM_INSERTION and top-left arrow BACK_TO_WELCOME", async () => {
+    const { AudioPreferencesStore } = await import("../../src/experience/audio/audio-preferences-store");
+    const prefs = new AudioPreferencesStore({
+      getItem: () => null,
+      setItem: () => {},
+      removeItem: () => {},
+    });
+    const unlockAudio = vi.fn(async () => true);
+    const unlockVideo = vi.fn(async () => {});
+
+    const tutorial = new TutorialScreenView(dispatch, {
+      audioPreferencesStore: prefs,
+      audioEngine: { unlockFromUserGesture: unlockAudio },
+      videoController: { unlockFromUserGesture: unlockVideo },
+    });
     expect(tutorial.id).toBe(ScreenId.TUTORIAL);
     tutorial.mount(root);
 
-    (tutorial.getElement()!.querySelector('[data-action="confirm-insertion"]') as HTMLElement).click();
+    const el = tutorial.getElement()!;
+    const card = el.querySelector(".cv-tutorial-card") as HTMLElement;
+    const header = card.firstElementChild as HTMLElement;
+    expect(header.classList.contains(UI_CLASSES.TUTORIAL_HEADER)).toBe(true);
+
+    const backBtn = header.querySelector(
+      '[data-action="back-to-welcome"]',
+    ) as HTMLButtonElement;
+    expect(backBtn).toBeTruthy();
+    expect(backBtn.classList.contains(UI_CLASSES.TUTORIAL_BACK_BTN)).toBe(true);
+    expect(backBtn.getAttribute("aria-label")).toBe(
+      UI_TEXT.TUTORIAL_BTN_BACK_ARIA,
+    );
+    expect(backBtn.querySelector("svg")).toBeTruthy();
+    expect(header.firstElementChild).toBe(backBtn);
+    expect(el.querySelector(".cv-button-stack")).toBeNull();
+
+    backBtn.click();
+    expect(unlockAudio).toHaveBeenCalledTimes(0);
+    expect(unlockVideo).toHaveBeenCalledTimes(0);
+
+    (card.querySelector('[data-action="confirm-insertion"]') as HTMLElement).click();
     expect(dispatched.map((d) => d.action)).toEqual([
+      NavigationAction.BACK_TO_WELCOME,
       NavigationAction.CONFIRM_INSERTION,
     ]);
   });
 
-  it("TutorialScreenView renders emoji-free sound prompt, permission instructions, and single Activar/Desactivar toggle", async () => {
+  it("TutorialScreenView renders emoji-free segmented audio selector (Sin sonido | Con sonido), permission instructions, and idempotent gesture unlock", async () => {
     const { AudioPreferencesStore } = await import("../../src/experience/audio/audio-preferences-store");
     const prefs = new AudioPreferencesStore({
       getItem: () => null,
@@ -231,57 +368,100 @@ describe("Screen Views & Interactions", () => {
     tutorial.mount(root);
     const el = tutorial.getElement()!;
 
-    const card = el.querySelector(`.${UI_CLASSES.TUTORIAL_SOUND_CARD}`) as HTMLElement;
-    expect(card).toBeTruthy();
-    expect(UI_TEXT.TUTORIAL_SOUND_TITLE).toBe(
-      "Activa sonido si cuentas con audífonos",
-    );
-    expect(card.textContent).toContain(UI_TEXT.TUTORIAL_SOUND_TITLE);
-    expect(el.textContent).toMatch(/permiso/i);
-
-    const toggleBtn = el.querySelector(
-      '[data-action="toggle-sound"]',
-    ) as HTMLButtonElement;
-    expect(toggleBtn).toBeTruthy();
+    const section = el.querySelector(`.${UI_CLASSES.TUTORIAL_SOUND_SECTION}`) as HTMLElement;
+    expect(section).toBeTruthy();
+    expect(el.querySelector(".cv-tutorial-sound-card")).toBeNull();
+    expect(el.querySelector('[data-action="toggle-sound"]')).toBeNull();
     expect(el.querySelector('[data-action="activate-sound"]')).toBeNull();
     expect(el.querySelector('[data-action="skip-sound"]')).toBeNull();
-    expect(toggleBtn.textContent).toBe(UI_TEXT.TUTORIAL_SOUND_ACTIVATE);
-    expect(toggleBtn.classList.contains("cv-tutorial-sound-btn")).toBe(true);
-    expect(toggleBtn.classList.contains("cv-tutorial-sound-btn--active")).toBe(
-      false,
-    );
 
-    // First click activates Master + unlocks AudioEngine & SharedVideoController and changes label to Desactivar
-    toggleBtn.click();
+    expect((UI_TEXT as Record<string, unknown>).TUTORIAL_SOUND_TITLE).toBe(
+      "Sonido de la experiencia",
+    );
+    expect((UI_TEXT as Record<string, unknown>).TUTORIAL_SOUND_HINT).toBe(
+      "Recomendado si cuentas con audífonos",
+    );
+    expect((UI_TEXT as Record<string, unknown>).TUTORIAL_SOUND_OFF).toBe(
+      "Sin sonido",
+    );
+    expect((UI_TEXT as Record<string, unknown>).TUTORIAL_SOUND_ON).toBe(
+      "Con sonido",
+    );
+    expect(section.textContent).toContain("Sonido de la experiencia");
+    expect(section.textContent).toContain("Recomendado si cuentas con audífonos");
+    expect(el.textContent).toMatch(/permiso/i);
+
+    const radioGroup = section.querySelector('[role="radiogroup"]') as HTMLElement;
+    expect(radioGroup).toBeTruthy();
+
+    const soundOffBtn = section.querySelector(
+      '[data-action="sound-off"]',
+    ) as HTMLButtonElement;
+    const soundOnBtn = section.querySelector(
+      '[data-action="sound-on"]',
+    ) as HTMLButtonElement;
+    expect(soundOffBtn).toBeTruthy();
+    expect(soundOnBtn).toBeTruthy();
+    expect(soundOffBtn.getAttribute("role")).toBe("radio");
+    expect(soundOnBtn.getAttribute("role")).toBe("radio");
+    expect(soundOffBtn.textContent).toBe("Sin sonido");
+    expect(soundOnBtn.textContent).toBe("Con sonido");
+    expect(soundOffBtn.getAttribute("aria-checked")).toBe("true");
+    expect(soundOnBtn.getAttribute("aria-checked")).toBe("false");
+    expect(
+      soundOffBtn.classList.contains(UI_CLASSES.TUTORIAL_SOUND_OPTION_ACTIVE),
+    ).toBe(true);
+    expect(
+      soundOnBtn.classList.contains(UI_CLASSES.TUTORIAL_SOUND_OPTION_ACTIVE),
+    ).toBe(false);
+
+    // Clicking already-active Sin sonido is idempotent
+    soundOffBtn.click();
+    expect(prefs.getPreferences().masterEnabled).toBe(false);
+    expect(unlockAudio).toHaveBeenCalledTimes(0);
+    expect(unlockVideo).toHaveBeenCalledTimes(0);
+
+    // Selecting Con sonido activates Master + unlocks AudioEngine & SharedVideoController once
+    soundOnBtn.click();
     expect(prefs.getPreferences().masterEnabled).toBe(true);
     expect(prefs.getPreferences().mediaMuted).toBe(false);
     expect(unlockAudio).toHaveBeenCalledTimes(1);
     expect(unlockVideo).toHaveBeenCalledTimes(1);
-    expect(toggleBtn.textContent).toBe(UI_TEXT.TUTORIAL_SOUND_DEACTIVATE);
-    expect(toggleBtn.classList.contains("cv-tutorial-sound-btn--active")).toBe(
-      true,
-    );
+    expect(soundOffBtn.getAttribute("aria-checked")).toBe("false");
+    expect(soundOnBtn.getAttribute("aria-checked")).toBe("true");
+    expect(
+      soundOnBtn.classList.contains(UI_CLASSES.TUTORIAL_SOUND_OPTION_ACTIVE),
+    ).toBe(true);
+    expect(
+      soundOnBtn.classList.contains(UI_CLASSES.TUTORIAL_SOUND_OPTION_ON_ACTIVE),
+    ).toBe(true);
     expect(dispatched).toHaveLength(0);
 
-    // Second click deactivates Master without calling unlock again and restores Activar
-    toggleBtn.click();
+    // Re-clicking already-active Con sonido is idempotent with zero extra unlock calls
+    soundOnBtn.click();
+    expect(prefs.getPreferences().masterEnabled).toBe(true);
+    expect(unlockAudio).toHaveBeenCalledTimes(1);
+    expect(unlockVideo).toHaveBeenCalledTimes(1);
+
+    // Switching back to Sin sonido mutes without calling unlock
+    soundOffBtn.click();
     expect(prefs.getPreferences().masterEnabled).toBe(false);
     expect(prefs.getPreferences().mediaMuted).toBe(true);
     expect(unlockAudio).toHaveBeenCalledTimes(1);
     expect(unlockVideo).toHaveBeenCalledTimes(1);
-    expect(toggleBtn.textContent).toBe(UI_TEXT.TUTORIAL_SOUND_ACTIVATE);
-    expect(toggleBtn.classList.contains("cv-tutorial-sound-btn--active")).toBe(
-      false,
-    );
+    expect(soundOffBtn.getAttribute("aria-checked")).toBe("true");
+    expect(soundOnBtn.getAttribute("aria-checked")).toBe("false");
 
-    // Third click enables again before confirming insertion
-    toggleBtn.click();
-    expect(prefs.getPreferences().masterEnabled).toBe(true);
-    expect(unlockAudio).toHaveBeenCalledTimes(2);
-    expect(unlockVideo).toHaveBeenCalledTimes(2);
+    // External state reset + show() re-synchronizes segmented UI
+    prefs.setMasterEnabled(true);
+    tutorial.show();
+    expect(soundOnBtn.getAttribute("aria-checked")).toBe("true");
+    expect(soundOffBtn.getAttribute("aria-checked")).toBe("false");
 
+    // Switching off and then confirming insertion keeps unlocks bounded
+    soundOffBtn.click();
     (el.querySelector('[data-action="confirm-insertion"]') as HTMLElement).click();
-    expect(unlockAudio).toHaveBeenCalledTimes(3);
+    expect(unlockAudio).toHaveBeenCalledTimes(2);
     expect(dispatched.map((d) => d.action)).toEqual([
       NavigationAction.CONFIRM_INSERTION,
     ]);
@@ -295,7 +475,10 @@ describe("Screen Views & Interactions", () => {
     experience.mount(root);
     experience.show();
 
-    expect(root.querySelector(".cv-badge")?.textContent).toBe("Vestíbulo Cultural");
+    expect(root.querySelector(".cv-badge")).toBeNull();
+    expect(root.querySelectorAll(".cv-hud-topbar-actions button")).toHaveLength(2);
+    expect(root.querySelector('[data-action="open-settings"]')).not.toBeNull();
+    expect(root.querySelector('[data-action="request-exit"]')).not.toBeNull();
     expect(mockScene.enterVR).toHaveBeenCalledTimes(1);
     expect(mockScene.resize).not.toHaveBeenCalled();
     expect(mockScene.classList.contains(UI_CLASSES.SCENE_ACTIVE)).toBe(true);
@@ -517,20 +700,76 @@ describe("Screen Views & Interactions", () => {
     expect(dispatched[1].action).toBe(NavigationAction.SKIP_SURVEY);
   });
 
-  it("src/style.css defines responsive splash layout classes, emblem contrast rule, and removes legacy brand carousel", () => {
+  it("src/style.css defines responsive splash layout classes, tokenized partner logo heights, desktop full-width symmetric footer, removes corner vignettes, and removes legacy brand carousel", () => {
     const cssPath = path.resolve(process.cwd(), "src/style.css");
     const styleCss = fs.readFileSync(cssPath, "utf8");
 
+    expect(styleCss).toContain("--cv-splash-footer-max-width: 1440px");
+    expect(styleCss).toContain("--cv-splash-footer-pad-inline");
+    expect(styleCss).toContain("--cv-partner-logo-height-wide: 30px");
+    expect(styleCss).toContain("--cv-partner-logo-height-horizontal: 32px");
+    expect(styleCss).toContain("--cv-partner-logo-height-emblem: 40px");
+
+    // Four corner background symbols removed from CSS and disk
+    expect(styleCss).not.toContain("--cv-asset-bg-wixarika-constellation");
+    expect(styleCss).not.toContain("--cv-asset-bg-naayeri-greca");
+    expect(styleCss).not.toContain("--cv-asset-bg-odam-mitote");
+    expect(styleCss).not.toContain("--cv-asset-bg-mexicanero-spiral");
+    expect(styleCss).not.toContain(".cv-bg-spot");
+    for (const removedBg of [
+      "bg-wixarika-constellation.svg",
+      "bg-naayeri-greca.svg",
+      "bg-odam-mitote.svg",
+      "bg-mexicanero-spiral.svg",
+    ]) {
+      expect(
+        fs.existsSync(
+          path.resolve(process.cwd(), "public/assets/backgrounds", removedBg),
+        ),
+      ).toBe(false);
+    }
+
+    expect(styleCss).toMatch(/\.cv-tsikuri-loader\s*\{[^}]*width:\s*clamp\(92px,\s*24vw,\s*136px\)/);
     expect(styleCss).toContain(".cv-splash-shell");
     expect(styleCss).toMatch(/\.cv-splash-shell\s*\{[^}]*min-height:\s*100%/);
+    expect(styleCss).toMatch(/\.cv-splash-shell\s*\{[^}]*max-width:\s*var\(--cv-splash-footer-max-width\)/);
     expect(styleCss).toMatch(/\.cv-splash-hero\s*\{[^}]*margin-block:\s*auto/);
+    expect(styleCss).not.toMatch(/\.cv-splash-footer\s*\{[^}]*border-top:/);
     expect(styleCss).toMatch(/\.cv-splash-credits-list\s*\{[^}]*flex-wrap:\s*wrap/);
+    expect(styleCss).toContain("height: var(--cv-partner-logo-height-wide)");
+    expect(styleCss).toContain("height: var(--cv-partner-logo-height-horizontal)");
+    expect(styleCss).toContain("height: var(--cv-partner-logo-height-emblem)");
     expect(styleCss).toContain(".cv-splash-action-slot");
     expect(styleCss).toContain(".cv-splash-partners");
     expect(styleCss).toContain(".cv-splash-partner-logo--emblem");
     expect(styleCss).toContain("@media (min-width: 640px)");
+    expect(styleCss).toContain("@media (min-width: 1024px)");
+    expect(styleCss).toMatch(/@media\s*\(min-width:\s*1024px\)\s*\{[\s\S]*\.cv-splash-partners\s*\{[^}]*justify-content:\s*space-evenly/);
+    expect(styleCss).toMatch(/@media\s*\(min-width:\s*1024px\)\s*\{[\s\S]*\.cv-splash-credits\s*\{[^}]*max-width:\s*none;[^}]*align-items:\s*flex-start/);
+    expect(styleCss).toMatch(/@media\s*\(min-width:\s*1024px\)\s*\{[\s\S]*\.cv-splash-credits-list\s*\{[^}]*justify-content:\s*space-between/);
     expect(styleCss).toContain("@media (orientation: landscape) and (max-height: 520px)");
     expect(styleCss).not.toContain(".cv-splash-brand-carousel");
+    expect(styleCss).toContain(`.${UI_CLASSES.SPLASH_CREDITS_LINK}`);
+    expect(styleCss).toMatch(/\.cv-splash-credits-link\s*\{[^}]*text-decoration-style:\s*dotted/);
+    expect(styleCss).not.toContain(".cv-splash-credits-header");
+    expect(styleCss).not.toContain(".cv-splash-credits-trigger");
+    expect(styleCss).not.toContain(".cv-developer-contacts");
+
+    // Flat segmented tutorial audio styling without nested gradient cards or glowing dots
+    expect(styleCss).toContain("--cv-tutorial-segmented-bg");
+    expect(styleCss).toContain("--cv-tutorial-segmented-off-bg");
+    expect(styleCss).toContain("--cv-tutorial-segmented-on-bg");
+    expect(styleCss).toContain(".cv-tutorial-header");
+    expect(styleCss).toMatch(/\.cv-tutorial-header\s*\{[^}]*grid-template-columns:\s*44px\s+minmax\(0,\s*1fr\)\s+44px/);
+    expect(styleCss).toMatch(/\.cv-tutorial-header\s+\.cv-title\s*\{[^}]*text-align:\s*center/);
+    expect(styleCss).toContain(".cv-tutorial-back-btn");
+    expect(styleCss).toMatch(/\.cv-phone-silhouette\s*\{[^}]*align-items:\s*flex-end/);
+    expect(styleCss).toMatch(/\.cv-center-notch\s*\{[^}]*height:\s*50%/);
+    expect(styleCss).toContain(".cv-tutorial-sound-section");
+    expect(styleCss).toContain(".cv-tutorial-sound-segmented");
+    expect(styleCss).toContain(".cv-tutorial-sound-option");
+    expect(styleCss).not.toContain(".cv-tutorial-sound-card");
+    expect(styleCss).not.toContain(".cv-tutorial-sound-btn");
   });
 
   it("index.html includes design stylesheet and hides inactive <a-scene> to prevent FOUC", () => {
@@ -562,5 +801,17 @@ describe("Screen Views & Interactions", () => {
     expect(root.querySelector('[data-action="toggle-eco"]')).toBeNull();
     expect(root.querySelector('[data-action="request-exit"]')).not.toBeNull();
     exp.unmount();
+  });
+
+  it("scales EXPERIENCE_3D 2D HUD topbar, icon, and modal text sizes +20% and right-aligns topbar without .cv-badge", () => {
+    const cssPath = path.resolve(process.cwd(), "src", "style.css");
+    const styleCss = fs.readFileSync(cssPath, "utf8");
+
+    expect(styleCss).not.toContain(".cv-badge");
+    expect(styleCss).toMatch(/\.cv-hud-topbar\s*\{[^}]*justify-content:\s*flex-end/);
+    expect(styleCss).toMatch(/\.cv-hud-topbar\s+\.cv-btn\s*\{[^}]*font-size:\s*17px/);
+    expect(styleCss).toMatch(/\.cv-hud-exit-btn,\s*\.cv-hud-settings-btn\s*\{[^}]*font-size:\s*17px\s*!important/);
+    expect(styleCss).toMatch(/\.cv-btn-icon\s*\{[^}]*font-size:\s*22px/);
+    expect(styleCss).toMatch(/\.cv-modal-backdrop\s+\.cv-description\s*\{[^}]*font-size:\s*18px/);
   });
 });

@@ -8,6 +8,7 @@ import {
 
 export type AudioMixerAction =
   | { readonly type: "MASTER_TOGGLED" }
+  | { readonly type: "SET_MASTER_ENABLED"; readonly enabled: boolean }
   | { readonly type: "SET_MUSIC_VOLUME"; readonly volume: number }
   | { readonly type: "SET_EFFECTS_VOLUME"; readonly volume: number }
   | { readonly type: "STAND_MEDIA_TOGGLED" }
@@ -65,6 +66,17 @@ function resolveDefaultSessionStorage(): StorageAdapter {
   return new InMemoryAudioStorage();
 }
 
+function withMasterEnabled(
+  state: AudioPreferences,
+  enabled: boolean,
+): AudioPreferences {
+  return {
+    ...state,
+    masterEnabled: enabled,
+    mediaMuted: !enabled,
+  };
+}
+
 /**
  * Pure reducer implementing last-user-action-wins semantics between Master and stand media mute.
  */
@@ -73,14 +85,10 @@ export function reduceAudioMixerState(
   action: AudioMixerAction,
 ): AudioPreferences {
   switch (action.type) {
-    case "MASTER_TOGGLED": {
-      const nextMaster = !state.masterEnabled;
-      return {
-        ...state,
-        masterEnabled: nextMaster,
-        mediaMuted: !nextMaster,
-      };
-    }
+    case "MASTER_TOGGLED":
+      return withMasterEnabled(state, !state.masterEnabled);
+    case "SET_MASTER_ENABLED":
+      return withMasterEnabled(state, action.enabled);
     case "SET_MUSIC_VOLUME":
       return {
         ...state,
@@ -97,11 +105,7 @@ export function reduceAudioMixerState(
         mediaMuted: !state.mediaMuted,
       };
     case "ACTIVATE_SOUND":
-      return {
-        ...state,
-        masterEnabled: true,
-        mediaMuted: false,
-      };
+      return withMasterEnabled(state, true);
     case "SYNC_MEDIA_MUTED":
       return {
         ...state,
@@ -210,6 +214,13 @@ export class AudioPreferencesStore {
 
   public toggleMaster(): AudioPreferences {
     return this.dispatch({ type: "MASTER_TOGGLED" });
+  }
+
+  /**
+   * Explicitly sets Master audio enabled state and synchronizes stand media mute idempotently.
+   */
+  public setMasterEnabled(enabled: boolean): AudioPreferences {
+    return this.dispatch({ type: "SET_MASTER_ENABLED", enabled });
   }
 
   public setMusicVolume(volume: number): AudioPreferences {

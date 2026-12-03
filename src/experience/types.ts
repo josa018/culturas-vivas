@@ -19,6 +19,7 @@ export interface RoomPortalConfig {
   readonly position: Vector3D;
   readonly rotation: Vector3D;
   readonly accentColor?: string;
+  readonly coverImageUrl?: string | null;
 }
 
 export interface RoomStandSlotConfig {

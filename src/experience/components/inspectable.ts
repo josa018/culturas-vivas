@@ -1,17 +1,19 @@
 import type { Vector3D } from "../constants";
 import {
+  CANVAS_TEXT_DEFAULTS,
   EXHIBIT_DICTIONARY,
   EXHIBIT_DIMENSIONS,
   INSPECTION_TARGET_TOKENS,
   INSPECTION_TIMINGS,
   InspectionState,
-  METADATA_BILLBOARD_OFFSET,
   ExhibitMediaType,
   RENDERER_QUALITY_TOKENS,
   ROOM_CENTER_COORDINATE,
   STATION_ARCHITECTURE_TOKENS,
 } from "../constants";
+import { estimateBillboardContentHeightPx } from "../canvas-text-renderer";
 import { ExhibitInspectionController } from "../inspection-controller";
+import { computeExhibitBillboardTopY } from "../media-stand-layout";
 import { createContactShadowDecal } from "../shadow-baker";
 import { createCanvasTextPlane } from "./canvas-text";
 
@@ -257,12 +259,9 @@ export function createInspectableComponentDefinition() {
       this.galleryRotation = parseCoord(initialRot);
 
       // Create sub-exhibit in-world 3D billboard entity
+      const billboardTopY = computeExhibitBillboardTopY(this.data.mediaType);
       const billboard = document.createElement("a-entity");
       billboard.setAttribute("class", "cv-billboard");
-      billboard.setAttribute(
-        "position",
-        `${METADATA_BILLBOARD_OFFSET.x} ${METADATA_BILLBOARD_OFFSET.y} ${METADATA_BILLBOARD_OFFSET.z}`,
-      );
       billboard.setAttribute(
         "rotation",
         `${INSPECTION_TARGET_TOKENS.BILLBOARD_TILT_X_DEG} 0 0`,
@@ -273,81 +272,28 @@ export function createInspectableComponentDefinition() {
       const plane = document.createElement("a-plane");
       plane.setAttribute("width", String(EXHIBIT_DIMENSIONS.BILLBOARD_WIDTH));
       plane.setAttribute("height", String(EXHIBIT_DIMENSIONS.BILLBOARD_HEIGHT));
-      plane.setAttribute("color", "#0f172a");
-      plane.setAttribute("material", "shader: flat; side: double");
+      plane.setAttribute("color", EXHIBIT_DIMENSIONS.BILLBOARD_BG_COLOR);
+      plane.setAttribute("material", "shader: flat; side: double; toneMapped: false");
 
       const trimmedCreator = (this.data.creatorName ?? "").trim();
-      const hasCreator = trimmedCreator.length > 0;
-      const estimatedTitleLines = (this.data.title ?? "").trim().length > 34 ? 2 : 1;
-      const estimatedCreatorLines =
-        hasCreator && (`${EXHIBIT_DICTIONARY.CREATOR_PREFIX}${trimmedCreator}`).length > 42
-          ? 2
-          : 1;
 
-      const creatorTop = estimatedTitleLines > 1 ? 0.11 : 0.165;
-      const creatorCenterY = creatorTop - 0.055;
-      const descTop = hasCreator
-        ? creatorTop - (estimatedCreatorLines > 1 ? 0.12 : 0.085)
-        : estimatedTitleLines > 1
-          ? 0.105
-          : 0.16;
-      const descCenterY = descTop - 0.14;
-
-      const titleEl = createCanvasTextPlane({
-        className: "cv-billboard-title",
+      const contentEl = createCanvasTextPlane({
+        className: "cv-billboard-content",
+        mode: "billboard",
         value: this.data.title,
-        color: "#38bdf8",
-        align: "left",
-        baseline: "top",
-        width: EXHIBIT_DIMENSIONS.BILLBOARD_TITLE_WIDTH,
-        height: 0.16,
-        fontSizePx: 40,
-        fontWeight: "700",
-        canvasWidth: 800,
-        canvasHeight: 112,
-        maxLines: 2,
-        paddingX: 20,
-        paddingY: 12,
-        position: "-0.12 0.21 0.03",
-      });
-
-      const creatorEl = createCanvasTextPlane({
-        className: "cv-billboard-creator",
-        value: hasCreator
-          ? `${EXHIBIT_DICTIONARY.CREATOR_PREFIX}${trimmedCreator}`
-          : "",
-        visible: hasCreator ? "true" : "false",
-        color: "#D99B26",
-        align: "left",
-        baseline: "top",
-        width: 1.46,
-        height: 0.11,
-        fontSizePx: 32,
-        fontWeight: "600",
-        canvasWidth: 936,
-        canvasHeight: 84,
-        maxLines: 2,
-        paddingX: 20,
-        paddingY: 8,
-        position: `0 ${creatorCenterY} 0.035`,
-      });
-
-      const descEl = createCanvasTextPlane({
-        className: "cv-billboard-description",
-        value: this.data.description,
-        color: "#f1f5f9",
-        align: "left",
-        baseline: "top",
-        width: 1.46,
-        height: 0.28,
-        fontSizePx: 34,
-        fontWeight: "400",
-        canvasWidth: 936,
-        canvasHeight: 212,
-        maxLines: 5,
-        paddingX: 20,
-        paddingY: 10,
-        position: `0 ${descCenterY} 0.04`,
+        creatorName: trimmedCreator,
+        description: this.data.description,
+        color: EXHIBIT_DIMENSIONS.BILLBOARD_TITLE_COLOR,
+        backgroundColor: EXHIBIT_DIMENSIONS.BILLBOARD_BG_COLOR,
+        width: EXHIBIT_DIMENSIONS.BILLBOARD_CONTENT_WIDTH,
+        height: EXHIBIT_DIMENSIONS.BILLBOARD_CONTENT_HEIGHT,
+        canvasWidth: CANVAS_TEXT_DEFAULTS.EXHIBIT_BILLBOARD_CANVAS_WIDTH,
+        canvasHeight: CANVAS_TEXT_DEFAULTS.EXHIBIT_BILLBOARD_CANVAS_HEIGHT,
+        paddingX: CANVAS_TEXT_DEFAULTS.BILLBOARD_PADDING_X_PX,
+        paddingY: CANVAS_TEXT_DEFAULTS.BILLBOARD_PADDING_Y_PX,
+        titleRightReservePx: EXHIBIT_DIMENSIONS.BILLBOARD_TITLE_RIGHT_RESERVE_PX,
+        autoHeight: true,
+        position: "0 0 0.03",
       });
 
       // Top-right circular close button (becomes .clickable only when billboard is open)
@@ -358,8 +304,68 @@ export function createInspectableComponentDefinition() {
         `primitive: circle; radius: ${EXHIBIT_DIMENSIONS.CLOSE_BUTTON_RADIUS}; segments: ${RENDERER_QUALITY_TOKENS.CIRCLE_SEGMENTS}`,
       );
       returnBtn.setAttribute("material", "color: #e11d48; shader: flat");
-      returnBtn.setAttribute("position", "0.68 0.21 0.05");
       returnBtn.setAttribute("data-action", "return-exhibit");
+
+      const applyExhibitBillboardHeight = (contentHeightM: number) => {
+        const safeContentH =
+          Number.isFinite(contentHeightM) && contentHeightM > 0
+            ? contentHeightM
+            : EXHIBIT_DIMENSIONS.BILLBOARD_CONTENT_HEIGHT;
+        const cardHeight = Number(
+          Math.min(
+            EXHIBIT_DIMENSIONS.BILLBOARD_HEIGHT,
+            Math.max(0.24, safeContentH + EXHIBIT_DIMENSIONS.BILLBOARD_FRAME_PAD),
+          ).toFixed(3),
+        );
+        const innerHeight = Number(
+          Math.max(0.2, cardHeight - EXHIBIT_DIMENSIONS.BILLBOARD_FRAME_PAD).toFixed(3),
+        );
+        const centerY = Number((billboardTopY - cardHeight / 2).toFixed(3));
+        const returnBtnY = Number(
+          (cardHeight / 2 - EXHIBIT_DIMENSIONS.BILLBOARD_RETURN_BTN_TOP_INSET).toFixed(3),
+        );
+        // Sync geometry immediately alongside height so A-Frame Three.js mesh matches synchronously.
+        plane.setAttribute(
+          "geometry",
+          `primitive: plane; width: ${EXHIBIT_DIMENSIONS.BILLBOARD_WIDTH}; height: ${cardHeight}`,
+        );
+        plane.setAttribute("height", String(cardHeight));
+        contentEl.setAttribute(
+          "geometry",
+          `primitive: plane; width: ${EXHIBIT_DIMENSIONS.BILLBOARD_CONTENT_WIDTH}; height: ${innerHeight}`,
+        );
+        contentEl.setAttribute("height", String(innerHeight));
+        billboard.setAttribute(
+          "position",
+          `0 ${centerY} ${INSPECTION_TARGET_TOKENS.MODEL_BILLBOARD_OFFSET_Z}`,
+        );
+        returnBtn.setAttribute("position", `0.68 ${returnBtnY} 0.05`);
+      };
+
+      const estimatedPx = estimateBillboardContentHeightPx({
+        canvasWidth: CANVAS_TEXT_DEFAULTS.EXHIBIT_BILLBOARD_CANVAS_WIDTH,
+        maxCanvasHeight: CANVAS_TEXT_DEFAULTS.EXHIBIT_BILLBOARD_CANVAS_HEIGHT,
+        title: this.data.title,
+        creatorName: trimmedCreator,
+        description: this.data.description,
+        paddingX: CANVAS_TEXT_DEFAULTS.BILLBOARD_PADDING_X_PX,
+        paddingY: CANVAS_TEXT_DEFAULTS.BILLBOARD_PADDING_Y_PX,
+        titleRightReservePx: EXHIBIT_DIMENSIONS.BILLBOARD_TITLE_RIGHT_RESERVE_PX,
+      });
+      const estimatedContentH = Number(
+        (
+          EXHIBIT_DIMENSIONS.BILLBOARD_CONTENT_WIDTH *
+          (estimatedPx / CANVAS_TEXT_DEFAULTS.EXHIBIT_BILLBOARD_CANVAS_WIDTH)
+        ).toFixed(3),
+      );
+      applyExhibitBillboardHeight(estimatedContentH);
+
+      contentEl.addEventListener("cv-billboard-resized", (evt) => {
+        const detail = (evt as CustomEvent<{ height?: number }>).detail;
+        if (typeof detail?.height === "number") {
+          applyExhibitBillboardHeight(detail.height);
+        }
+      });
 
       const returnText = createCanvasTextPlane({
         value: EXHIBIT_DICTIONARY.CLOSE_ICON,
@@ -368,7 +374,7 @@ export function createInspectableComponentDefinition() {
         baseline: "middle",
         width: 0.11,
         height: 0.11,
-        fontSizePx: 64,
+        fontSizePx: 76,
         fontWeight: "700",
         canvasWidth: 128,
         canvasHeight: 128,
@@ -388,9 +394,7 @@ export function createInspectableComponentDefinition() {
         this.returnToGallery();
       });
 
-      plane.appendChild(titleEl);
-      plane.appendChild(creatorEl);
-      plane.appendChild(descEl);
+      plane.appendChild(contentEl);
       plane.appendChild(returnBtn);
       billboard.appendChild(plane);
 

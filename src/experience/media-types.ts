@@ -1,4 +1,9 @@
-import type { RoomId, StandId } from "../shared/room-catalog";
+import type {
+  RoomId,
+  StandId,
+  StandPresentationMode,
+  StandViewMode,
+} from "../shared/room-catalog";
 import { ExhibitMediaType } from "./constants";
 
 /**
@@ -22,6 +27,8 @@ export interface StandMediaItem {
   readonly creatorName: string;
   readonly description: string;
   readonly mediaUrl: string;
+  readonly mediaUrlByViewMode?: Partial<Record<StandViewMode, string>>;
+  readonly presentationMode?: StandPresentationMode;
   readonly posterUrl?: string;
   readonly width?: number;
   readonly height?: number;
@@ -33,6 +40,7 @@ export interface StandMediaItem {
  */
 export interface RoomMediaProvider {
   getStandItems(roomId: RoomId, standId: StandId): readonly StandMediaItem[];
+  getPortalCoverUrl?(roomId: RoomId): string | null;
 }
 
 /**
@@ -41,6 +49,10 @@ export interface RoomMediaProvider {
 export class EmptyRoomMediaProvider implements RoomMediaProvider {
   public getStandItems(_roomId: RoomId, _standId: StandId): readonly StandMediaItem[] {
     return [];
+  }
+
+  public getPortalCoverUrl(_roomId: RoomId): string | null {
+    return null;
   }
 }
 

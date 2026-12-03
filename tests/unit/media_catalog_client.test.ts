@@ -81,4 +81,58 @@ describe("MediaCatalogClient", () => {
     await expect(loadPromise).resolves.toBeUndefined();
     expect(timeoutClient.getStandItems(RoomId.LOBBY, StandId.NAYARIT)).toEqual([]);
   });
+
+  it("hydrates portalCovers from /api/media and exposes getPortalCoverUrl with null fallback", async () => {
+    const mockFetch = vi.fn<typeof fetch>(async () =>
+      new Response(
+        JSON.stringify({
+          items: [],
+          portalCovers: [
+            {
+              roomId: RoomId.WIXARIKA,
+              imageUrl: "https://pub-demo.r2.dev/portals/wixarika/cover-1.webp",
+            },
+          ],
+        }),
+        { status: 200, headers: { "Content-Type": "application/json" } },
+      ),
+    );
+
+    const client = new MediaCatalogClient({ fetchImpl: mockFetch });
+    await client.load();
+
+    const getPortalCoverUrl = (
+      client as unknown as { getPortalCoverUrl?: (roomId: RoomId) => string | null }
+    ).getPortalCoverUrl;
+    expect(typeof getPortalCoverUrl).toBe("function");
+    expect(getPortalCoverUrl?.call(client, RoomId.WIXARIKA)).toBe(
+      "https://pub-demo.r2.dev/portals/wixarika/cover-1.webp",
+    );
+    expect(getPortalCoverUrl?.call(client, RoomId.ODAM)).toBeNull();
+  });
+
+  it("requests cache revalidation and appends cache-buster query when admin dirty timestamp is stored", async () => {
+    const mockFetch = vi.fn<typeof fetch>(async () =>
+      new Response(JSON.stringify({ items: [], portalCovers: [] }), {
+        status: 200,
+        headers: { "Content-Type": "application/json" },
+      }),
+    );
+
+    const client = new MediaCatalogClient({
+      fetchImpl: mockFetch,
+      getDirtyVersion: () => "1700000123456",
+    } as ConstructorParameters<typeof MediaCatalogClient>[0] & {
+      getDirtyVersion: () => string | null;
+    });
+    await client.load();
+
+    expect(mockFetch).toHaveBeenCalledWith(
+      `${MEDIA_CLIENT_CONSTANTS.CATALOG_ENDPOINT}?v=1700000123456`,
+      expect.objectContaining({
+        cache: "no-cache",
+        signal: expect.any(AbortSignal),
+      }),
+    );
+  });
 });

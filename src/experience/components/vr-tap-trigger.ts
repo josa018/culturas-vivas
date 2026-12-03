@@ -1,8 +1,13 @@
 import {
+  STAND_MEDIA_WAKE_EVENT,
   VR_HUD_ELEMENT_IDS,
   VR_HUD_MAX_TAP_DRAG_PX,
   VR_HUD_TAP_DEBOUNCE_MS,
 } from "../constants";
+import {
+  findMediaWakeElementFromThreeObject,
+  isSceneElementVisible,
+} from "../touch-raycaster";
 
 export const VR_TAP_HUD_TOGGLE_EVENT = "cv-vr-tap-hud-toggle";
 export const VR_TAP_OUTSIDE_HUD_EVENT = "cv-vr-tap-outside-hud";
@@ -21,10 +26,7 @@ export interface TapEvaluationInput {
   readonly isTransitionIdle: boolean;
 }
 
-export type TapEvaluationOutcome =
-  | "ACTIVATE_ENTITY"
-  | "TOGGLE_HUD"
-  | "IGNORE";
+export type TapEvaluationOutcome = "ACTIVATE_ENTITY" | "IGNORE";
 
 interface AFrameCursorComponent {
   fuseTimeout?: ReturnType<typeof setTimeout>;
@@ -35,9 +37,24 @@ interface AFrameCursorComponent {
   };
 }
 
+export interface VrTapTriggerDependencies {
+  readonly pickDimmedMediaWakeTarget?: (
+    sceneEl: HTMLElement,
+    cursorEl: AFrameCursorElement | null,
+  ) => Element | null;
+}
+
 export interface AFrameCursorElement extends HTMLElement {
   components?: {
     cursor?: AFrameCursorComponent;
+    raycaster?: {
+      raycaster?: {
+        intersectObjects?: (
+          objects: unknown[],
+          recursive?: boolean,
+        ) => Array<{ object?: unknown }>;
+      };
+    };
   };
   removeState?: (state: string) => void;
 }
@@ -93,7 +110,7 @@ export function computeDragDistancePx(
 
 /**
  * Pure decision function determining whether a cursor release should activate
- * a .clickable target, toggle the 3D HUD on empty space, or be ignored.
+ * a .clickable target or be ignored (empty-space HUD toggling is disabled).
  */
 export function evaluateCursorTap(
   input: TapEvaluationInput,
@@ -106,14 +123,6 @@ export function evaluateCursorTap(
   }
   if (input.upEl !== null && input.downEl === input.upEl) {
     return "ACTIVATE_ENTITY";
-  }
-  if (
-    input.downEl === null &&
-    input.upEl === null &&
-    input.hudToggleEnabled &&
-    input.isTransitionIdle
-  ) {
-    return "TOGGLE_HUD";
   }
   return "IGNORE";
 }
@@ -177,7 +186,43 @@ function resolveSceneEl(
   );
 }
 
-export function createVrTapTriggerComponentDefinition() {
+function pickDefaultDimmedMediaWakeTarget(
+  sceneEl: HTMLElement,
+  cursorEl: AFrameCursorElement | null,
+): Element | null {
+  const threeRaycaster = cursorEl?.components?.raycaster?.raycaster;
+  if (!threeRaycaster || typeof threeRaycaster.intersectObjects !== "function") {
+    return null;
+  }
+  const dimmedWakeNodes = Array.from(
+    sceneEl.querySelectorAll("[data-controls-dimmed='true'] [data-stand-media-wake='true']"),
+  );
+  const wakeObjects: unknown[] = [];
+  for (const node of dimmedWakeNodes) {
+    const obj3d = (node as unknown as { object3D?: unknown }).object3D;
+    if (obj3d && isSceneElementVisible(node)) {
+      wakeObjects.push(obj3d);
+    }
+  }
+  if (wakeObjects.length === 0) {
+    return null;
+  }
+  const hits = threeRaycaster.intersectObjects(wakeObjects, true);
+  for (const hit of hits) {
+    const matched = findMediaWakeElementFromThreeObject(hit.object);
+    if (matched?.closest?.("[data-controls-dimmed='true']")) {
+      return matched;
+    }
+  }
+  return null;
+}
+
+export function createVrTapTriggerComponentDefinition(
+  deps: VrTapTriggerDependencies = {},
+) {
+  const resolveDimmedMediaWakeTarget =
+    deps.pickDimmedMediaWakeTarget ?? pickDefaultDimmedMediaWakeTarget;
+
   return {
     schema: {
       hudToggleEnabled: { type: "boolean", default: true },
@@ -289,8 +334,9 @@ export function createVrTapTriggerComponentDefinition() {
         : computeDragDistancePx(this.downPoint, upPoint);
       const elapsedSinceLastTapMs = nowMs - this.lastActivationTimestampMs;
 
+      const prevDownEl = this.downEl;
       const outcome = evaluateCursorTap({
-        downEl: this.downEl,
+        downEl: prevDownEl,
         upEl,
         dragDistancePx,
         elapsedSinceLastTapMs,
@@ -302,6 +348,30 @@ export function createVrTapTriggerComponentDefinition() {
       this.downPoint = null;
 
       if (outcome === "IGNORE") {
+        const isEmptySpaceTap =
+          prevDownEl === null &&
+          upEl === null &&
+          elapsedSinceLastTapMs >= VR_HUD_TAP_DEBOUNCE_MS &&
+          dragDistancePx <= VR_HUD_MAX_TAP_DRAG_PX &&
+          this.hudToggleEnabled &&
+          this.isTransitionIdle;
+        if (isEmptySpaceTap) {
+          const sceneRoot =
+            resolveSceneEl(this.el) ??
+            (typeof document !== "undefined" ? document.body : null);
+          const dimmedWakeTarget = sceneRoot
+            ? resolveDimmedMediaWakeTarget(sceneRoot, this.cursorEl)
+            : null;
+          if (dimmedWakeTarget) {
+            this.lastActivationTimestampMs = nowMs;
+            dimmedWakeTarget.dispatchEvent(
+              new CustomEvent(STAND_MEDIA_WAKE_EVENT, {
+                bubbles: true,
+                cancelable: true,
+              }),
+            );
+          }
+        }
         return outcome;
       }
 
@@ -339,10 +409,6 @@ export function createVrTapTriggerComponentDefinition() {
               : new CustomEvent("click", { bubbles: true, cancelable: true });
           upEl.dispatchEvent(clickEvent);
         }
-      } else if (outcome === "TOGGLE_HUD") {
-        this.el.dispatchEvent?.(
-          new CustomEvent(VR_TAP_HUD_TOGGLE_EVENT, { bubbles: true }),
-        );
       }
 
       return outcome;

@@ -1,3 +1,5 @@
+import fs from "node:fs";
+import path from "node:path";
 import { describe, it, expect, beforeEach, afterEach, vi } from "vitest";
 import { AUDIO_TOKENS } from "../../src/experience/audio/audio-constants";
 import { AudioPreferencesStore } from "../../src/experience/audio/audio-preferences-store";
@@ -241,5 +243,16 @@ describe("Volume Bar Pure Seams", () => {
     expect(quantizeVolumeStep(1, 0.2, 0.2)).toBeCloseTo(1);
     expect(quantizeVolumeStep(0.7, 0.2, 0.2)).toBeCloseTo(1);
     expect(quantizeVolumeStep(0.7, -0.2, 0.2)).toBeCloseTo(0.6);
+  });
+
+  it("scales 2D settings modal typography +20% in src/style.css", () => {
+    const cssPath = path.resolve(process.cwd(), "src", "style.css");
+    const styleCss = fs.readFileSync(cssPath, "utf8");
+
+    expect(styleCss).toMatch(/\.cv-settings-volume-header\s*\{[^}]*font-size:\s*17px/);
+    expect(styleCss).toMatch(/\.cv-settings-volume-value\s*\{[^}]*font-size:\s*16px/);
+    expect(styleCss).toMatch(/\.cv-volume-step-btn\s*\{[^}]*font-size:\s*22px\s*!important/);
+    expect(styleCss).toMatch(/\.cv-settings-modal-card\s+\.cv-title\s*\{[^}]*font-size:\s*26px/);
+    expect(styleCss).toMatch(/\.cv-settings-modal-card\s+\.cv-btn\s*\{[^}]*font-size:\s*17px/);
   });
 });

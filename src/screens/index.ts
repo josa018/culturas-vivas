@@ -6,8 +6,15 @@ export {
   PARTNER_LOGOS,
   SPLASH_DEVELOPERS,
   SPLASH_TIMING,
+  buildDeveloperContactPresentation,
 } from "./constants";
-export type { PartnerLogoAsset, PartnerLogoVariant } from "./constants";
+export type {
+  PartnerLogoAsset,
+  PartnerLogoVariant,
+  SplashDeveloperContact,
+  SplashDeveloperEntry,
+  DeveloperContactPresentation,
+} from "./constants";
 export { SplashScreenView } from "./screen-splash";
 export { WelcomeScreenView } from "./screen-welcome";
 export { TutorialScreenView } from "./screen-tutorial";

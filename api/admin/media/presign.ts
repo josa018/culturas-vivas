@@ -19,10 +19,15 @@ import {
 import {
   MEDIA_STORAGE_LIMITS,
   MIME_TO_EXTENSION,
+  validatePortalCoverPresignRequest,
   validatePosterPresignRequest,
   validatePresignRequest,
   validateQuotaCapacity,
 } from "../../_media-validation.js";
+import {
+  PORTAL_COVER_ASSET_KIND,
+  buildPortalCoverKeyPrefix,
+} from "../../../src/shared/room-catalog.js";
 import {
   createMediaStorageProviderFromEnv,
   type MediaStorageProvider,
@@ -66,6 +71,63 @@ export function createPresignMediaHandler(deps: PresignMediaHandlerDeps = {}) {
       res.status(API_HTTP_STATUS.BAD_REQUEST).json({
         error: "Request body must be a JSON object.",
       });
+      return;
+    }
+
+    if (body.assetKind === PORTAL_COVER_ASSET_KIND) {
+      const coverValidation = validatePortalCoverPresignRequest({
+        roomId: body.roomId,
+        mimeType: body.mimeType,
+        fileSizeBytes: body.fileSizeBytes,
+      });
+      if (!coverValidation.ok) {
+        res
+          .status(coverValidation.status)
+          .json({ error: coverValidation.error });
+        return;
+      }
+
+      const validatedCover = coverValidation.value;
+      try {
+        const db = resolveDb();
+        const storageUsageBytes = await fetchCombinedStorageUsageBytes(db);
+        const quotaCheck = validateQuotaCapacity(
+          storageUsageBytes,
+          validatedCover.fileSizeBytes,
+        );
+        if (!quotaCheck.ok) {
+          res.status(quotaCheck.status).json({
+            error: quotaCheck.error,
+            storageUsageBytes,
+            maxStorageBytes: MEDIA_STORAGE_LIMITS.MAX_TOTAL_BYTES,
+          });
+          return;
+        }
+
+        const storage = resolveStorage();
+        const itemId = generateId();
+        const coverExt = MIME_TO_EXTENSION[validatedCover.mimeType] ?? "webp";
+        const coverKey = `${buildPortalCoverKeyPrefix(validatedCover.roomId)}${itemId}.${coverExt}`;
+        const media = await storage.createPresignedUpload({
+          objectKey: coverKey,
+          contentType: validatedCover.mimeType,
+          contentLength: validatedCover.fileSizeBytes,
+          expiresInSeconds: MEDIA_STORAGE_LIMITS.PRESIGN_TTL_SECONDS,
+        });
+
+        res.status(API_HTTP_STATUS.OK).json({
+          itemId,
+          storageProvider: storage.getProviderId(),
+          media,
+          storageUsageBytes,
+          maxStorageBytes: MEDIA_STORAGE_LIMITS.MAX_TOTAL_BYTES,
+        });
+      } catch (error) {
+        console.error("[/api/admin/media/presign] Portal cover Error:", error);
+        res.status(API_HTTP_STATUS.INTERNAL_SERVER_ERROR).json({
+          error: "Failed to generate portal cover upload signature.",
+        });
+      }
       return;
     }
 

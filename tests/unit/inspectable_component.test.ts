@@ -75,26 +75,76 @@ describe("A-Frame Inspectable Component", () => {
     expect(instance.state).toBe(InspectionState.IDLE);
     expect(instance.galleryPosition).toEqual({ x: 2, y: 1.6, z: -2 });
     expect(instance.billboardEl?.getAttribute("visible")).toBe("false");
-    expect(instance.billboardEl?.getAttribute("position")).toBe("0 -0.9 0.08");
     expect(instance.billboardEl?.getAttribute("rotation")).toBe("-12 0 0");
     expect(instance.billboardEl?.getAttribute("scale")).toBe("0.001 0.001 0.001");
 
-    const titleText = instance.billboardEl?.querySelector("[cv-canvas-text]");
-    expect(titleText).not.toBeNull();
-    expect(titleText?.getAttribute("value")).toBe("Lienzo de Prueba");
-    expect(titleText?.getAttribute("width")).toBe(
-      String(EXHIBIT_DIMENSIONS.BILLBOARD_TITLE_WIDTH),
+    const contentPlane = instance.billboardEl?.querySelector(".cv-billboard-content");
+    expect(contentPlane).not.toBeNull();
+    expect(contentPlane?.getAttribute("value")).toBe("Lienzo de Prueba");
+    expect(contentPlane?.getAttribute("width")).toBe(
+      String(EXHIBIT_DIMENSIONS.BILLBOARD_CONTENT_WIDTH),
     );
-    expect(titleText?.getAttribute("cv-canvas-text")).toContain("paddingY: 12");
-    expect(titleText?.getAttribute("cv-canvas-text")).toContain("canvasHeight: 112");
+    expect(contentPlane?.getAttribute("cv-canvas-text")).toContain("mode: billboard");
+    expect(contentPlane?.getAttribute("cv-canvas-text")).toContain("color: #FDE68A");
+    expect(contentPlane?.getAttribute("cv-canvas-text")).toContain("backgroundColor: #0f172a");
+    expect(contentPlane?.getAttribute("cv-canvas-text")).toContain("canvasWidth: 1480");
+    expect(contentPlane?.getAttribute("cv-canvas-text")).toContain("canvasHeight: 680");
+    expect(contentPlane?.getAttribute("cv-canvas-text")).toContain("titleRightReservePx: 140");
+    expect(contentPlane?.getAttribute("cv-canvas-text")).toContain("autoHeight: true");
+    expect(EXHIBIT_DIMENSIONS.BILLBOARD_HEIGHT).toBe(0.76);
+    expect(EXHIBIT_DIMENSIONS.BILLBOARD_CONTENT_HEIGHT).toBe(0.68);
+    expect(
+      instance.returnBtnEl?.querySelector("[cv-canvas-text]")?.getAttribute("cv-canvas-text"),
+    ).toContain("fontSizePx: 76");
     const billboardPlane = instance.billboardEl?.querySelector("a-plane");
     const billboardPosY = Number((instance.billboardEl?.getAttribute("position") ?? "0 0 0").split(/\s+/)[1]);
     const billboardH = Number(billboardPlane?.getAttribute("height") ?? 0);
+    expect(billboardH).toBeLessThan(0.45);
     expect(billboardPosY + billboardH / 2).toBeLessThanOrEqual(-(EXHIBIT_DIMENSIONS.PLANE_HEIGHT / 2 + 0.04));
     expect(instance.billboardEl?.querySelector("a-text")).toBeNull();
     expect(instance.returnBtnEl?.getAttribute("geometry")).toContain(
       "segments: 48",
     );
+
+    // MODEL_3D pins billboard top edge cleanly right below model minY = 0 and keeps returnBtn inside card bounds
+    const modelEl = createMockEntity({ x: 0, y: 1.2, z: -3.2 }, { x: 0, y: 0, z: 0 });
+    const modelInstance: InspectableComponentInstance = Object.create(def);
+    modelInstance.el = modelEl as unknown as InspectableComponentInstance["el"];
+    modelInstance.data = {
+      id: "test-model-billboard",
+      focalDistance: INSPECTION_TARGET_TOKENS.MODEL_FOCAL_DISTANCE_M,
+      autoRotate: false,
+      rotationSpeed: 0,
+      title: "Pieza Ceremonial",
+      creatorName: "Artesano",
+      description: "Descripción breve.",
+      mediaType: ExhibitMediaType.MODEL_3D,
+    };
+    modelInstance.init();
+
+    const modelBg = modelInstance.billboardEl?.querySelector("a-plane")!;
+    const modelContent = modelInstance.billboardEl?.querySelector(".cv-billboard-content")!;
+    const modelTopEdge =
+      Number((modelInstance.billboardEl?.getAttribute("position") ?? "0 0 0").split(/\s+/)[1]) +
+      Number(modelBg.getAttribute("height") ?? 0) / 2;
+    expect(modelTopEdge).toBeCloseTo(INSPECTION_TARGET_TOKENS.MODEL_BILLBOARD_TOP_Y_M, 3);
+
+    modelContent.dispatchEvent(
+      new CustomEvent("cv-billboard-resized", {
+        detail: { width: 1.48, height: 0.28, contentHeightPx: 280 },
+        bubbles: true,
+      }),
+    );
+    const resizedH = Number(modelBg.getAttribute("height") ?? 0);
+    expect(resizedH).toBeCloseTo(0.32, 3);
+    const resizedTop =
+      Number((modelInstance.billboardEl?.getAttribute("position") ?? "0 0 0").split(/\s+/)[1]) +
+      resizedH / 2;
+    expect(resizedTop).toBeCloseTo(INSPECTION_TARGET_TOKENS.MODEL_BILLBOARD_TOP_Y_M, 3);
+    const returnBtnY = Number(
+      (modelInstance.returnBtnEl?.getAttribute("position") ?? "0 0 0").split(/\s+/)[1],
+    );
+    expect(returnBtnY + EXHIBIT_DIMENSIONS.CLOSE_BUTTON_RADIUS).toBeLessThan(resizedH / 2);
   });
 
   it("performs radial inspection focal animation, counter-translates pedestal, auto-rotates ONLY .cv-inspectable-model smoothly via timeDelta, and restores on return", () => {
@@ -535,14 +585,16 @@ describe("A-Frame Inspectable Component", () => {
     };
     withCreator.init();
 
-    const creatorText = withCreator.billboardEl?.querySelector(
-      ".cv-billboard-creator",
+    const withCreatorContent = withCreator.billboardEl?.querySelector(
+      ".cv-billboard-content",
     );
-    expect(creatorText?.getAttribute("visible")).toBe("true");
-    expect(creatorText?.getAttribute("value")).toBe(
-      "Crédito: Artesano Wixárika",
+    expect(withCreatorContent?.getAttribute("cv-canvas-text")).toContain(
+      "creatorName: Artesano Wixárika",
     );
-    expect(creatorText?.hasAttribute("cv-canvas-text")).toBe(true);
+    expect(withCreatorContent?.getAttribute("cv-canvas-text")).toContain(
+      "description: Descripción de la pieza",
+    );
+    expect(withCreatorContent?.hasAttribute("cv-canvas-text")).toBe(true);
     expect(withCreator.returnBtnEl?.querySelector("[cv-canvas-text]")?.getAttribute("value")).toBe(
       "✕",
     );
@@ -563,11 +615,12 @@ describe("A-Frame Inspectable Component", () => {
     };
     withoutCreator.init();
 
-    const emptyCreatorText = withoutCreator.billboardEl?.querySelector(
-      ".cv-billboard-creator",
+    const emptyCreatorContent = withoutCreator.billboardEl?.querySelector(
+      ".cv-billboard-content",
     );
-    expect(emptyCreatorText?.getAttribute("visible")).toBe("false");
-    expect(emptyCreatorText?.getAttribute("value")).toBe("");
+    expect(emptyCreatorContent?.getAttribute("cv-canvas-text")).toContain(
+      "creatorName: ;",
+    );
   });
 
   it("counter-translates stepped .cv-model-pedestal from rest y = 0 so base stays grounded at world y = 0 during inspect", () => {

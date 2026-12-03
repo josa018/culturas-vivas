@@ -78,6 +78,65 @@ export interface InlineDeleteControlsOptions {
   readonly onCancel: () => void;
 }
 
+export interface FormSectionGroupOptions {
+  readonly key: string;
+  readonly legendText: string;
+  readonly children: readonly HTMLElement[];
+}
+
+export interface ListContextHeaderOptions {
+  readonly attrName: string;
+  readonly trailingControl?: HTMLElement;
+}
+
+export function createFormSectionGroup(
+  options: FormSectionGroupOptions,
+): HTMLFieldSetElement {
+  const fieldset = document.createElement("fieldset");
+  fieldset.className = `${ADMIN_UI_CLASSES.FORM_SECTION} ${ADMIN_UI_CLASSES.MEDIA_FORM_FULL}`;
+  fieldset.setAttribute("data-form-group", options.key);
+
+  const legend = document.createElement("legend");
+  legend.className = ADMIN_UI_CLASSES.FORM_SECTION_LEGEND;
+  legend.textContent = options.legendText;
+
+  fieldset.append(legend, ...options.children);
+  return fieldset;
+}
+
+export function createListContextHeader(options: ListContextHeaderOptions): {
+  header: HTMLElement;
+  setContext: (titleText: string, countText: string) => void;
+} {
+  const header = document.createElement("div");
+  header.className = ADMIN_UI_CLASSES.LIST_CONTEXT_HEADER;
+  header.setAttribute(options.attrName, "true");
+
+  const titleGroup = document.createElement("div");
+  titleGroup.className = ADMIN_UI_CLASSES.CARD_TITLE_GROUP;
+
+  const titleEl = document.createElement("h3");
+  titleEl.className = ADMIN_UI_CLASSES.LIST_CONTEXT_TITLE;
+
+  const countEl = document.createElement("span");
+  countEl.className = ADMIN_UI_CLASSES.LIST_CONTEXT_COUNT;
+
+  titleGroup.append(titleEl, countEl);
+  header.appendChild(titleGroup);
+
+  if (options.trailingControl) {
+    header.appendChild(options.trailingControl);
+  }
+
+  return {
+    header,
+    setContext: (titleText: string, countText: string) => {
+      titleEl.textContent = titleText;
+      countEl.textContent = countText;
+    },
+  };
+}
+
 export function createFieldHelpPopover(
   options: FieldHelpOptions,
 ): HTMLElement {
@@ -347,6 +406,56 @@ function formatFileSizeLabel(bytes: number): string {
     return ` (${(bytes / BYTES_PER_MIB).toFixed(1)} MB)`;
   }
   return ` (${Math.max(1, Math.round(bytes / BYTES_PER_KIB))} KB)`;
+}
+
+export interface CompactActionFileButtonOptions {
+  readonly id: string;
+  readonly accept: string;
+  readonly buttonLabel: string;
+  readonly dataAttrName: string;
+  readonly dataAttrValue: string;
+  readonly disabled?: boolean;
+  readonly onSelect: (file: File) => void;
+}
+
+export function createCompactActionFileButton(
+  options: CompactActionFileButtonOptions,
+): { wrapper: HTMLElement; input: HTMLInputElement; button: HTMLButtonElement } {
+  const wrapper = document.createElement("div");
+  wrapper.className = ADMIN_UI_CLASSES.ACTION_MENU_WRAPPER;
+
+  const input = document.createElement("input");
+  input.type = "file";
+  input.id = options.id;
+  input.accept = options.accept;
+  input.className = ADMIN_UI_CLASSES.FILE_PICKER_INPUT;
+  input.disabled = Boolean(options.disabled);
+  input.setAttribute(options.dataAttrName, options.dataAttrValue);
+
+  const button = document.createElement("button");
+  button.type = "button";
+  button.className = `${ADMIN_UI_CLASSES.FILE_PICKER_BTN} ${ADMIN_UI_CLASSES.PORTAL_COVER_ACTION_BTN}`;
+  button.disabled = Boolean(options.disabled);
+  const labelSpan = document.createElement("span");
+  labelSpan.textContent = options.buttonLabel;
+  button.append(createUploadIconSvg(), labelSpan);
+
+  button.addEventListener("click", (event) => {
+    event.preventDefault();
+    input.click();
+  });
+
+  input.addEventListener("change", () => {
+    const file = input.files?.[0];
+    if (!file) {
+      return;
+    }
+    options.onSelect(file);
+    input.value = "";
+  });
+
+  wrapper.append(input, button);
+  return { wrapper, input, button };
 }
 
 export function createModernFileInput(options: ModernFileInputOptions): {

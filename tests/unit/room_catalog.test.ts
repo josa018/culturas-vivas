@@ -9,9 +9,13 @@ import {
   RoomId,
   STAND_LABELS,
   StandId,
+  VESTIBULE_STATIC_ASSETS,
   computeRingTransform,
   getLobbyReturnTarget,
+  getStaticStandItems,
+  isEditableMediaStand,
   isValidRoomStand,
+  resolveStandItemMediaUrl,
 } from "../../src/shared/room-catalog";
 import { ROOM_DEFINITIONS } from "../../src/experience/constants";
 
@@ -22,7 +26,7 @@ describe("Culture Room Catalog & Polar Layout", () => {
     expect(ROOM_TITLES[RoomId.WIXARIKA]).toBe("Cultura Wixárika");
     expect(ROOM_TITLES[RoomId.NAAYERI]).toBe("Cultura Náayeri");
     expect(ROOM_TITLES[RoomId.ODAM]).toBe("Cultura O'dam");
-    expect(ROOM_TITLES[RoomId.MEXICANERO]).toBe("Cultura Mexicanero");
+    expect(ROOM_TITLES[RoomId.MEXICANERO]).toBe("Cultura Mexhikan");
     expect(getLobbyReturnTarget()).toBe(RoomId.LOBBY);
 
     const lobby = ROOM_CATALOG[RoomId.LOBBY];
@@ -34,10 +38,10 @@ describe("Culture Room Catalog & Polar Layout", () => {
       RoomId.MEXICANERO,
     ]);
     expect(lobby.portals.map((p) => p.title)).toEqual([
-      "Cultura Wixárika",
-      "Cultura Náayeri",
-      "Cultura O'dam",
-      "Cultura Mexicanero",
+      "Wixárika",
+      "Náayeri",
+      "O'dam",
+      "Mexhikan",
     ]);
 
     for (const cultureId of [
@@ -49,7 +53,7 @@ describe("Culture Room Catalog & Polar Layout", () => {
       const room = ROOM_CATALOG[cultureId];
       expect(room.portals).toHaveLength(1);
       expect(room.portals[0].targetRoomId).toBe(RoomId.LOBBY);
-      expect(room.portals[0].title).toBe("Volver al Lobby");
+      expect(room.portals[0].title).toBe("Volver al Vestíbulo");
       expect(ROOM_PORTAL_ACCENTS[cultureId]).toBeTruthy();
     }
   });
@@ -169,5 +173,38 @@ describe("Culture Room Catalog & Polar Layout", () => {
         expect(portal.position.y).toBe(1.6);
       }
     }
+  });
+
+  it("locks Vestibule stands from CMS editing via isEditableMediaStand while allowing cultural stands", () => {
+    expect(isEditableMediaStand(RoomId.WIXARIKA, StandId.VESTIMENTA)).toBe(true);
+    expect(isEditableMediaStand(RoomId.NAAYERI, StandId.COSMOVISION)).toBe(true);
+    expect(isEditableMediaStand(RoomId.LOBBY, StandId.BIENVENIDA)).toBe(false);
+    expect(isEditableMediaStand(RoomId.LOBBY, StandId.NAYARIT)).toBe(false);
+    expect(isEditableMediaStand(RoomId.LOBBY, StandId.VESTIMENTA)).toBe(false);
+    expect(isEditableMediaStand("UNKNOWN_ROOM", StandId.ARTE)).toBe(false);
+  });
+
+  it("resolves static mode-adaptive Vestibule stand items via getStaticStandItems and resolveStandItemMediaUrl", () => {
+    const vrBienvenida = getStaticStandItems(RoomId.LOBBY, StandId.BIENVENIDA, "vr");
+    expect(vrBienvenida).toHaveLength(1);
+    expect(vrBienvenida[0].presentationMode).toBe("STATIC_SINGLE");
+    expect(vrBienvenida[0].mediaUrl).toBe(VESTIBULE_STATIC_ASSETS.BIENVENIDA_VR);
+    expect(resolveStandItemMediaUrl(vrBienvenida[0], "vr")).toBe(
+      VESTIBULE_STATIC_ASSETS.BIENVENIDA_VR,
+    );
+    expect(resolveStandItemMediaUrl(vrBienvenida[0], "2d")).toBe(
+      VESTIBULE_STATIC_ASSETS.BIENVENIDA_2D,
+    );
+
+    const touchBienvenida = getStaticStandItems(RoomId.LOBBY, StandId.BIENVENIDA, "2d");
+    expect(touchBienvenida).toHaveLength(1);
+    expect(touchBienvenida[0].mediaUrl).toBe(VESTIBULE_STATIC_ASSETS.BIENVENIDA_2D);
+
+    const nayaritItems = getStaticStandItems(RoomId.LOBBY, StandId.NAYARIT, "vr");
+    expect(nayaritItems).toHaveLength(1);
+    expect(nayaritItems[0].presentationMode).toBe("STATIC_SINGLE");
+    expect(nayaritItems[0].mediaUrl).toBe(VESTIBULE_STATIC_ASSETS.NAYARIT_CULTURES);
+
+    expect(getStaticStandItems(RoomId.WIXARIKA, StandId.ARTE, "vr")).toEqual([]);
   });
 });

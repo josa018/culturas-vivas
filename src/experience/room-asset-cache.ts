@@ -183,6 +183,17 @@ export class RoomAssetCache {
       }
     }
 
+    for (const portal of entry.portals) {
+      try {
+        const coverUrl = mediaProvider.getPortalCoverUrl?.(portal.targetRoomId);
+        if (typeof coverUrl === "string") {
+          addUrl(coverUrl);
+        }
+      } catch {
+        // Portal cover lookup failures must not abort destination room entry
+      }
+    }
+
     if (uniqueUrls.length === 0) {
       return true;
     }

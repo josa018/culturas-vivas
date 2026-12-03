@@ -1,4 +1,4 @@
-import { ROOM_CATALOG, RoomId } from "../../shared/room-catalog";
+import { ROOM_CATALOG, ROOM_TITLES, RoomId } from "../../shared/room-catalog";
 import {
   ADMIN_AUDIO_LIMITS,
   ADMIN_UI_CLASSES,
@@ -13,8 +13,10 @@ import type {
 } from "../audio-store";
 import {
   createCounterField,
+  createFormSectionGroup,
   createItemActionMenu,
   createLabeledField,
+  createListContextHeader,
   createModernFileInput,
   createStatusBanners,
   createTechnicalHintDetails,
@@ -63,6 +65,9 @@ export class PlaylistManagerWidget {
     | null = null;
   private submitBtnEl: HTMLButtonElement | null = null;
   private listEl: HTMLElement | null = null;
+  private setAudioContextHeaderFn:
+    | ((titleText: string, countText: string) => void)
+    | null = null;
   private unsubscribe: (() => void) | null = null;
   private editingTrackId: string | null = null;
   private confirmingDeleteId: string | null = null;
@@ -111,10 +116,7 @@ export class PlaylistManagerWidget {
     const { errorBanner, successBanner, syncBanners } = createStatusBanners();
     this.syncBannersFn = syncBanners;
 
-    // Room + playback mode controls with visible labels
-    const controlsRow = document.createElement("div");
-    controlsRow.className = ADMIN_UI_CLASSES.MEDIA_FILTERS;
-
+    // Room selector (Group 1) & playback mode control (for track list header)
     const roomSelect = document.createElement("select");
     roomSelect.className = ADMIN_UI_CLASSES.INPUT_TEXT;
     roomSelect.setAttribute("data-audio-filter", "room");
@@ -151,25 +153,24 @@ export class PlaylistManagerWidget {
       );
     });
 
-    controlsRow.append(
-      createLabeledField({
-        id: "cv-audio-filter-room",
-        labelText: ADMIN_UI_TEXT.AUDIO_ROOM_LABEL,
-        control: roomSelect,
-      }),
-      createLabeledField({
-        id: "cv-audio-playback-mode",
-        labelText: ADMIN_UI_TEXT.AUDIO_PLAYBACK_MODE_LABEL,
-        control: modeSelect,
-      }),
-    );
+    const destinationGroup = createFormSectionGroup({
+      key: "destination",
+      legendText: ADMIN_UI_TEXT.AUDIO_FORM_GROUP_DESTINATION,
+      children: [
+        createLabeledField({
+          id: "cv-audio-filter-room",
+          labelText: ADMIN_UI_TEXT.AUDIO_ROOM_LABEL,
+          control: roomSelect,
+        }),
+      ],
+    });
 
     const techDetails = createTechnicalHintDetails(
       ADMIN_UI_TEXT.AUDIO_TECH_HINT_SUMMARY,
       ADMIN_UI_TEXT.AUDIO_TECH_HINT_BODY,
     );
 
-    // Upload form
+    // Upload form organized in 3 groups
     const form = document.createElement("form");
     form.className = ADMIN_UI_CLASSES.MEDIA_FORM;
     form.noValidate = true;
@@ -188,6 +189,13 @@ export class PlaylistManagerWidget {
       labelText: ADMIN_UI_TEXT.AUDIO_FILE_LABEL,
       control: filePicker.wrapper,
       controlTargetForId: fileInput,
+      fullWidth: true,
+    });
+
+    const fileGroup = createFormSectionGroup({
+      key: "file",
+      legendText: ADMIN_UI_TEXT.AUDIO_FORM_GROUP_FILE,
+      children: [fileField, techDetails],
     });
 
     const titleInput = document.createElement("input");
@@ -231,6 +239,13 @@ export class PlaylistManagerWidget {
       counterAttrName: "data-audio-counter",
       counterAttrValue: "licenseNote",
       maxLength: ADMIN_AUDIO_LIMITS.MAX_LICENSE_LENGTH,
+      fullWidth: true,
+    });
+
+    const detailsGroup = createFormSectionGroup({
+      key: "details",
+      legendText: ADMIN_UI_TEXT.AUDIO_FORM_GROUP_DETAILS,
+      children: [titleField.wrapper, creditField.wrapper, licenseField.wrapper],
     });
 
     const progressBar = createUploadProgressBar("audio");
@@ -242,14 +257,20 @@ export class PlaylistManagerWidget {
     submitBtn.textContent = ADMIN_UI_TEXT.AUDIO_UPLOAD_BTN;
 
     form.append(
-      fileField,
-      titleField.wrapper,
-      creditField.wrapper,
-      licenseField.wrapper,
-      techDetails,
+      destinationGroup,
+      fileGroup,
+      detailsGroup,
       progressBar.container,
       submitBtn,
     );
+
+    const restoreDestinationRoom = () => {
+      roomSelect.value = this.store.getState().selectedRoomId;
+    };
+
+    form.addEventListener("reset", () => {
+      queueMicrotask(restoreDestinationRoom);
+    });
 
     form.addEventListener("submit", (event) => {
       event.preventDefault();
@@ -274,6 +295,7 @@ export class PlaylistManagerWidget {
         .then(() => {
           if (!this.store.getState().error) {
             form.reset();
+            restoreDestinationRoom();
             filePicker.syncFileName();
             titleField.syncCounter();
             creditField.syncCounter();
@@ -282,16 +304,32 @@ export class PlaylistManagerWidget {
         });
     });
 
+    const modeField = createLabeledField({
+      id: "cv-audio-playback-mode",
+      labelText: ADMIN_UI_TEXT.AUDIO_PLAYBACK_MODE_LABEL,
+      control: modeSelect,
+    });
+
+    const audioListSection = document.createElement("div");
+    audioListSection.className = ADMIN_UI_CLASSES.STAND_LIST_SECTION;
+
+    const audioListHeader = createListContextHeader({
+      attrName: "data-audio-list-header",
+      trailingControl: modeField,
+    });
+    this.setAudioContextHeaderFn = audioListHeader.setContext;
+
     const listEl = document.createElement("div");
     listEl.className = ADMIN_UI_CLASSES.MEDIA_LIST;
+
+    audioListSection.append(audioListHeader.header, listEl);
 
     section.append(
       header,
       errorBanner,
       successBanner,
-      controlsRow,
       form,
-      listEl,
+      audioListSection,
     );
     parent.appendChild(section);
 
@@ -344,6 +382,15 @@ export class PlaylistManagerWidget {
         ? ADMIN_UI_TEXT.AUDIO_UPLOADING_BTN
         : ADMIN_UI_TEXT.AUDIO_UPLOAD_BTN;
     }
+
+    const countUnit =
+      state.tracks.length === 1
+        ? ADMIN_UI_TEXT.AUDIO_LIST_COUNT_SINGULAR
+        : ADMIN_UI_TEXT.AUDIO_LIST_COUNT_PLURAL;
+    this.setAudioContextHeaderFn?.(
+      `${ADMIN_UI_TEXT.AUDIO_LIST_HEADING_PREFIX}${ROOM_TITLES[state.selectedRoomId]}`,
+      `${state.tracks.length}${countUnit}`,
+    );
 
     this.renderTrackList(state);
   }
@@ -576,6 +623,7 @@ export class PlaylistManagerWidget {
     this.syncBannersFn = null;
     this.submitBtnEl = null;
     this.listEl = null;
+    this.setAudioContextHeaderFn = null;
     this.editingTrackId = null;
     this.confirmingDeleteId = null;
   }

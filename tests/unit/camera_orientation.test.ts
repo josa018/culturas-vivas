@@ -1,5 +1,9 @@
 import { describe, expect, it } from "vitest";
-import { computeRigTargetYawRad } from "../../src/experience/camera-orientation";
+import {
+  computeInitialLobbyVrRigYawRad,
+  computeRigTargetYawRad,
+  extractLocalYawRadFromObject3D,
+} from "../../src/experience/camera-orientation";
 import { RoomId } from "../../src/experience/types";
 import { ViewMode } from "../../src/navigation/types";
 
@@ -60,5 +64,33 @@ describe("computeRigTargetYawRad pure domain seam", () => {
     });
     expect(result.rigYawRad).toBeNull();
     expect(result.resetLocalLookControls).toBe(false);
+  });
+
+  it("compensates initial mobile WebXR session yaw so Lobby spawn world gaze stays aligned at PI rad", () => {
+    expect(computeInitialLobbyVrRigYawRad(0)).toBeCloseTo(Math.PI, 6);
+    expect(computeInitialLobbyVrRigYawRad(Math.PI / 3)).toBeCloseTo(
+      (2 * Math.PI) / 3,
+      6,
+    );
+    expect(computeInitialLobbyVrRigYawRad(-Math.PI / 4)).toBeCloseTo(
+      (5 * Math.PI) / 4,
+      6,
+    );
+  });
+
+  it("extracts horizontal YXZ yaw cleanly from WebXR quaternion or rotation fallback", () => {
+    const yaw = Math.PI / 3;
+    const half = yaw / 2;
+    expect(
+      extractLocalYawRadFromObject3D({
+        quaternion: { x: 0, y: Math.sin(half), z: 0, w: Math.cos(half) },
+        rotation: { y: 0 },
+      }),
+    ).toBeCloseTo(yaw, 5);
+    expect(
+      extractLocalYawRadFromObject3D({
+        rotation: { y: -0.75 },
+      }),
+    ).toBeCloseTo(-0.75, 5);
   });
 });

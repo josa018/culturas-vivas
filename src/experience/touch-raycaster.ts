@@ -91,23 +91,46 @@ export function isSceneElementVisible(el: Element): boolean {
 }
 
 /**
- * Walks an intersected Three.js Object3D upward to locate its owning .clickable element.
+ * Walks an intersected Three.js Object3D upward to its owning visible DOM element matching predicate.
  */
-export function findClickableElementFromThreeObject(
+export function findMatchingElementFromThreeObject(
   threeObject: unknown,
+  matchElement: (el: Element) => Element | null,
 ): Element | null {
   let current = threeObject as { el?: Element; parent?: unknown } | null;
   while (current) {
     if (current.el) {
-      const clickable = current.el.classList.contains("clickable")
-        ? current.el
-        : current.el.closest(".clickable");
-      if (clickable && isSceneElementVisible(clickable)) {
-        return clickable;
+      const matched = matchElement(current.el);
+      if (matched && isSceneElementVisible(matched)) {
+        return matched;
       }
       return null;
     }
     current = (current.parent as { el?: Element; parent?: unknown } | null) ?? null;
   }
   return null;
+}
+
+/**
+ * Walks an intersected Three.js Object3D upward to locate its owning .clickable element.
+ */
+export function findClickableElementFromThreeObject(
+  threeObject: unknown,
+): Element | null {
+  return findMatchingElementFromThreeObject(threeObject, (el) =>
+    el.classList.contains("clickable") ? el : el.closest(".clickable"),
+  );
+}
+
+/**
+ * Walks an intersected Three.js Object3D upward to locate a passive [data-stand-media-wake="true"] plane.
+ */
+export function findMediaWakeElementFromThreeObject(
+  threeObject: unknown,
+): Element | null {
+  return findMatchingElementFromThreeObject(threeObject, (el) =>
+    el.getAttribute("data-stand-media-wake") === "true"
+      ? el
+      : el.closest("[data-stand-media-wake='true']"),
+  );
 }

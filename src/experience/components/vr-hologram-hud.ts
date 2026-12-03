@@ -2,8 +2,7 @@ import {
   DEFAULT_ROOM_ID,
   InspectionState,
   PLAYER_RIG_TOKENS,
-  ROOM_DEFINITIONS,
-  ROOM_PORTAL_ACCENTS,
+  RETICLE_SLIDER_TOKENS,
   VR_HUD_ANIMATION_DURATION_MS,
   VR_HUD_COLORS,
   VR_HUD_DICTIONARY,
@@ -13,6 +12,7 @@ import {
   VR_HUD_FOCAL_ELEVATION_OFFSET_M,
   VR_HUD_GEOMETRY,
   VR_HUD_HIDDEN_SCALE,
+  VR_HUD_TYPOGRAPHY,
   VR_HUD_VISIBLE_SCALE,
   type Vector3D,
 } from "../constants";
@@ -23,35 +23,26 @@ import {
   type HudIconId,
   type ProceduralHudTexture,
 } from "../faja-pattern-renderer";
-import { RoomId } from "../types";
 import {
-  createCanvasTextPlane,
-  setCanvasTextElement,
-} from "./canvas-text";
+  computeAspectMatchedCanvasHeight,
+  computeSteppedBarState,
+  stepSteppedRangeValue,
+  type SteppedBarRangeConfig,
+} from "../hud-bar-slider";
+import { RoomId } from "../types";
+import { createCanvasTextPlane, setCanvasTextElement } from "./canvas-text";
 import { getSharedInspectionController } from "./inspectable";
 import {
   AudioPreferencesStore,
   getSharedAudioPreferencesStore,
 } from "../audio/audio-preferences-store";
-import {
-  AudioEngine,
-  getSharedAudioEngine,
-} from "../audio/audio-engine";
+import { AudioEngine, getSharedAudioEngine } from "../audio/audio-engine";
 import { AUDIO_TOKENS, SfxId } from "../audio/audio-constants";
 import { getSharedSfxPlayer } from "../audio/sfx-player";
-import {
-  computeVolumeBarState,
-  quantizeVolumeStep,
-} from "../audio/volume-bars";
 import {
   ReticlePreferencesStore,
   getSharedReticlePreferencesStore,
 } from "../reticle-preferences-store";
-import {
-  RETICLE_IDLE_BEHAVIOR,
-  type ReticleFusePreset,
-  type ReticleSizePreset,
-} from "../constants";
 
 export const VR_HUD_RETURN_LOBBY_EVENT = "cv-vr-hud-return-lobby";
 export const VR_HUD_DISMISS_EVENT = "cv-vr-hud-dismiss";
@@ -61,8 +52,31 @@ export const VR_HUD_RETICLE_PREFS_EVENT = "cv-vr-hud-reticle-prefs";
 
 export type VrHudTab = "AUDIO" | "RETICLE";
 
+const AUDIO_SLIDER_RANGE: SteppedBarRangeConfig = {
+  min: AUDIO_TOKENS.VOLUME_MIN,
+  max: AUDIO_TOKENS.VOLUME_MAX,
+  step: VR_HUD_GEOMETRY.VOLUME_BAR_STEP,
+  count: VR_HUD_GEOMETRY.SLIDER_BAR_COUNT,
+  decimals: 2,
+};
+
+const RETICLE_FUSE_RANGE: SteppedBarRangeConfig = {
+  min: RETICLE_SLIDER_TOKENS.FUSE_MIN_MS,
+  max: RETICLE_SLIDER_TOKENS.FUSE_MAX_MS,
+  step: RETICLE_SLIDER_TOKENS.FUSE_STEP_MS,
+  count: RETICLE_SLIDER_TOKENS.BAR_COUNT,
+  decimals: 0,
+};
+
+const RETICLE_SIZE_RANGE: SteppedBarRangeConfig = {
+  min: RETICLE_SLIDER_TOKENS.SIZE_MIN_MULTIPLIER,
+  max: RETICLE_SLIDER_TOKENS.SIZE_MAX_MULTIPLIER,
+  step: RETICLE_SLIDER_TOKENS.SIZE_STEP_MULTIPLIER,
+  count: RETICLE_SLIDER_TOKENS.BAR_COUNT,
+  decimals: 2,
+};
+
 export interface VrHudActionCallbacks {
-  readonly onReturnToLobby?: () => void;
   readonly onDismiss?: () => void;
   readonly onToggleSound?: () => void;
 }
@@ -103,7 +117,6 @@ export interface VrHologramHudComponentInstance {
   activeRoomId: RoomId;
   callbacks: VrHudActionCallbacks;
   roomChipEl: HTMLElement | null;
-  returnLobbyBtnEl?: HTMLElement | null;
   soundBtnEl?: HTMLElement | null;
   activeTab?: VrHudTab;
   audioGroupEl?: HTMLElement | null;
@@ -148,26 +161,11 @@ function setHudInteractiveClickable(
   enabled: boolean,
 ): void {
   const activeTab: VrHudTab = instance.activeTab ?? "AUDIO";
-  const canReturnToLobby = instance.activeRoomId !== RoomId.LOBBY;
 
-  if (instance.sharedInteractiveEls) {
-    for (const el of instance.sharedInteractiveEls) {
-      if (el === instance.returnLobbyBtnEl) {
-        setElementClickable(el, enabled && canReturnToLobby);
-      } else {
-        setElementClickable(el, enabled);
-      }
-    }
-  } else if (instance.interactiveEls) {
-    for (const el of instance.interactiveEls) {
-      if (el === instance.returnLobbyBtnEl) {
-        setElementClickable(el, enabled && canReturnToLobby);
-      } else {
-        setElementClickable(el, enabled);
-      }
-    }
+  const shared = instance.sharedInteractiveEls ?? instance.interactiveEls ?? [];
+  for (const el of shared) {
+    setElementClickable(el, enabled);
   }
-
   for (const el of instance.audioInteractiveEls ?? []) {
     setElementClickable(el, enabled && activeTab === "AUDIO");
   }
@@ -270,9 +268,6 @@ export function calculateHudWorldTransform(
   };
 }
 
-/**
- * Extracts world position and yaw (radians) from the active scene camera.
- */
 function readAncestorYawRad(cameraEl: Element, sceneEl: HTMLElement): number {
   let totalRad = 0;
   let ancestor = cameraEl.parentElement;
@@ -389,6 +384,9 @@ function readPoseFromThreeCamera(
   };
 }
 
+/**
+ * Extracts world position and yaw (radians) from the active scene camera.
+ */
 export function readCameraPoseFromScene(
   sceneEl: HTMLElement | null | undefined,
 ): VrHudCameraPose {
@@ -463,7 +461,6 @@ export function readCameraPoseFromScene(
     return { position: fallback.position, yawRad };
   }
 
-  // Sum rig ancestor positions up to sceneEl when running under DOM mocks without Three.js
   let worldX = typeof pos.x === "number" ? pos.x : 0;
   let worldY = typeof pos.y === "number" ? pos.y : 0;
   let worldZ = typeof pos.z === "number" ? pos.z : 0;
@@ -530,14 +527,103 @@ function bindProceduralTexture(
   plane.addEventListener?.("object3dset", attach);
 }
 
+function createAspectMatchedTextPlane(options: {
+  value: string;
+  color: string;
+  width: number;
+  height: number;
+  fontSizePx: number;
+  canvasWidth: number;
+  fontWeight?: string;
+  position?: string;
+  paddingX?: number;
+  paddingY?: number;
+}): HTMLElement {
+  const canvasHeight = computeAspectMatchedCanvasHeight(
+    options.width,
+    options.height,
+    options.canvasWidth,
+    128,
+  );
+  return createCanvasTextPlane({
+    value: options.value,
+    align: "center",
+    baseline: "middle",
+    color: options.color,
+    width: options.width,
+    height: options.height,
+    fontSizePx: options.fontSizePx,
+    fontWeight: options.fontWeight ?? "600",
+    canvasWidth: options.canvasWidth,
+    canvasHeight,
+    paddingX: options.paddingX ?? 16,
+    paddingY: options.paddingY ?? 10,
+    maxLines: 1,
+    position: options.position,
+  });
+}
+
+function buildOpaqueSurfaceMaterial(
+  shader: "flat" | "lambert",
+  color: string,
+): string {
+  if (shader === "flat") {
+    return `shader: flat; color: ${color}`;
+  }
+  return `shader: lambert; color: ${color}; emissive: ${color}; emissiveIntensity: ${VR_HUD_COLORS.LAMBERT_EMISSIVE_INTENSITY}`;
+}
+
+function syncHudSurfaceMaterial(el: HTMLElement): void {
+  const shader =
+    el.getAttribute("data-surface-shader") === "flat" ? "flat" : "lambert";
+  const baseColor =
+    el.getAttribute("data-surface-color") ?? VR_HUD_COLORS.BUTTON_SURFACE;
+  const hoverColor = el.getAttribute("data-hover-color") ?? baseColor;
+  const isHovered = el.getAttribute("data-hovered") === "true";
+  el.setAttribute(
+    "material",
+    buildOpaqueSurfaceMaterial(shader, isHovered ? hoverColor : baseColor),
+  );
+}
+
+function setHudSurfaceColors(
+  el: HTMLElement,
+  options: {
+    readonly shader: "flat" | "lambert";
+    readonly color: string;
+    readonly hoverColor: string;
+  },
+): void {
+  el.setAttribute("data-surface-shader", options.shader);
+  el.setAttribute("data-surface-color", options.color);
+  el.setAttribute("data-hover-color", options.hoverColor);
+  syncHudSurfaceMaterial(el);
+}
+
+function bindHudHoverHighlight(el: HTMLElement): void {
+  if (el.getAttribute("data-hover-bound") === "true") {
+    return;
+  }
+  el.setAttribute("data-hover-bound", "true");
+  el.setAttribute("data-hovered", "false");
+  el.addEventListener?.("mouseenter", () => {
+    el.setAttribute("data-hovered", "true");
+    syncHudSurfaceMaterial(el);
+  });
+  el.addEventListener?.("mouseleave", () => {
+    el.setAttribute("data-hovered", "false");
+    syncHudSurfaceMaterial(el);
+  });
+}
+
 function createHudButtonEntity(options: {
   id: string;
   action: string;
   label: string;
-  iconId: HudIconId;
+  iconId?: HudIconId;
   position: string;
-  rotation?: string;
   backgroundColor: string;
+  hoverColor?: string;
   borderColor: string;
   ownedTextures: ProceduralHudTexture[];
   width?: number;
@@ -553,62 +639,75 @@ function createHudButtonEntity(options: {
   btn.setAttribute("cv-interactive-feedback", "");
   btn.setAttribute("data-action", options.action);
   btn.setAttribute("position", options.position);
-  if (options.rotation) {
-    btn.setAttribute("rotation", options.rotation);
-  }
   btn.setAttribute(
     "geometry",
     `primitive: box; width: ${width}; height: ${height}; depth: ${depth}`,
   );
-  btn.setAttribute(
-    "material",
-    `shader: lambert; color: ${options.backgroundColor}; opacity: 0.95`,
-  );
+  // Keep button strictly opaque with emissive fill so transparent text planes never depth-cull
+  setHudSurfaceColors(btn, {
+    shader: "lambert",
+    color: options.backgroundColor,
+    hoverColor: options.hoverColor ?? VR_HUD_COLORS.BUTTON_HOVER_SURFACE,
+  });
+  bindHudHoverHighlight(btn);
 
   const accentBar = document.createElement("a-plane");
+  accentBar.setAttribute("class", "cv-hud-btn-accent");
   accentBar.setAttribute("width", String(width));
-  accentBar.setAttribute("height", "0.018");
+  accentBar.setAttribute("height", "0.014");
   accentBar.setAttribute(
     "position",
-    `0 ${Number((height / 2 - 0.009).toFixed(4))} ${depth / 2 + 0.004}`,
+    `0 ${Number((height / 2 - 0.007).toFixed(4))} ${depth / 2 + 0.004}`,
   );
   accentBar.setAttribute("color", options.borderColor);
   accentBar.setAttribute("material", "shader: flat");
 
-  const iconSize = Number((height * 0.48).toFixed(3));
-  const iconEl = document.createElement("a-plane");
-  iconEl.setAttribute("class", "cv-hud-btn-icon");
-  iconEl.setAttribute("width", String(iconSize));
-  iconEl.setAttribute("height", String(iconSize));
-  iconEl.setAttribute(
-    "position",
-    `${Number((-width / 2 + iconSize * 0.85).toFixed(4))} 0 ${depth / 2 + 0.006}`,
-  );
-  iconEl.setAttribute(
-    "material",
-    `shader: flat; transparent: true; color: ${options.borderColor}`,
-  );
-  const iconTex = createCanvasTextureFromDrawer(96, 96, (ctx) =>
-    renderHudIconGlyph(ctx, options.iconId, options.borderColor, 96),
-  );
-  bindProceduralTexture(iconEl, iconTex, options.ownedTextures);
+  if (options.iconId) {
+    const iconSize = Number((height * 0.54).toFixed(3));
+    const iconEl = document.createElement("a-plane");
+    iconEl.setAttribute("class", "cv-hud-btn-icon");
+    iconEl.setAttribute("width", String(iconSize));
+    iconEl.setAttribute("height", String(iconSize));
+    iconEl.setAttribute(
+      "position",
+      `${Number((-width / 2 + iconSize * 1.1).toFixed(4))} 0 ${depth / 2 + 0.006}`,
+    );
+    iconEl.setAttribute(
+      "material",
+      `shader: flat; transparent: true; color: ${options.borderColor}`,
+    );
+    const iconTex = createCanvasTextureFromDrawer(96, 96, (ctx) =>
+      renderHudIconGlyph(ctx, options.iconId!, options.borderColor, 96),
+    );
+    bindProceduralTexture(iconEl, iconTex, options.ownedTextures);
 
-  const labelEl = createCanvasTextPlane({
-    value: options.label,
-    align: "center",
-    baseline: "middle",
-    color: VR_HUD_COLORS.TEXT_BONE,
-    width: width * 0.72,
-    height: height * 0.64,
-    fontSizePx: 42,
-    fontWeight: "600",
-    canvasWidth: 512,
-    canvasHeight: 128,
-    maxLines: 1,
-    position: `${Number((iconSize * 0.42).toFixed(4))} 0 ${depth / 2 + 0.008}`,
-  });
+    const labelEl = createAspectMatchedTextPlane({
+      value: options.label,
+      color: VR_HUD_COLORS.TEXT_BONE,
+      width: VR_HUD_TYPOGRAPHY.PRIMARY_BTN_LABEL_WIDTH_M,
+      height: VR_HUD_TYPOGRAPHY.PRIMARY_BTN_LABEL_HEIGHT_M,
+      fontSizePx: VR_HUD_TYPOGRAPHY.PRIMARY_BTN_FONT_PX,
+      fontWeight: "600",
+      canvasWidth: VR_HUD_TYPOGRAPHY.PRIMARY_BTN_CANVAS_WIDTH,
+      position: `${Number((iconSize * 0.45).toFixed(4))} 0 ${depth / 2 + 0.009}`,
+    });
 
-  btn.append(accentBar, iconEl, labelEl);
+    btn.append(accentBar, iconEl, labelEl);
+  } else {
+    const labelEl = createAspectMatchedTextPlane({
+      value: options.label,
+      color: VR_HUD_COLORS.TEXT_BONE,
+      width: VR_HUD_TYPOGRAPHY.PRIMARY_BTN_LABEL_WIDTH_M,
+      height: VR_HUD_TYPOGRAPHY.PRIMARY_BTN_LABEL_HEIGHT_M,
+      fontSizePx: VR_HUD_TYPOGRAPHY.PRIMARY_BTN_FONT_PX,
+      fontWeight: "600",
+      canvasWidth: VR_HUD_TYPOGRAPHY.PRIMARY_BTN_CANVAS_WIDTH,
+      position: `0 0 ${depth / 2 + 0.009}`,
+    });
+
+    btn.append(accentBar, labelEl);
+  }
+
   return btn;
 }
 
@@ -638,10 +737,12 @@ function createHudTabButton(options: {
     "geometry",
     `primitive: plane; width: ${options.width}; height: ${options.height}`,
   );
-  tab.setAttribute(
-    "material",
-    `shader: flat; color: ${VR_HUD_COLORS.TAB_INACTIVE_SURFACE}; opacity: 0.65; transparent: true`,
-  );
+  setHudSurfaceColors(tab, {
+    shader: "flat",
+    color: VR_HUD_COLORS.TAB_INACTIVE_SURFACE,
+    hoverColor: VR_HUD_COLORS.TAB_INACTIVE_HOVER_SURFACE,
+  });
+  bindHudHoverHighlight(tab);
 
   const bottomIndicator = document.createElement("a-plane");
   bottomIndicator.setAttribute("class", "cv-hud-tab-indicator");
@@ -649,24 +750,20 @@ function createHudTabButton(options: {
   bottomIndicator.setAttribute("height", "0.014");
   bottomIndicator.setAttribute(
     "position",
-    `0 ${Number((-options.height / 2 + 0.007).toFixed(4))} 0.003`,
+    `0 ${Number((-options.height / 2 + 0.007).toFixed(4))} 0.004`,
   );
   bottomIndicator.setAttribute("color", VR_HUD_COLORS.VOLUME_BAR_INACTIVE);
-  bottomIndicator.setAttribute("material", "shader: flat; opacity: 0.35; transparent: true");
+  bottomIndicator.setAttribute("material", "shader: flat");
 
-  const labelEl = createCanvasTextPlane({
+  const labelEl = createAspectMatchedTextPlane({
     value: options.label,
-    align: "center",
-    baseline: "middle",
-    color: VR_HUD_COLORS.TEXT_BONE,
-    width: options.width * 0.88,
-    height: options.height * 0.72,
-    fontSizePx: 36,
+    color: VR_HUD_COLORS.TAB_INACTIVE_TEXT,
+    width: VR_HUD_TYPOGRAPHY.TAB_LABEL_WIDTH_M,
+    height: VR_HUD_TYPOGRAPHY.TAB_LABEL_HEIGHT_M,
+    fontSizePx: VR_HUD_TYPOGRAPHY.TAB_FONT_PX,
     fontWeight: "700",
-    canvasWidth: 384,
-    canvasHeight: 96,
-    maxLines: 1,
-    position: "0 0.004 0.005",
+    canvasWidth: VR_HUD_TYPOGRAPHY.TAB_CANVAS_WIDTH,
+    position: "0 0.004 0.01",
   });
 
   tab.append(bottomIndicator, labelEl);
@@ -676,129 +773,113 @@ function createHudTabButton(options: {
 function setTabButtonSelected(
   tab: HTMLElement | null | undefined,
   selected: boolean,
-  activeColor: string,
+  activeSurfaceColor: string,
+  activeHoverColor: string,
+  activeIndicatorColor: string,
 ): void {
   if (!tab) {
     return;
   }
   tab.setAttribute("data-selected", selected ? "true" : "false");
-  tab.setAttribute(
-    "material",
-    `shader: flat; color: ${selected ? VR_HUD_COLORS.TAB_ACTIVE_SURFACE : VR_HUD_COLORS.TAB_INACTIVE_SURFACE}; opacity: ${selected ? "0.96" : "0.6"}; transparent: true`,
-  );
+  setHudSurfaceColors(tab, {
+    shader: "flat",
+    color: selected ? activeSurfaceColor : VR_HUD_COLORS.TAB_INACTIVE_SURFACE,
+    hoverColor: selected
+      ? activeHoverColor
+      : VR_HUD_COLORS.TAB_INACTIVE_HOVER_SURFACE,
+  });
+
   const indicator = tab.querySelector(".cv-hud-tab-indicator");
   indicator?.setAttribute(
     "color",
-    selected ? activeColor : VR_HUD_COLORS.VOLUME_BAR_INACTIVE,
+    selected ? activeIndicatorColor : VR_HUD_COLORS.VOLUME_BAR_INACTIVE,
   );
-  indicator?.setAttribute(
-    "material",
-    `shader: flat; opacity: ${selected ? "1" : "0.25"}; transparent: true`,
-  );
+  indicator?.setAttribute("material", "shader: flat");
+
+  const labelEl = tab.querySelector("[cv-canvas-text]") as HTMLElement | null;
+  if (labelEl) {
+    const labelValue = labelEl.getAttribute("value") ?? "";
+    const canvasHeight = computeAspectMatchedCanvasHeight(
+      VR_HUD_TYPOGRAPHY.TAB_LABEL_WIDTH_M,
+      VR_HUD_TYPOGRAPHY.TAB_LABEL_HEIGHT_M,
+      VR_HUD_TYPOGRAPHY.TAB_CANVAS_WIDTH,
+      128,
+    );
+    setCanvasTextElement(labelEl, {
+      mode: "label",
+      value: labelValue,
+      align: "center",
+      baseline: "middle",
+      color: selected
+        ? VR_HUD_COLORS.TEXT_BONE
+        : VR_HUD_COLORS.TAB_INACTIVE_TEXT,
+      fontSizePx: VR_HUD_TYPOGRAPHY.TAB_FONT_PX,
+      fontWeight: "700",
+      canvasWidth: VR_HUD_TYPOGRAPHY.TAB_CANVAS_WIDTH,
+      canvasHeight,
+      paddingX: 16,
+      paddingY: 10,
+      maxLines: 1,
+    });
+  }
 }
 
-function createHudCompactButton(options: {
-  id: string;
-  action: string;
-  label: string;
-  arcOffsetX: number;
-  yPos: number;
-  width: number;
-  height: number;
-  borderColor: string;
-  fontSizePx?: number;
-}): HTMLElement {
-  const depth = VR_HUD_GEOMETRY.BUTTON_DEPTH_M;
-  const transform = computeCurvedHudElementTransform(
-    options.arcOffsetX,
-    options.yPos,
-  );
-  const btn = document.createElement("a-entity");
-  btn.setAttribute("id", options.id);
-  btn.setAttribute("class", "cv-hud-control");
-  btn.setAttribute("cv-interactive-feedback", "");
-  btn.setAttribute("data-hud-role", "option");
-  btn.setAttribute("data-action", options.action);
-  btn.setAttribute("data-selected", "false");
-  btn.setAttribute("position", transform.position);
-  btn.setAttribute("rotation", transform.rotation);
-  btn.setAttribute(
-    "geometry",
-    `primitive: box; width: ${options.width}; height: ${options.height}; depth: ${depth}`,
-  );
-  btn.setAttribute(
-    "material",
-    `shader: lambert; color: ${VR_HUD_COLORS.BUTTON_SURFACE}; opacity: 0.95`,
-  );
-
-  const accentBar = document.createElement("a-plane");
-  accentBar.setAttribute("class", "cv-hud-btn-accent");
-  accentBar.setAttribute("width", String(options.width));
-  accentBar.setAttribute("height", "0.012");
-  accentBar.setAttribute(
-    "position",
-    `0 ${Number((options.height / 2 - 0.006).toFixed(4))} ${depth / 2 + 0.003}`,
-  );
-  accentBar.setAttribute("color", options.borderColor);
-  accentBar.setAttribute("material", "shader: flat");
-
-  const labelEl = createCanvasTextPlane({
-    value: options.label,
-    align: "center",
-    baseline: "middle",
-    color: VR_HUD_COLORS.TEXT_BONE,
-    width: options.width * 0.88,
-    height: options.height * 0.72,
-    fontSizePx: options.fontSizePx ?? 34,
-    fontWeight: "600",
-    canvasWidth: 384,
-    canvasHeight: 96,
-    maxLines: 1,
-    position: `0 0 ${depth / 2 + 0.006}`,
-  });
-
-  btn.append(accentBar, labelEl);
-  return btn;
-}
-
-function setCompactButtonSelected(
+function setToggleButtonStyle(
   btn: HTMLElement | null | undefined,
-  selected: boolean,
-  activeColor: string,
-  inactiveBorderColor: string = VR_HUD_COLORS.VOLUME_BAR_INACTIVE,
+  active: boolean,
+  activeBorderColor: string,
+  inactiveBorderColor: string,
 ): void {
   if (!btn) {
     return;
   }
-  btn.setAttribute("data-selected", selected ? "true" : "false");
-  btn.setAttribute(
-    "material",
-    `shader: lambert; color: ${selected ? VR_HUD_COLORS.BUTTON_ACTIVE_SURFACE : VR_HUD_COLORS.BUTTON_SURFACE}; opacity: ${selected ? "1" : "0.9"}`,
-  );
+  btn.setAttribute("data-selected", active ? "true" : "false");
+  setHudSurfaceColors(btn, {
+    shader: "lambert",
+    color: active
+      ? VR_HUD_COLORS.BUTTON_ACTIVE_SURFACE
+      : VR_HUD_COLORS.BUTTON_SURFACE,
+    hoverColor: active
+      ? VR_HUD_COLORS.BUTTON_ACTIVE_HOVER_SURFACE
+      : VR_HUD_COLORS.BUTTON_HOVER_SURFACE,
+  });
   const accent = btn.querySelector(".cv-hud-btn-accent");
-  accent?.setAttribute("color", selected ? activeColor : inactiveBorderColor);
+  accent?.setAttribute("color", active ? activeBorderColor : inactiveBorderColor);
 }
 
-function setCompactButtonLabel(
+function setAspectMatchedButtonLabel(
   btn: HTMLElement | null | undefined,
   label: string,
-  fontSizePx: number = 34,
+  width: number,
+  height: number,
+  fontSizePx: number,
+  canvasWidth: number,
+  textColor: string = VR_HUD_COLORS.TEXT_BONE,
+  fontWeight: string = "600",
 ): void {
   const labelEl = btn?.querySelector("[cv-canvas-text]") as HTMLElement | null;
   if (!labelEl) {
     return;
   }
+  const canvasHeight = computeAspectMatchedCanvasHeight(
+    width,
+    height,
+    canvasWidth,
+    128,
+  );
   labelEl.setAttribute("value", label);
   setCanvasTextElement(labelEl, {
     mode: "label",
     value: label,
     align: "center",
     baseline: "middle",
-    color: VR_HUD_COLORS.TEXT_BONE,
+    color: textColor,
     fontSizePx,
-    fontWeight: "600",
-    canvasWidth: 384,
-    canvasHeight: 96,
+    fontWeight,
+    canvasWidth,
+    canvasHeight,
+    paddingX: 16,
+    paddingY: 10,
     maxLines: 1,
   });
 }
@@ -814,126 +895,121 @@ function applyActiveTabState(
   setTabButtonSelected(
     instance.audioTabBtnEl,
     isAudio,
+    VR_HUD_COLORS.TAB_ACTIVE_SURFACE,
+    VR_HUD_COLORS.TAB_AUDIO_ACTIVE_HOVER_SURFACE,
     VR_HUD_COLORS.ACCENT_CEMPASUCHIL,
   );
   setTabButtonSelected(
     instance.reticleTabBtnEl,
     !isAudio,
-    VR_HUD_COLORS.ACCENT_TURQUESA,
+    VR_HUD_COLORS.TAB_RETICLE_ACTIVE_SURFACE,
+    VR_HUD_COLORS.TAB_RETICLE_ACTIVE_HOVER_SURFACE,
+    VR_HUD_COLORS.ACCENT_TURQUESA_BRIGHT,
   );
   setHudInteractiveClickable(instance, instance.isOpen);
 }
 
-interface HudVolumeBarsHandle {
+interface HudBarSliderHandle {
   readonly groupEl: HTMLElement;
   readonly downBtn: HTMLElement;
   readonly upBtn: HTMLElement;
   readonly barEls: readonly HTMLElement[];
-  readonly updateVisual: (volume: number) => void;
-}
-
-function formatVolumeGroupLabel(label: string, percent: number): string {
-  return `${label}: ${percent}${VR_HUD_DICTIONARY.SLIDER_PERCENT_SUFFIX}`;
+  readonly updateVisual: (value: number) => void;
 }
 
 function createHudStepButton(options: {
   id: string;
   action: string;
   glyph: string;
-  xPos: number;
+  arcOffsetX: number;
   borderColor: string;
 }): HTMLElement {
-  const size = VR_HUD_GEOMETRY.VOLUME_STEP_BTN_SIZE_M;
+  const size = VR_HUD_GEOMETRY.SLIDER_STEP_BTN_SIZE_M;
   const depth = VR_HUD_GEOMETRY.BUTTON_DEPTH_M;
+  const tf = computeCurvedHudElementTransform(options.arcOffsetX, 0);
 
   const btn = document.createElement("a-entity");
   btn.setAttribute("id", options.id);
   btn.setAttribute("class", "cv-hud-control");
   btn.setAttribute("cv-interactive-feedback", "");
   btn.setAttribute("data-action", options.action);
-  btn.setAttribute("position", `${options.xPos} 0 0`);
+  btn.setAttribute("position", tf.position);
+  btn.setAttribute("rotation", tf.rotation);
   btn.setAttribute(
     "geometry",
     `primitive: box; width: ${size}; height: ${size}; depth: ${depth}`,
   );
-  btn.setAttribute(
-    "material",
-    `shader: lambert; color: ${VR_HUD_COLORS.BUTTON_SURFACE}; opacity: 0.95`,
-  );
+  setHudSurfaceColors(btn, {
+    shader: "lambert",
+    color: VR_HUD_COLORS.BUTTON_SURFACE,
+    hoverColor: VR_HUD_COLORS.BUTTON_HOVER_SURFACE,
+  });
+  bindHudHoverHighlight(btn);
 
   const border = document.createElement("a-plane");
   border.setAttribute("width", String(size));
   border.setAttribute("height", "0.012");
   border.setAttribute(
     "position",
-    `0 ${Number((size / 2 - 0.006).toFixed(4))} ${depth / 2 + 0.003}`,
+    `0 ${Number((size / 2 - 0.006).toFixed(4))} ${depth / 2 + 0.004}`,
   );
   border.setAttribute("color", options.borderColor);
   border.setAttribute("material", "shader: flat");
 
-  const glyphEl = createCanvasTextPlane({
+  const glyphEl = createAspectMatchedTextPlane({
     value: options.glyph,
-    align: "center",
-    baseline: "middle",
     color: VR_HUD_COLORS.TEXT_BONE,
-    width: size * 0.8,
-    height: size * 0.8,
-    fontSizePx: 64,
+    width: VR_HUD_TYPOGRAPHY.STEP_GLYPH_SIZE_M,
+    height: VR_HUD_TYPOGRAPHY.STEP_GLYPH_SIZE_M,
+    fontSizePx: VR_HUD_TYPOGRAPHY.STEP_GLYPH_FONT_PX,
     fontWeight: "700",
     canvasWidth: 128,
-    canvasHeight: 128,
-    maxLines: 1,
-    position: `0 0 ${depth / 2 + 0.006}`,
+    paddingX: 8,
+    paddingY: 8,
+    position: `0 0 ${depth / 2 + 0.009}`,
   });
 
   btn.append(border, glyphEl);
   return btn;
 }
 
-function createHudVolumeBarGroup(options: {
+function createHudBarSliderGroup(options: {
   groupId: string;
   downId: string;
   upId: string;
   barIdPrefix: string;
-  channel: "music" | "effects";
-  label: string;
-  position: string;
-  rotation: string;
+  actionPrefix: string;
+  volumeChannel?: "music" | "effects";
+  yPos: number;
   accentColor: string;
-  initialVolume: number;
-  onSelectVolume: (volume: number) => void;
+  range: SteppedBarRangeConfig;
+  initialValue: number;
+  formatLabel: (value: number) => string;
+  onSelectValue: (value: number) => void;
   onStep: (delta: number) => void;
-}): HudVolumeBarsHandle {
+}): HudBarSliderHandle {
   const groupEl = document.createElement("a-entity");
   groupEl.setAttribute("id", options.groupId);
-  groupEl.setAttribute("position", options.position);
-  groupEl.setAttribute("rotation", options.rotation);
+  groupEl.setAttribute("position", `0 ${options.yPos} 0`);
 
-  const initialState = computeVolumeBarState(
-    options.initialVolume,
-    VR_HUD_GEOMETRY.VOLUME_BAR_COUNT,
-  );
+  const initialState = computeSteppedBarState(options.initialValue, options.range);
 
-  const titleEl = createCanvasTextPlane({
-    value: formatVolumeGroupLabel(options.label, initialState.percent),
-    align: "center",
-    baseline: "middle",
+  const titleEl = createAspectMatchedTextPlane({
+    value: options.formatLabel(initialState.value),
     color: VR_HUD_COLORS.TEXT_BONE,
-    width: 0.44,
-    height: 0.07,
-    fontSizePx: 34,
+    width: VR_HUD_TYPOGRAPHY.SLIDER_HEADER_WIDTH_M,
+    height: VR_HUD_TYPOGRAPHY.SLIDER_HEADER_HEIGHT_M,
+    fontSizePx: VR_HUD_TYPOGRAPHY.SLIDER_HEADER_FONT_PX,
     fontWeight: "600",
-    canvasWidth: 512,
-    canvasHeight: 96,
-    maxLines: 1,
-    position: "0 0.095 0.008",
+    canvasWidth: VR_HUD_TYPOGRAPHY.SLIDER_HEADER_CANVAS_WIDTH,
+    position: `0 ${VR_HUD_TYPOGRAPHY.SLIDER_HEADER_Y_M} ${VR_HUD_GEOMETRY.UI_RADIAL_CLEARANCE_M + 0.01}`,
   });
 
-  const barCount = VR_HUD_GEOMETRY.VOLUME_BAR_COUNT;
-  const barWidth = VR_HUD_GEOMETRY.VOLUME_BAR_WIDTH_M;
-  const barHeight = VR_HUD_GEOMETRY.VOLUME_BAR_HEIGHT_M;
-  const barDepth = VR_HUD_GEOMETRY.VOLUME_BAR_DEPTH_M;
-  const barGap = VR_HUD_GEOMETRY.VOLUME_BAR_GAP_M;
+  const barCount = options.range.count;
+  const barWidth = VR_HUD_GEOMETRY.SLIDER_BAR_WIDTH_M;
+  const barHeight = VR_HUD_GEOMETRY.SLIDER_BAR_HEIGHT_M;
+  const barDepth = VR_HUD_GEOMETRY.SLIDER_BAR_DEPTH_M;
+  const barGap = VR_HUD_GEOMETRY.SLIDER_BAR_GAP_M;
   const totalBarsWidth = barCount * barWidth + (barCount - 1) * barGap;
 
   const barEls: HTMLElement[] = [];
@@ -944,74 +1020,83 @@ function createHudVolumeBarGroup(options: {
         4,
       ),
     );
+    const barTf = computeCurvedHudElementTransform(xPos, 0);
     const barItem = initialState.bars[idx]!;
     const barEl = document.createElement("a-entity");
     barEl.setAttribute("id", `${options.barIdPrefix}${barIndex}`);
     barEl.setAttribute("class", "cv-hud-control");
     barEl.setAttribute("cv-interactive-feedback", "");
-    barEl.setAttribute("data-volume-bar", String(barIndex));
-    barEl.setAttribute("data-bar-channel", options.channel);
-    barEl.setAttribute("position", `${xPos} 0 0`);
+    barEl.setAttribute("data-slider-bar", String(barIndex));
+    if (options.volumeChannel) {
+      barEl.setAttribute("data-volume-bar", String(barIndex));
+      barEl.setAttribute("data-bar-channel", options.volumeChannel);
+    }
+    barEl.setAttribute("position", barTf.position);
+    barEl.setAttribute("rotation", barTf.rotation);
     barEl.setAttribute(
       "geometry",
       `primitive: box; width: ${barWidth}; height: ${barHeight}; depth: ${barDepth}`,
     );
+    bindHudHoverHighlight(barEl);
     barEl.addEventListener?.("click", (evt) => {
       evt?.stopPropagation?.();
-      options.onSelectVolume(barItem.targetVolume);
+      options.onSelectValue(barItem.targetValue);
     });
     barEls.push(barEl);
   }
 
   const stepOffset =
     totalBarsWidth / 2 +
-    VR_HUD_GEOMETRY.VOLUME_STEP_BTN_SIZE_M / 2 +
-    VR_HUD_GEOMETRY.VOLUME_STEP_BTN_GAP_M;
+    VR_HUD_GEOMETRY.SLIDER_STEP_BTN_SIZE_M / 2 +
+    VR_HUD_GEOMETRY.SLIDER_STEP_BTN_GAP_M;
 
   const downBtn = createHudStepButton({
     id: options.downId,
-    action: `${options.channel}-volume-down`,
+    action: `${options.actionPrefix}-down`,
     glyph: VR_HUD_DICTIONARY.SLIDER_DECREASE_ICON,
-    xPos: -Number(stepOffset.toFixed(4)),
+    arcOffsetX: -Number(stepOffset.toFixed(4)),
     borderColor: options.accentColor,
   });
   downBtn.addEventListener?.("click", (evt) => {
     evt?.stopPropagation?.();
-    options.onStep(-VR_HUD_GEOMETRY.VOLUME_BAR_STEP);
+    options.onStep(-options.range.step);
   });
 
   const upBtn = createHudStepButton({
     id: options.upId,
-    action: `${options.channel}-volume-up`,
+    action: `${options.actionPrefix}-up`,
     glyph: VR_HUD_DICTIONARY.SLIDER_INCREASE_ICON,
-    xPos: Number(stepOffset.toFixed(4)),
+    arcOffsetX: Number(stepOffset.toFixed(4)),
     borderColor: options.accentColor,
   });
   upBtn.addEventListener?.("click", (evt) => {
     evt?.stopPropagation?.();
-    options.onStep(VR_HUD_GEOMETRY.VOLUME_BAR_STEP);
+    options.onStep(options.range.step);
   });
 
-  const updateVisual = (volume: number): void => {
-    const state = computeVolumeBarState(
-      volume,
-      VR_HUD_GEOMETRY.VOLUME_BAR_COUNT,
-    );
+  const activeBarHoverColor =
+    options.accentColor === VR_HUD_COLORS.ACCENT_CEMPASUCHIL
+      ? VR_HUD_COLORS.ACCENT_CEMPASUCHIL_HOVER
+      : VR_HUD_COLORS.ACCENT_TURQUESA_BRIGHT;
+
+  const updateVisual = (value: number): void => {
+    const state = computeSteppedBarState(value, options.range);
     for (let idx = 0; idx < barEls.length; idx += 1) {
       const barEl = barEls[idx]!;
       const barState = state.bars[idx]!;
       barEl.setAttribute("data-bar-active", String(barState.active));
-      const color = barState.active
-        ? options.accentColor
-        : VR_HUD_COLORS.VOLUME_BAR_INACTIVE;
-      const opacity = barState.active ? "0.98" : "0.7";
-      barEl.setAttribute(
-        "material",
-        `shader: lambert; color: ${color}; opacity: ${opacity}`,
-      );
+      setHudSurfaceColors(barEl, {
+        shader: "lambert",
+        color: barState.active
+          ? options.accentColor
+          : VR_HUD_COLORS.VOLUME_BAR_INACTIVE,
+        hoverColor: barState.active
+          ? activeBarHoverColor
+          : VR_HUD_COLORS.VOLUME_BAR_INACTIVE_HOVER,
+      });
     }
 
-    const formatted = formatVolumeGroupLabel(options.label, state.percent);
+    const formatted = options.formatLabel(state.value);
     titleEl.setAttribute("value", formatted);
     setCanvasTextElement(titleEl, {
       mode: "label",
@@ -1019,15 +1104,17 @@ function createHudVolumeBarGroup(options: {
       align: "center",
       baseline: "middle",
       color: VR_HUD_COLORS.TEXT_BONE,
-      fontSizePx: 34,
+      fontSizePx: VR_HUD_TYPOGRAPHY.SLIDER_HEADER_FONT_PX,
       fontWeight: "600",
-      canvasWidth: 512,
-      canvasHeight: 96,
+      canvasWidth: VR_HUD_TYPOGRAPHY.SLIDER_HEADER_CANVAS_WIDTH,
+      canvasHeight: VR_HUD_TYPOGRAPHY.SLIDER_HEADER_CANVAS_HEIGHT,
+      paddingX: 16,
+      paddingY: 10,
       maxLines: 1,
     });
   };
 
-  updateVisual(options.initialVolume);
+  updateVisual(options.initialValue);
   groupEl.append(titleEl, downBtn, ...barEls, upBtn);
 
   return { groupEl, downBtn, upBtn, barEls, updateVisual };
@@ -1043,35 +1130,31 @@ function updateSoundButtonVisual(
   const nextLabel = enabled
     ? VR_HUD_DICTIONARY.SOUND_ON_LABEL
     : VR_HUD_DICTIONARY.SOUND_OFF_LABEL;
-  const labelEl = instance.soundBtnEl.querySelector("[cv-canvas-text]") as
-    | HTMLElement
-    | null;
-  if (labelEl) {
-    labelEl.setAttribute("value", nextLabel);
-    setCanvasTextElement(labelEl, {
-      mode: "label",
-      value: nextLabel,
-      align: "center",
-      baseline: "middle",
-      color: VR_HUD_COLORS.TEXT_BONE,
-      fontSizePx: 42,
-      fontWeight: "600",
-      canvasWidth: 512,
-      canvasHeight: 128,
-      maxLines: 1,
-    });
-  }
+  setToggleButtonStyle(
+    instance.soundBtnEl,
+    enabled,
+    VR_HUD_COLORS.ACCENT_CEMPASUCHIL,
+    VR_HUD_COLORS.VOLUME_BAR_INACTIVE,
+  );
+  setAspectMatchedButtonLabel(
+    instance.soundBtnEl,
+    nextLabel,
+    VR_HUD_TYPOGRAPHY.PRIMARY_BTN_LABEL_WIDTH_M,
+    VR_HUD_TYPOGRAPHY.PRIMARY_BTN_LABEL_HEIGHT_M,
+    VR_HUD_TYPOGRAPHY.PRIMARY_BTN_FONT_PX,
+    VR_HUD_TYPOGRAPHY.PRIMARY_BTN_CANVAS_WIDTH,
+    enabled ? VR_HUD_COLORS.TEXT_BONE : VR_HUD_COLORS.TAB_INACTIVE_TEXT,
+    enabled ? "700" : "600",
+  );
   const iconEl = instance.soundBtnEl.querySelector(".cv-hud-btn-icon") as
     | HTMLElement
     | null;
   if (iconEl) {
+    const iconColor = enabled
+      ? VR_HUD_COLORS.ACCENT_CEMPASUCHIL
+      : VR_HUD_COLORS.TAB_INACTIVE_TEXT;
     const nextTex = createCanvasTextureFromDrawer(96, 96, (ctx) =>
-      renderHudIconGlyph(
-        ctx,
-        enabled ? "sound_on" : "sound_off",
-        VR_HUD_COLORS.ACCENT_CEMPASUCHIL,
-        96,
-      ),
+      renderHudIconGlyph(ctx, enabled ? "sound_on" : "sound_off", iconColor, 96),
     );
     bindProceduralTexture(iconEl, nextTex, instance.ownedTextures ?? []);
   }
@@ -1095,8 +1178,7 @@ export function createVrHologramHudComponentDefinition(
     init: function (this: VrHologramHudComponentInstance) {
       this.isOpen = false;
       this.enabled = this.data?.enabled ?? true;
-      this.activeRoomId =
-        (this.data?.roomId as RoomId) || DEFAULT_ROOM_ID;
+      this.activeRoomId = (this.data?.roomId as RoomId) || DEFAULT_ROOM_ID;
       this.callbacks = this.callbacks ?? {};
       this.roomChipEl = null;
       this.hudEpoch = 0;
@@ -1111,7 +1193,7 @@ export function createVrHologramHudComponentDefinition(
         this.el.object3D.visible = false;
       }
 
-      // Build curved obsidian Nierika backdrop centered in front of the viewer
+      // Build shallow curved obsidian Nierika backdrop centered in front of the viewer
       const thetaStart = 180 - VR_HUD_GEOMETRY.THETA_LENGTH_DEG / 2;
       const backdrop = document.createElement("a-cylinder");
       backdrop.setAttribute("id", VR_HUD_ELEMENT_IDS.PANEL_BACKDROP);
@@ -1130,13 +1212,12 @@ export function createVrHologramHudComponentDefinition(
       );
       backdrop.setAttribute(
         "material",
-        `shader: flat; side: back; color: ${VR_HUD_COLORS.SURFACE_OBSIDIAN}; transparent: true; opacity: ${VR_HUD_COLORS.SURFACE_OPACITY}`,
+        `shader: flat; side: back; color: ${VR_HUD_COLORS.SURFACE_OBSIDIAN}; transparent: true; opacity: ${VR_HUD_COLORS.SURFACE_OPACITY}; depthWrite: false`,
       );
       backdrop.addEventListener?.("click", (evt) => {
         evt?.stopPropagation?.();
       });
 
-      // Top & bottom curved cylindrical procedural Nayarit faja trim strips
       const trimArc = computeCurvedHudStripTransform(
         VR_HUD_GEOMETRY.CURVED_RADIUS_M,
         VR_HUD_GEOMETRY.TRIM_RADIAL_INSET_M,
@@ -1166,13 +1247,16 @@ export function createVrHologramHudComponentDefinition(
       };
 
       const topFajaTrim = createFajaTrim(
-        VR_HUD_GEOMETRY.PANEL_HEIGHT_M / 2 - VR_HUD_GEOMETRY.FAJA_HEIGHT_M / 2 - 0.008,
+        VR_HUD_GEOMETRY.PANEL_HEIGHT_M / 2 -
+          VR_HUD_GEOMETRY.FAJA_HEIGHT_M / 2 -
+          0.008,
       );
       const bottomFajaTrim = createFajaTrim(
-        -VR_HUD_GEOMETRY.PANEL_HEIGHT_M / 2 + VR_HUD_GEOMETRY.FAJA_HEIGHT_M / 2 + 0.008,
+        -VR_HUD_GEOMETRY.PANEL_HEIGHT_M / 2 +
+          VR_HUD_GEOMETRY.FAJA_HEIGHT_M / 2 +
+          0.008,
       );
 
-      // Left & right golden curved Nierika side rails
       const createSideRail = (thetaOffsetDeg: number): HTMLElement => {
         const railArc = computeCurvedHudStripTransform(
           VR_HUD_GEOMETRY.CURVED_RADIUS_M,
@@ -1183,7 +1267,10 @@ export function createVrHologramHudComponentDefinition(
         const rail = document.createElement("a-cylinder");
         rail.setAttribute("class", "cv-hud-side-rail");
         rail.setAttribute("radius", String(railArc.radius));
-        rail.setAttribute("height", String(VR_HUD_GEOMETRY.PANEL_HEIGHT_M - 0.04));
+        rail.setAttribute(
+          "height",
+          String(VR_HUD_GEOMETRY.PANEL_HEIGHT_M - 0.04),
+        );
         rail.setAttribute("theta-start", String(railArc.thetaStart));
         rail.setAttribute("theta-length", String(railArc.thetaLength));
         rail.setAttribute("open-ended", "true");
@@ -1195,26 +1282,8 @@ export function createVrHologramHudComponentDefinition(
       const leftRail = createSideRail(-(VR_HUD_GEOMETRY.TRIM_ARC_THETA_DEG / 2));
       const rightRail = createSideRail(VR_HUD_GEOMETRY.TRIM_ARC_THETA_DEG / 2);
 
-      // Active room title chip
-      const roomChip = createCanvasTextPlane({
-        id: VR_HUD_ELEMENT_IDS.ROOM_CHIP,
-        value: "",
-        align: "center",
-        baseline: "middle",
-        color: VR_HUD_COLORS.ACCENT_CEMPASUCHIL,
-        width: 1.25,
-        height: 0.14,
-        fontSizePx: 46,
-        fontWeight: "700",
-        canvasWidth: 1024,
-        canvasHeight: 128,
-        maxLines: 1,
-        position: "0 0.43 0.04",
-      });
-      this.roomChipEl = roomChip;
       this.activeTab = "AUDIO";
 
-      // Flat segmented top tab bar (Audio | Retícula) + divider track
       const audioTabBtn = createHudTabButton({
         id: VR_HUD_ELEMENT_IDS.TAB_AUDIO_BTN,
         action: "tab-audio",
@@ -1235,7 +1304,10 @@ export function createVrHologramHudComponentDefinition(
       });
       const tabTrackDivider = document.createElement("a-plane");
       tabTrackDivider.setAttribute("class", "cv-hud-tab-track");
-      tabTrackDivider.setAttribute("width", String(VR_HUD_GEOMETRY.TAB_TRACK_WIDTH_M));
+      tabTrackDivider.setAttribute(
+        "width",
+        String(VR_HUD_GEOMETRY.TAB_TRACK_WIDTH_M),
+      );
       tabTrackDivider.setAttribute("height", "0.005");
       tabTrackDivider.setAttribute(
         "position",
@@ -1243,7 +1315,7 @@ export function createVrHologramHudComponentDefinition(
       );
       tabTrackDivider.setAttribute(
         "material",
-        `shader: flat; color: ${VR_HUD_COLORS.VOLUME_BAR_INACTIVE}; opacity: 0.5; transparent: true`,
+        `shader: flat; color: ${VR_HUD_COLORS.VOLUME_BAR_INACTIVE}`,
       );
       this.audioTabBtnEl = audioTabBtn;
       this.reticleTabBtnEl = reticleTabBtn;
@@ -1264,9 +1336,8 @@ export function createVrHologramHudComponentDefinition(
       audioGroupEl.setAttribute("visible", "true");
       this.audioGroupEl = audioGroupEl;
 
-      // Center Master Sound toggle button (stays open so user sees feedback)
-      const initialPrefs = resolveAudioPrefs().getPreferences();
-      const initialSoundOn = initialPrefs.masterEnabled;
+      const initialAudioPrefs = resolveAudioPrefs().getPreferences();
+      const initialSoundOn = initialAudioPrefs.masterEnabled;
       const soundToggleBtn = createHudButtonEntity({
         id: VR_HUD_ELEMENT_IDS.SOUND_TOGGLE_BTN,
         action: "toggle-sound",
@@ -1274,8 +1345,7 @@ export function createVrHologramHudComponentDefinition(
         label: initialSoundOn
           ? VR_HUD_DICTIONARY.SOUND_ON_LABEL
           : VR_HUD_DICTIONARY.SOUND_OFF_LABEL,
-        position: `0 ${VR_HUD_GEOMETRY.AUDIO_SOUND_Y_M} 0.05`,
-        width: VR_HUD_GEOMETRY.BUTTON_WIDTH_M,
+        position: `0 ${VR_HUD_GEOMETRY.AUDIO_SOUND_Y_M} ${VR_HUD_GEOMETRY.UI_RADIAL_CLEARANCE_M}`,
         backgroundColor: VR_HUD_COLORS.BUTTON_SURFACE,
         borderColor: VR_HUD_COLORS.ACCENT_CEMPASUCHIL,
         ownedTextures: this.ownedTextures ?? [],
@@ -1296,14 +1366,12 @@ export function createVrHologramHudComponentDefinition(
         );
       });
 
-      // Music & Effects 5-bar Volume Controls (stay open across bar/step clicks)
       const applyChannelVolume = (
         channel: "music" | "effects",
         nextVolume: number,
       ): void => {
         const prefsStore = resolveAudioPrefs();
-        const current = prefsStore.getPreferences();
-        if (current.masterEnabled) {
+        if (prefsStore.getPreferences().masterEnabled) {
           void resolveAudioEngine().unlockFromUserGesture();
         }
         if (channel === "music") {
@@ -1327,175 +1395,56 @@ export function createVrHologramHudComponentDefinition(
         const current = resolveAudioPrefs().getPreferences();
         const base =
           channel === "music" ? current.musicVolume : current.effectsVolume;
-        const next = quantizeVolumeStep(
-          base,
-          delta,
-          VR_HUD_GEOMETRY.VOLUME_BAR_STEP,
+        applyChannelVolume(
+          channel,
+          stepSteppedRangeValue(base, delta, AUDIO_SLIDER_RANGE),
         );
-        applyChannelVolume(channel, next);
       };
 
-      const musicArc = computeCurvedHudElementTransform(
-        VR_HUD_GEOMETRY.VOLUME_MUSIC_X_M,
-        VR_HUD_GEOMETRY.VOLUME_GROUP_Y_M,
-      );
-      const musicBars = createHudVolumeBarGroup({
+      const formatAudioLabel = (label: string, volume: number): string =>
+        `${label}: ${Math.round(volume * AUDIO_TOKENS.PERCENT_MULTIPLIER)}${VR_HUD_DICTIONARY.SLIDER_PERCENT_SUFFIX}`;
+
+      const musicBars = createHudBarSliderGroup({
         groupId: VR_HUD_ELEMENT_IDS.MUSIC_SLIDER_GROUP,
         downId: VR_HUD_ELEMENT_IDS.MUSIC_SLIDER_DOWN_BTN,
         upId: VR_HUD_ELEMENT_IDS.MUSIC_SLIDER_UP_BTN,
         barIdPrefix: VR_HUD_ELEMENT_IDS.MUSIC_BAR_PREFIX,
-        channel: "music",
-        label: VR_HUD_DICTIONARY.MUSIC_SLIDER_LABEL,
-        position: musicArc.position,
-        rotation: musicArc.rotation,
+        actionPrefix: "music-volume",
+        volumeChannel: "music",
+        yPos: VR_HUD_GEOMETRY.AUDIO_MUSIC_Y_M,
         accentColor: VR_HUD_COLORS.ACCENT_CEMPASUCHIL,
-        initialVolume: initialPrefs.musicVolume,
-        onSelectVolume: (volume) => applyChannelVolume("music", volume),
+        range: AUDIO_SLIDER_RANGE,
+        initialValue: initialAudioPrefs.musicVolume,
+        formatLabel: (v) =>
+          formatAudioLabel(VR_HUD_DICTIONARY.MUSIC_SLIDER_LABEL, v),
+        onSelectValue: (v) => applyChannelVolume("music", v),
         onStep: (delta) => stepChannelVolume("music", delta),
       });
 
-      const effectsArc = computeCurvedHudElementTransform(
-        VR_HUD_GEOMETRY.VOLUME_EFFECTS_X_M,
-        VR_HUD_GEOMETRY.VOLUME_GROUP_Y_M,
-      );
-      const effectsBars = createHudVolumeBarGroup({
+      const effectsBars = createHudBarSliderGroup({
         groupId: VR_HUD_ELEMENT_IDS.EFFECTS_SLIDER_GROUP,
         downId: VR_HUD_ELEMENT_IDS.EFFECTS_SLIDER_DOWN_BTN,
         upId: VR_HUD_ELEMENT_IDS.EFFECTS_SLIDER_UP_BTN,
         barIdPrefix: VR_HUD_ELEMENT_IDS.EFFECTS_BAR_PREFIX,
-        channel: "effects",
-        label: VR_HUD_DICTIONARY.EFFECTS_SLIDER_LABEL,
-        position: effectsArc.position,
-        rotation: effectsArc.rotation,
+        actionPrefix: "effects-volume",
+        volumeChannel: "effects",
+        yPos: VR_HUD_GEOMETRY.AUDIO_EFFECTS_Y_M,
         accentColor: VR_HUD_COLORS.ACCENT_TURQUESA,
-        initialVolume: initialPrefs.effectsVolume,
-        onSelectVolume: (volume) => applyChannelVolume("effects", volume),
+        range: AUDIO_SLIDER_RANGE,
+        initialValue: initialAudioPrefs.effectsVolume,
+        formatLabel: (v) =>
+          formatAudioLabel(VR_HUD_DICTIONARY.EFFECTS_SLIDER_LABEL, v),
+        onSelectValue: (v) => applyChannelVolume("effects", v),
         onStep: (delta) => stepChannelVolume("effects", delta),
       });
 
       audioGroupEl.append(soundToggleBtn, musicBars.groupEl, effectsBars.groupEl);
 
-      // Reticle tab group (centered rows along the curved arc; hidden & non-clickable while Audio tab is active)
+      // Reticle tab group using identical stacked 5-bar horizontal sliders
       const reticleGroupEl = document.createElement("a-entity");
       reticleGroupEl.setAttribute("id", VR_HUD_ELEMENT_IDS.RETICLE_GROUP);
       reticleGroupEl.setAttribute("visible", "false");
       this.reticleGroupEl = reticleGroupEl;
-
-      const createCenteredRowLabel = (value: string, yPos: number): HTMLElement =>
-        createCanvasTextPlane({
-          value,
-          align: "center",
-          baseline: "middle",
-          color: VR_HUD_COLORS.TEXT_BONE,
-          width: VR_HUD_GEOMETRY.RETICLE_LABEL_WIDTH_M,
-          height: VR_HUD_GEOMETRY.RETICLE_LABEL_HEIGHT_M,
-          fontSizePx: 30,
-          fontWeight: "600",
-          canvasWidth: 512,
-          canvasHeight: 64,
-          maxLines: 1,
-          position: `0 ${yPos} ${VR_HUD_GEOMETRY.UI_RADIAL_CLEARANCE_M}`,
-        });
-
-      const sizeRowLabel = createCenteredRowLabel(
-        VR_HUD_DICTIONARY.RETICLE_SIZE_LABEL,
-        VR_HUD_GEOMETRY.RETICLE_SIZE_LABEL_Y_M,
-      );
-      const sizeSmallBtn = createHudCompactButton({
-        id: VR_HUD_ELEMENT_IDS.RETICLE_SIZE_SMALL_BTN,
-        action: "reticle-size-small",
-        label: VR_HUD_DICTIONARY.RETICLE_SIZE_SMALL_LABEL,
-        arcOffsetX: VR_HUD_GEOMETRY.RETICLE_OPTION_X_M[0],
-        yPos: VR_HUD_GEOMETRY.RETICLE_SIZE_ROW_Y_M,
-        width: VR_HUD_GEOMETRY.RETICLE_OPTION_WIDTH_M,
-        height: VR_HUD_GEOMETRY.RETICLE_OPTION_HEIGHT_M,
-        borderColor: VR_HUD_COLORS.VOLUME_BAR_INACTIVE,
-        fontSizePx: 30,
-      });
-      const sizeNormalBtn = createHudCompactButton({
-        id: VR_HUD_ELEMENT_IDS.RETICLE_SIZE_NORMAL_BTN,
-        action: "reticle-size-normal",
-        label: VR_HUD_DICTIONARY.RETICLE_SIZE_NORMAL_LABEL,
-        arcOffsetX: VR_HUD_GEOMETRY.RETICLE_OPTION_X_M[1],
-        yPos: VR_HUD_GEOMETRY.RETICLE_SIZE_ROW_Y_M,
-        width: VR_HUD_GEOMETRY.RETICLE_OPTION_WIDTH_M,
-        height: VR_HUD_GEOMETRY.RETICLE_OPTION_HEIGHT_M,
-        borderColor: VR_HUD_COLORS.ACCENT_TURQUESA,
-        fontSizePx: 30,
-      });
-      const sizeLargeBtn = createHudCompactButton({
-        id: VR_HUD_ELEMENT_IDS.RETICLE_SIZE_LARGE_BTN,
-        action: "reticle-size-large",
-        label: VR_HUD_DICTIONARY.RETICLE_SIZE_LARGE_LABEL,
-        arcOffsetX: VR_HUD_GEOMETRY.RETICLE_OPTION_X_M[2],
-        yPos: VR_HUD_GEOMETRY.RETICLE_SIZE_ROW_Y_M,
-        width: VR_HUD_GEOMETRY.RETICLE_OPTION_WIDTH_M,
-        height: VR_HUD_GEOMETRY.RETICLE_OPTION_HEIGHT_M,
-        borderColor: VR_HUD_COLORS.VOLUME_BAR_INACTIVE,
-        fontSizePx: 30,
-      });
-
-      const fuseRowLabel = createCenteredRowLabel(
-        VR_HUD_DICTIONARY.RETICLE_FUSE_LABEL,
-        VR_HUD_GEOMETRY.RETICLE_FUSE_LABEL_Y_M,
-      );
-      const fuseFastBtn = createHudCompactButton({
-        id: VR_HUD_ELEMENT_IDS.RETICLE_FUSE_FAST_BTN,
-        action: "reticle-fuse-fast",
-        label: VR_HUD_DICTIONARY.RETICLE_FUSE_FAST_LABEL,
-        arcOffsetX: VR_HUD_GEOMETRY.RETICLE_OPTION_X_M[0],
-        yPos: VR_HUD_GEOMETRY.RETICLE_FUSE_ROW_Y_M,
-        width: VR_HUD_GEOMETRY.RETICLE_OPTION_WIDTH_M,
-        height: VR_HUD_GEOMETRY.RETICLE_OPTION_HEIGHT_M,
-        borderColor: VR_HUD_COLORS.VOLUME_BAR_INACTIVE,
-        fontSizePx: 30,
-      });
-      const fuseNormalBtn = createHudCompactButton({
-        id: VR_HUD_ELEMENT_IDS.RETICLE_FUSE_NORMAL_BTN,
-        action: "reticle-fuse-normal",
-        label: VR_HUD_DICTIONARY.RETICLE_FUSE_NORMAL_LABEL,
-        arcOffsetX: VR_HUD_GEOMETRY.RETICLE_OPTION_X_M[1],
-        yPos: VR_HUD_GEOMETRY.RETICLE_FUSE_ROW_Y_M,
-        width: VR_HUD_GEOMETRY.RETICLE_OPTION_WIDTH_M,
-        height: VR_HUD_GEOMETRY.RETICLE_OPTION_HEIGHT_M,
-        borderColor: VR_HUD_COLORS.ACCENT_TURQUESA,
-        fontSizePx: 30,
-      });
-      const fuseSlowBtn = createHudCompactButton({
-        id: VR_HUD_ELEMENT_IDS.RETICLE_FUSE_SLOW_BTN,
-        action: "reticle-fuse-slow",
-        label: VR_HUD_DICTIONARY.RETICLE_FUSE_SLOW_LABEL,
-        arcOffsetX: VR_HUD_GEOMETRY.RETICLE_OPTION_X_M[2],
-        yPos: VR_HUD_GEOMETRY.RETICLE_FUSE_ROW_Y_M,
-        width: VR_HUD_GEOMETRY.RETICLE_OPTION_WIDTH_M,
-        height: VR_HUD_GEOMETRY.RETICLE_OPTION_HEIGHT_M,
-        borderColor: VR_HUD_COLORS.VOLUME_BAR_INACTIVE,
-        fontSizePx: 30,
-      });
-
-      const idleToggleBtn = createHudCompactButton({
-        id: VR_HUD_ELEMENT_IDS.RETICLE_IDLE_TOGGLE_BTN,
-        action: "reticle-idle-toggle",
-        label: VR_HUD_DICTIONARY.RETICLE_IDLE_DIM_LABEL,
-        arcOffsetX: 0,
-        yPos: VR_HUD_GEOMETRY.RETICLE_IDLE_ROW_Y_M,
-        width: VR_HUD_GEOMETRY.RETICLE_IDLE_BTN_WIDTH_M,
-        height: VR_HUD_GEOMETRY.RETICLE_IDLE_BTN_HEIGHT_M,
-        borderColor: VR_HUD_COLORS.ACCENT_TURQUESA,
-        fontSizePx: 32,
-      });
-
-      reticleGroupEl.append(
-        sizeRowLabel,
-        sizeSmallBtn,
-        sizeNormalBtn,
-        sizeLargeBtn,
-        fuseRowLabel,
-        fuseFastBtn,
-        fuseNormalBtn,
-        fuseSlowBtn,
-        idleToggleBtn,
-      );
 
       const emitReticlePrefsUpdate = (): void => {
         getSharedSfxPlayer().play(SfxId.TOGGLE_CLICK);
@@ -1507,107 +1456,70 @@ export function createVrHologramHudComponentDefinition(
         );
       };
 
-      const sizeButtons: Record<ReticleSizePreset, HTMLElement> = {
-        SMALL: sizeSmallBtn,
-        NORMAL: sizeNormalBtn,
-        LARGE: sizeLargeBtn,
-      };
-      for (const [preset, btn] of Object.entries(sizeButtons) as Array<
-        [ReticleSizePreset, HTMLElement]
-      >) {
-        btn.addEventListener?.("click", (evt) => {
-          evt?.stopPropagation?.();
-          resolveReticlePrefs().setSizePreset(preset);
-          emitReticlePrefsUpdate();
-        });
-      }
+      const initialReticlePrefs = resolveReticlePrefs().getPreferences();
 
-      const fuseButtons: Record<ReticleFusePreset, HTMLElement> = {
-        FAST: fuseFastBtn,
-        NORMAL: fuseNormalBtn,
-        SLOW: fuseSlowBtn,
-      };
-      for (const [preset, btn] of Object.entries(fuseButtons) as Array<
-        [ReticleFusePreset, HTMLElement]
-      >) {
-        btn.addEventListener?.("click", (evt) => {
-          evt?.stopPropagation?.();
-          resolveReticlePrefs().setFusePreset(preset);
+      const fuseSlider = createHudBarSliderGroup({
+        groupId: VR_HUD_ELEMENT_IDS.RETICLE_FUSE_SLIDER_GROUP,
+        downId: VR_HUD_ELEMENT_IDS.RETICLE_FUSE_DOWN_BTN,
+        upId: VR_HUD_ELEMENT_IDS.RETICLE_FUSE_UP_BTN,
+        barIdPrefix: VR_HUD_ELEMENT_IDS.RETICLE_FUSE_BAR_PREFIX,
+        actionPrefix: "reticle-fuse",
+        yPos: VR_HUD_GEOMETRY.RETICLE_FUSE_Y_M,
+        accentColor: VR_HUD_COLORS.ACCENT_TURQUESA,
+        range: RETICLE_FUSE_RANGE,
+        initialValue: initialReticlePrefs.fuseTimeoutMs,
+        formatLabel: (ms) =>
+          `${VR_HUD_DICTIONARY.RETICLE_FUSE_LABEL}: ${(ms / 1000).toFixed(1)}${VR_HUD_DICTIONARY.SLIDER_SECONDS_SUFFIX}`,
+        onSelectValue: (ms) => {
+          resolveReticlePrefs().setFuseTimeoutMs(ms);
           emitReticlePrefsUpdate();
-        });
-      }
-
-      idleToggleBtn.addEventListener?.("click", (evt) => {
-        evt?.stopPropagation?.();
-        resolveReticlePrefs().toggleIdleBehavior();
-        emitReticlePrefsUpdate();
+        },
+        onStep: (delta) => {
+          const current = resolveReticlePrefs().getPreferences().fuseTimeoutMs;
+          const next = stepSteppedRangeValue(current, delta, RETICLE_FUSE_RANGE);
+          resolveReticlePrefs().setFuseTimeoutMs(next);
+          emitReticlePrefsUpdate();
+        },
       });
+
+      const sizeSlider = createHudBarSliderGroup({
+        groupId: VR_HUD_ELEMENT_IDS.RETICLE_SIZE_SLIDER_GROUP,
+        downId: VR_HUD_ELEMENT_IDS.RETICLE_SIZE_DOWN_BTN,
+        upId: VR_HUD_ELEMENT_IDS.RETICLE_SIZE_UP_BTN,
+        barIdPrefix: VR_HUD_ELEMENT_IDS.RETICLE_SIZE_BAR_PREFIX,
+        actionPrefix: "reticle-size",
+        yPos: VR_HUD_GEOMETRY.RETICLE_SIZE_Y_M,
+        accentColor: VR_HUD_COLORS.ACCENT_CEMPASUCHIL,
+        range: RETICLE_SIZE_RANGE,
+        initialValue: initialReticlePrefs.sizeMultiplier,
+        formatLabel: (mult) =>
+          `${VR_HUD_DICTIONARY.RETICLE_SIZE_LABEL}: ${Math.round(mult * 100)}${VR_HUD_DICTIONARY.SLIDER_PERCENT_SUFFIX}`,
+        onSelectValue: (mult) => {
+          resolveReticlePrefs().setSizeMultiplier(mult);
+          emitReticlePrefsUpdate();
+        },
+        onStep: (delta) => {
+          const current = resolveReticlePrefs().getPreferences().sizeMultiplier;
+          const next = stepSteppedRangeValue(current, delta, RETICLE_SIZE_RANGE);
+          resolveReticlePrefs().setSizeMultiplier(next);
+          emitReticlePrefsUpdate();
+        },
+      });
+
+      reticleGroupEl.append(fuseSlider.groupEl, sizeSlider.groupEl);
 
       this.unsubscribeReticlePrefs?.();
       this.unsubscribeReticlePrefs = resolveReticlePrefs().subscribe((prefs) => {
-        for (const [preset, btn] of Object.entries(sizeButtons) as Array<
-          [ReticleSizePreset, HTMLElement]
-        >) {
-          setCompactButtonSelected(
-            btn,
-            prefs.sizePreset === preset,
-            VR_HUD_COLORS.ACCENT_TURQUESA,
-          );
-        }
-        for (const [preset, btn] of Object.entries(fuseButtons) as Array<
-          [ReticleFusePreset, HTMLElement]
-        >) {
-          setCompactButtonSelected(
-            btn,
-            prefs.fusePreset === preset,
-            VR_HUD_COLORS.ACCENT_TURQUESA,
-          );
-        }
-        const isDimMode = prefs.idleBehavior === RETICLE_IDLE_BEHAVIOR.DIM;
-        setCompactButtonSelected(
-          idleToggleBtn,
-          isDimMode,
-          VR_HUD_COLORS.ACCENT_TURQUESA,
-          VR_HUD_COLORS.ACCENT_CEMPASUCHIL,
-        );
-        setCompactButtonLabel(
-          idleToggleBtn,
-          isDimMode
-            ? VR_HUD_DICTIONARY.RETICLE_IDLE_DIM_LABEL
-            : VR_HUD_DICTIONARY.RETICLE_IDLE_HIDE_LABEL,
-          32,
-        );
-      });
-
-      // Conditional Return to Lobby button (hidden when activeRoomId === LOBBY)
-      const returnLobbyBtn = createHudButtonEntity({
-        id: VR_HUD_ELEMENT_IDS.RETURN_LOBBY_BTN,
-        action: "return-lobby",
-        iconId: "lobby",
-        label: VR_HUD_DICTIONARY.RETURN_LOBBY_LABEL,
-        position: `0 -0.40 ${VR_HUD_GEOMETRY.RETURN_LOBBY_Z_M}`,
-        width: VR_HUD_GEOMETRY.LOBBY_BUTTON_WIDTH_M,
-        height: VR_HUD_GEOMETRY.LOBBY_BUTTON_HEIGHT_M,
-        backgroundColor: VR_HUD_COLORS.BUTTON_SURFACE,
-        borderColor: VR_HUD_COLORS.ACCENT_CEMPASUCHIL,
-        ownedTextures: this.ownedTextures ?? [],
-      });
-      this.returnLobbyBtnEl = returnLobbyBtn;
-      this.setRoomTitle(this.activeRoomId);
-
-      returnLobbyBtn.addEventListener?.("click", (evt) => {
-        evt?.stopPropagation?.();
-        this.dismiss();
-        if (this.callbacks.onReturnToLobby) {
-          this.callbacks.onReturnToLobby();
-        }
-        this.el.dispatchEvent?.(
-          new CustomEvent(VR_HUD_RETURN_LOBBY_EVENT, { bubbles: true }),
-        );
+        fuseSlider.updateVisual(prefs.fuseTimeoutMs);
+        sizeSlider.updateVisual(prefs.sizeMultiplier);
       });
 
       // Top-right circular dismiss medallion
-      const dismissArc = computeCurvedHudElementTransform(0.6, 0.4, 0.065);
+      const dismissArc = computeCurvedHudElementTransform(
+        VR_HUD_TYPOGRAPHY.DISMISS_ARC_X_M,
+        VR_HUD_TYPOGRAPHY.DISMISS_ARC_Y_M,
+        VR_HUD_TYPOGRAPHY.DISMISS_ARC_Z_M,
+      );
       const dismissBtn = document.createElement("a-entity");
       dismissBtn.setAttribute("id", VR_HUD_ELEMENT_IDS.DISMISS_BTN);
       dismissBtn.setAttribute("class", "cv-hud-control");
@@ -1619,10 +1531,12 @@ export function createVrHologramHudComponentDefinition(
         "geometry",
         `primitive: circle; radius: ${VR_HUD_GEOMETRY.DISMISS_RADIUS_M}; segments: ${VR_HUD_GEOMETRY.DISMISS_SEGMENTS}`,
       );
-      dismissBtn.setAttribute(
-        "material",
-        `shader: flat; color: ${VR_HUD_COLORS.ACCENT_COCHINILLA}`,
-      );
+      setHudSurfaceColors(dismissBtn, {
+        shader: "flat",
+        color: VR_HUD_COLORS.ACCENT_COCHINILLA,
+        hoverColor: VR_HUD_COLORS.ACCENT_COCHINILLA_HOVER,
+      });
+      bindHudHoverHighlight(dismissBtn);
 
       const dismissOuterRing = document.createElement("a-ring");
       dismissOuterRing.setAttribute(
@@ -1631,7 +1545,7 @@ export function createVrHologramHudComponentDefinition(
       );
       dismissOuterRing.setAttribute(
         "radius-outer",
-        String(VR_HUD_GEOMETRY.DISMISS_RADIUS_M + 0.01),
+        String(VR_HUD_GEOMETRY.DISMISS_RADIUS_M + 0.009),
       );
       dismissOuterRing.setAttribute(
         "segments-theta",
@@ -1641,18 +1555,16 @@ export function createVrHologramHudComponentDefinition(
       dismissOuterRing.setAttribute("color", VR_HUD_COLORS.ACCENT_CEMPASUCHIL);
       dismissOuterRing.setAttribute("material", "shader: flat");
 
-      const dismissLabel = createCanvasTextPlane({
+      const dismissLabel = createAspectMatchedTextPlane({
         value: VR_HUD_DICTIONARY.DISMISS_LABEL,
-        align: "center",
-        baseline: "middle",
         color: VR_HUD_COLORS.TEXT_BONE,
-        width: 0.12,
-        height: 0.12,
-        fontSizePx: 64,
+        width: VR_HUD_TYPOGRAPHY.DISMISS_GLYPH_SIZE_M,
+        height: VR_HUD_TYPOGRAPHY.DISMISS_GLYPH_SIZE_M,
+        fontSizePx: VR_HUD_TYPOGRAPHY.DISMISS_GLYPH_FONT_PX,
         fontWeight: "700",
         canvasWidth: 128,
-        canvasHeight: 128,
-        maxLines: 1,
+        paddingX: 8,
+        paddingY: 8,
         position: "0 0 0.01",
       });
       dismissBtn.append(dismissOuterRing, dismissLabel);
@@ -1666,7 +1578,6 @@ export function createVrHologramHudComponentDefinition(
         backdrop,
         audioTabBtn,
         reticleTabBtn,
-        returnLobbyBtn,
         dismissBtn,
       ];
       this.audioInteractiveEls = [
@@ -1679,13 +1590,12 @@ export function createVrHologramHudComponentDefinition(
         effectsBars.upBtn,
       ];
       this.reticleInteractiveEls = [
-        sizeSmallBtn,
-        sizeNormalBtn,
-        sizeLargeBtn,
-        fuseFastBtn,
-        fuseNormalBtn,
-        fuseSlowBtn,
-        idleToggleBtn,
+        fuseSlider.downBtn,
+        ...fuseSlider.barEls,
+        fuseSlider.upBtn,
+        sizeSlider.downBtn,
+        ...sizeSlider.barEls,
+        sizeSlider.upBtn,
       ];
       this.interactiveEls = [
         ...this.sharedInteractiveEls,
@@ -1698,13 +1608,11 @@ export function createVrHologramHudComponentDefinition(
         bottomFajaTrim,
         leftRail,
         rightRail,
-        roomChip,
         audioTabBtn,
         reticleTabBtn,
         tabTrackDivider,
         audioGroupEl,
         reticleGroupEl,
-        returnLobbyBtn,
         dismissBtn,
       );
       applyActiveTabState(this, "AUDIO");
@@ -1752,35 +1660,6 @@ export function createVrHologramHudComponentDefinition(
       roomId: RoomId,
     ) {
       this.activeRoomId = roomId;
-      const roomDef =
-        ROOM_DEFINITIONS[roomId] ?? ROOM_DEFINITIONS[DEFAULT_ROOM_ID];
-      const accentColor =
-        ROOM_PORTAL_ACCENTS[roomId] ?? VR_HUD_COLORS.ACCENT_CEMPASUCHIL;
-      if (this.roomChipEl) {
-        setCanvasTextElement(this.roomChipEl, {
-          mode: "label",
-          value: roomDef.title,
-          color: accentColor,
-          align: "center",
-          baseline: "middle",
-          fontSizePx: 46,
-          fontWeight: "700",
-          canvasWidth: 1024,
-          canvasHeight: 128,
-          maxLines: 1,
-        });
-      }
-      if (this.returnLobbyBtnEl) {
-        const showReturnLobby = roomId !== RoomId.LOBBY;
-        this.returnLobbyBtnEl.setAttribute(
-          "visible",
-          showReturnLobby ? "true" : "false",
-        );
-        setElementClickable(
-          this.returnLobbyBtnEl,
-          this.isOpen && showReturnLobby,
-        );
-      }
     },
 
     setSoundEnabled: function (
@@ -1801,7 +1680,6 @@ export function createVrHologramHudComponentDefinition(
       clearPendingHudDismiss(this);
       this.hudEpoch = (this.hudEpoch ?? 0) + 1;
 
-      // Abort any active exhibit inspection to avoid spatial overlap
       getSharedInspectionController().abortActiveInspection();
 
       const resolvedPose =
@@ -1956,7 +1834,6 @@ export function createVrHologramHudComponentDefinition(
       this.lastTransform = null;
       this.isOpen = false;
       this.roomChipEl = null;
-      this.returnLobbyBtnEl = null;
       this.soundBtnEl = null;
       this.audioGroupEl = null;
       this.reticleGroupEl = null;

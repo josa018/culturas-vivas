@@ -204,6 +204,27 @@ describe("Media Catalog & Admin Media CMS API", () => {
     );
     expect(badSlotMock.getStatus()).toBe(400);
 
+    // Non-editable static Vestibule stands (LOBBY, BIENVENIDA) & (LOBBY, NAYARIT)
+    for (const staticStandId of [StandId.BIENVENIDA, StandId.NAYARIT]) {
+      const staticMock = createMockResponse();
+      await presign(
+        {
+          method: "POST",
+          headers: { authorization: authHeader },
+          body: {
+            roomId: RoomId.LOBBY,
+            standId: staticStandId,
+            mediaKind: "IMAGE_2D",
+            mimeType: "image/webp",
+            fileSizeBytes: 25000,
+          },
+        },
+        staticMock.res,
+      );
+      expect(staticMock.getStatus()).toBe(400);
+    }
+    expect(storageProvider.createPresignedUpload).not.toHaveBeenCalled();
+
     // Valid upload under remaining quota
     const validMock = createMockResponse();
     await presign(
@@ -233,6 +254,32 @@ describe("Media Catalog & Admin Media CMS API", () => {
     expect(body.poster?.key).toMatch(/^rooms\/wixarika\/arte\/.+-poster\.webp$/);
     expect(body.storageUsageBytes).toBe(8_580_000_000);
     expect(body.maxStorageBytes).toBe(MEDIA_STORAGE_LIMITS.MAX_TOTAL_BYTES);
+
+    // Direct POST /api/admin/media also rejects static Vestibule stands
+    const adminMedia = createAdminMediaHandler({
+      resolveDb: () => db,
+      resolveStorage: () => storageProvider,
+    });
+    const postStaticMock = createMockResponse();
+    await adminMedia(
+      {
+        method: "POST",
+        headers: { authorization: authHeader },
+        body: {
+          roomId: RoomId.LOBBY,
+          standId: StandId.BIENVENIDA,
+          mediaKind: "IMAGE_2D",
+          title: "Intent",
+          creatorName: "",
+          description: "",
+          mediaKey: "rooms/lobby/bienvenida/x.webp",
+          mimeType: "image/webp",
+          fileSizeBytes: 2048,
+        },
+      },
+      postStaticMock.res,
+    );
+    expect(postStaticMock.getStatus()).toBe(400);
   });
 
   it("supports POST create, GET /api/media sorting + Cache-Control, PATCH edit + reorder, and DELETE cleanup", async () => {
@@ -607,5 +654,260 @@ describe("Media Catalog & Admin Media CMS API", () => {
       downloadUrl: `${PUBLIC_BASE_URL}/rooms/wixarika/arte/dl-1.webp`,
       filename: "estambre-ceremonial.webp",
     });
+  });
+
+  it("validates PORTAL_COVER presign/upsert and counts room_portal_covers in combined storage quota", async () => {
+    const validation = await import("../../api/_media-validation");
+    const audioValidation = await import("../../api/_audio-validation");
+
+    const validateCoverPresign = (
+      validation as Record<string, unknown>
+    ).validatePortalCoverPresignRequest as (input: unknown) => {
+      ok: boolean;
+      status?: number;
+    };
+    const validateCoverUpsert = (
+      validation as Record<string, unknown>
+    ).validatePortalCoverUpsert as (input: unknown) => {
+      ok: boolean;
+      status?: number;
+    };
+
+    expect(typeof validateCoverPresign).toBe("function");
+    expect(typeof validateCoverUpsert).toBe("function");
+
+    expect(
+      validateCoverPresign({
+        roomId: RoomId.LOBBY,
+        mimeType: "image/webp",
+        fileSizeBytes: 120_000,
+      }),
+    ).toMatchObject({ ok: false, status: 400 });
+
+    expect(
+      validateCoverPresign({
+        roomId: RoomId.WIXARIKA,
+        mimeType: "image/gif",
+        fileSizeBytes: 120_000,
+      }),
+    ).toMatchObject({ ok: false, status: 400 });
+
+    expect(
+      validateCoverPresign({
+        roomId: RoomId.WIXARIKA,
+        mimeType: "image/webp",
+        fileSizeBytes: MEDIA_STORAGE_LIMITS.MAX_IMAGE_BYTES + 1,
+      }),
+    ).toMatchObject({ ok: false, status: 413 });
+
+    expect(
+      validateCoverPresign({
+        roomId: RoomId.WIXARIKA,
+        mimeType: "image/webp",
+        fileSizeBytes: 120_000,
+      }),
+    ).toMatchObject({ ok: true });
+
+    expect(
+      validateCoverUpsert({
+        roomId: RoomId.NAAYERI,
+        imageKey: "rooms/naayeri/wrong.webp",
+        mimeType: "image/webp",
+        fileSizeBytes: 120_000,
+      }),
+    ).toMatchObject({ ok: false, status: 400 });
+
+    expect(
+      validateCoverUpsert({
+        roomId: RoomId.NAAYERI,
+        imageKey: "portals/naayeri/cover-1.webp",
+        mimeType: "image/webp",
+        fileSizeBytes: 120_000,
+        width: 720,
+        height: 1476,
+      }),
+    ).toMatchObject({ ok: true });
+
+    await db.execute({
+      sql: `INSERT INTO room_portal_covers (
+              room_id, storage_provider, image_key, mime_type, file_size_bytes, width, height, updated_at
+            ) VALUES ('WIXARIKA', 'r2', 'portals/wixarika/heavy.webp', 'image/webp', 8580000000, 720, 1476, 1000)`,
+      args: [],
+    });
+    const combinedBytes = await audioValidation.fetchCombinedStorageUsageBytes(db);
+    expect(combinedBytes).toBe(8_580_000_000);
+  });
+
+  it("supports PORTAL_COVER presign, upsert with R2 replacement cleanup, GET hydration, and DELETE", async () => {
+    let seq = 0;
+    const presign = createPresignMediaHandler({
+      resolveDb: () => db,
+      resolveStorage: () => storageProvider,
+      generateId: () => `cover-${++seq}`,
+    });
+    const adminMedia = createAdminMediaHandler({
+      resolveDb: () => db,
+      resolveStorage: () => storageProvider,
+      resolvePublicBaseUrl: () => PUBLIC_BASE_URL,
+      now: () => ++clockMs,
+    });
+    const publicMedia = createMediaGetHandler({
+      resolveDb: () => db,
+      resolvePublicBaseUrl: () => PUBLIC_BASE_URL,
+    });
+
+    // Reject LOBBY portal cover presign
+    const lobbyPresign = createMockResponse();
+    await presign(
+      {
+        method: "POST",
+        headers: { authorization: authHeader },
+        body: {
+          assetKind: "PORTAL_COVER",
+          roomId: RoomId.LOBBY,
+          mimeType: "image/webp",
+          fileSizeBytes: 120_000,
+        },
+      },
+      lobbyPresign.res,
+    );
+    expect(lobbyPresign.getStatus()).toBe(400);
+
+    // Valid WIXARIKA presign
+    const okPresign = createMockResponse();
+    await presign(
+      {
+        method: "POST",
+        headers: { authorization: authHeader },
+        body: {
+          assetKind: "PORTAL_COVER",
+          roomId: RoomId.WIXARIKA,
+          mimeType: "image/webp",
+          fileSizeBytes: 120_000,
+        },
+      },
+      okPresign.res,
+    );
+    expect(okPresign.getStatus()).toBe(200);
+    expect(okPresign.getBody()).toMatchObject({
+      media: { key: "portals/wixarika/cover-1.webp" },
+    });
+
+    // First upsert
+    const create1 = createMockResponse();
+    await adminMedia(
+      {
+        method: "POST",
+        headers: { authorization: authHeader },
+        body: {
+          assetKind: "PORTAL_COVER",
+          roomId: RoomId.WIXARIKA,
+          imageKey: "portals/wixarika/cover-1.webp",
+          mimeType: "image/webp",
+          fileSizeBytes: 120_000,
+          width: 720,
+          height: 1476,
+        },
+      },
+      create1.res,
+    );
+    expect(create1.getStatus()).toBe(201);
+    expect(create1.getBody()).toMatchObject({
+      portalCover: {
+        roomId: RoomId.WIXARIKA,
+        imageUrl: `${PUBLIC_BASE_URL}/portals/wixarika/cover-1.webp`,
+        width: 720,
+        height: 1476,
+      },
+    });
+
+    // Replace upsert deletes previous R2 object
+    const create2 = createMockResponse();
+    await adminMedia(
+      {
+        method: "POST",
+        headers: { authorization: authHeader },
+        body: {
+          assetKind: "PORTAL_COVER",
+          roomId: RoomId.WIXARIKA,
+          imageKey: "portals/wixarika/cover-2.webp",
+          mimeType: "image/webp",
+          fileSizeBytes: 130_000,
+          width: 720,
+          height: 1476,
+        },
+      },
+      create2.res,
+    );
+    expect(create2.getStatus()).toBe(201);
+    expect(storageProvider.deletedKeys).toEqual([
+      "portals/wixarika/cover-1.webp",
+    ]);
+
+    // GET /api/media and GET /api/admin/media include portalCovers
+    const publicGet = createMockResponse();
+    await publicMedia({ method: "GET" }, publicGet.res);
+    expect(publicGet.getStatus()).toBe(200);
+    expect(publicGet.getBody()).toMatchObject({
+      portalCovers: [
+        {
+          roomId: RoomId.WIXARIKA,
+          imageUrl: `${PUBLIC_BASE_URL}/portals/wixarika/cover-2.webp`,
+          width: 720,
+          height: 1476,
+        },
+      ],
+      storageUsageBytes: 130_000,
+    });
+
+    const adminGet = createMockResponse();
+    await adminMedia(
+      { method: "GET", headers: { authorization: authHeader } },
+      adminGet.res,
+    );
+    expect(adminGet.getStatus()).toBe(200);
+    expect(adminGet.getBody()).toMatchObject({
+      portalCovers: [
+        {
+          roomId: RoomId.WIXARIKA,
+          imageUrl: `${PUBLIC_BASE_URL}/portals/wixarika/cover-2.webp`,
+        },
+      ],
+      storageUsageBytes: 130_000,
+    });
+
+    // Reject DELETE LOBBY portal cover
+    const badDel = createMockResponse();
+    await adminMedia(
+      {
+        method: "DELETE",
+        url: "/api/admin/media?portalRoomId=LOBBY",
+        headers: { authorization: authHeader },
+      },
+      badDel.res,
+    );
+    expect(badDel.getStatus()).toBe(400);
+
+    // Valid DELETE removes row + R2 object
+    const okDel = createMockResponse();
+    await adminMedia(
+      {
+        method: "DELETE",
+        url: "/api/admin/media?portalRoomId=WIXARIKA",
+        headers: { authorization: authHeader },
+      },
+      okDel.res,
+    );
+    expect(okDel.getStatus()).toBe(200);
+    expect(storageProvider.deletedKeys).toEqual([
+      "portals/wixarika/cover-1.webp",
+      "portals/wixarika/cover-2.webp",
+    ]);
+
+    const afterGet = createMockResponse();
+    await publicMedia({ method: "GET" }, afterGet.res);
+    expect((afterGet.getBody() as { portalCovers: unknown[] }).portalCovers).toEqual(
+      [],
+    );
   });
 });

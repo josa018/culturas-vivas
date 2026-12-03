@@ -5,10 +5,13 @@ import {
   type StandMediaType,
 } from "../experience/media-types";
 import {
-  DEFAULT_ROOM_ID,
+  CULTURE_ROOM_IDS,
+  MEDIA_DIRTY_VERSION_STORAGE_KEY,
+  PORTAL_COVER_ASSET_KIND,
   ROOM_CATALOG,
   RoomId,
   StandId,
+  isCultureRoom,
 } from "../shared/room-catalog";
 import { mapAdminErrorMessage } from "./admin-error-mapper";
 import {
@@ -34,6 +37,17 @@ export interface AdminMediaItemRecord extends StandMediaItem {
   readonly fileSizeBytes?: number;
 }
 
+export interface AdminPortalCoverRecord {
+  readonly roomId: RoomId;
+  readonly imageKey: string;
+  readonly imageUrl: string;
+  readonly mimeType: string;
+  readonly fileSizeBytes: number;
+  readonly width?: number;
+  readonly height?: number;
+  readonly updatedAt: number;
+}
+
 export type { UploadProgressState };
 
 export interface ItemSuccessFeedback {
@@ -43,6 +57,7 @@ export interface ItemSuccessFeedback {
 
 export interface AdminMediaState {
   readonly items: readonly AdminMediaItemRecord[];
+  readonly portalCovers: readonly AdminPortalCoverRecord[];
   readonly isLoading: boolean;
   readonly isUploading: boolean;
   readonly uploadProgress: UploadProgressState | null;
@@ -104,6 +119,13 @@ interface PresignResponsePayload {
 
 interface MediaCatalogResponsePayload {
   readonly items?: AdminMediaItemRecord[];
+  readonly portalCovers?: AdminPortalCoverRecord[];
+  readonly storageUsageBytes?: number;
+  readonly maxStorageBytes?: number;
+}
+
+interface PortalCoverUpsertResponsePayload {
+  readonly portalCover: AdminPortalCoverRecord;
   readonly storageUsageBytes?: number;
   readonly maxStorageBytes?: number;
 }
@@ -123,8 +145,11 @@ export type AdminMediaListener = (state: AdminMediaState) => void;
 
 const HTTP_STATUS_UNAUTHORIZED = 401;
 
+const DEFAULT_EDITABLE_MEDIA_ROOM_ID: RoomId =
+  CULTURE_ROOM_IDS[0] ?? RoomId.WIXARIKA;
+
 function getDefaultStandForRoom(roomId: RoomId): StandId {
-  return ROOM_CATALOG[roomId].stands[0]?.standId ?? StandId.BIENVENIDA;
+  return ROOM_CATALOG[roomId].stands[0]?.standId ?? StandId.COSMOVISION;
 }
 
 export class AdminMediaStore {
@@ -138,14 +163,15 @@ export class AdminMediaStore {
 
   private state: AdminMediaState = {
     items: [],
+    portalCovers: [],
     isLoading: false,
     isUploading: false,
     uploadProgress: null,
     error: null,
     successMessage: null,
     itemSuccess: null,
-    selectedRoomId: DEFAULT_ROOM_ID,
-    selectedStandId: getDefaultStandForRoom(DEFAULT_ROOM_ID),
+    selectedRoomId: DEFAULT_EDITABLE_MEDIA_ROOM_ID,
+    selectedStandId: getDefaultStandForRoom(DEFAULT_EDITABLE_MEDIA_ROOM_ID),
     storageUsageBytes: 0,
     maxStorageBytes: ADMIN_MEDIA_LIMITS.MAX_TOTAL_BYTES,
   };
@@ -172,6 +198,9 @@ export class AdminMediaStore {
   }
 
   public setSelection(roomId: RoomId, standId?: StandId): void {
+    if (!isCultureRoom(roomId)) {
+      return;
+    }
     const validStandIds = ROOM_CATALOG[roomId].stands.map((s) => s.standId);
     const resolvedStandId =
       standId && validStandIds.includes(standId)
@@ -213,6 +242,9 @@ export class AdminMediaStore {
       );
       this.updateState({
         items: Array.isArray(payload.items) ? payload.items : [],
+        portalCovers: Array.isArray(payload.portalCovers)
+          ? payload.portalCovers
+          : [],
         storageUsageBytes: payload.storageUsageBytes ?? 0,
         maxStorageBytes:
           payload.maxStorageBytes ?? ADMIN_MEDIA_LIMITS.MAX_TOTAL_BYTES,
@@ -355,6 +387,7 @@ export class AdminMediaStore {
           headers,
         );
 
+        this.markCatalogDirty();
         this.updateState({
           items: [...this.state.items, created.item],
           storageUsageBytes:
@@ -414,6 +447,7 @@ export class AdminMediaStore {
         headers,
       );
 
+      this.markCatalogDirty();
       this.updateState({
         items: [...this.state.items, created.item],
         storageUsageBytes:
@@ -514,6 +548,7 @@ export class AdminMediaStore {
         headers,
       );
 
+      this.markCatalogDirty();
       this.updateState({
         items: this.state.items.map((item) =>
           item.id === id && response?.item ? response.item : item,
@@ -547,6 +582,7 @@ export class AdminMediaStore {
         headers,
       );
       if (response?.item) {
+        this.markCatalogDirty();
         this.updateState({
           items: this.state.items.map((item) =>
             item.id === input.id ? response.item : item,
@@ -606,6 +642,7 @@ export class AdminMediaStore {
         headers,
       );
       const orderLookup = new Map(orderedIds.map((id, idx) => [id, idx]));
+      this.markCatalogDirty();
       this.updateState({
         items: this.state.items.map((item) => {
           if (item.roomId === roomId && item.standId === standId) {
@@ -635,6 +672,7 @@ export class AdminMediaStore {
         `${ADMIN_MEDIA_ENDPOINTS.MEDIA}?id=${encodeURIComponent(id)}`,
         headers,
       );
+      this.markCatalogDirty();
       this.updateState({
         items: this.state.items.filter((item) => item.id !== id),
         storageUsageBytes:
@@ -671,6 +709,147 @@ export class AdminMediaStore {
       });
     } catch (error) {
       this.handleApiError(error, ADMIN_UI_TEXT.MEDIA_ERROR_DOWNLOAD);
+    }
+  }
+
+  public async uploadPortalCover(roomId: RoomId, file: Blob): Promise<void> {
+    if (!isCultureRoom(roomId)) {
+      return;
+    }
+    const headers = this.buildAuthHeaders();
+    if (!headers || !this.fetcher.putBinary) {
+      return;
+    }
+
+    this.updateState({
+      isUploading: true,
+      uploadProgress: {
+        percent: 5,
+        stageLabel: ADMIN_UI_TEXT.UPLOAD_STAGE_PREPARING,
+      },
+      error: null,
+      successMessage: null,
+    });
+    const emitUploadPercent = (rawPercent: number) => {
+      const scaled = Math.min(
+        95,
+        Math.max(10, Math.round(10 + (rawPercent * 85) / 100)),
+      );
+      this.updateState({
+        uploadProgress: {
+          percent: scaled,
+          stageLabel: ADMIN_UI_TEXT.UPLOAD_STAGE_UPLOADING,
+        },
+      });
+    };
+
+    try {
+      const optimized =
+        typeof this.processor.optimizePortalCoverImage === "function"
+          ? await this.processor.optimizePortalCoverImage(file)
+          : await this.processor.optimizeImage(file);
+
+      const presign = await this.fetcher.post<PresignResponsePayload>(
+        ADMIN_MEDIA_ENDPOINTS.PRESIGN,
+        {
+          assetKind: PORTAL_COVER_ASSET_KIND,
+          roomId,
+          mimeType: optimized.mimeType,
+          fileSizeBytes: optimized.blob.size,
+        },
+        headers,
+      );
+
+      emitUploadPercent(0);
+      await this.fetcher.putBinary(
+        presign.media.uploadUrl,
+        optimized.blob,
+        presign.media.headers,
+        (progress) => emitUploadPercent(progress.percent),
+      );
+
+      this.updateState({
+        uploadProgress: {
+          percent: 96,
+          stageLabel: ADMIN_UI_TEXT.UPLOAD_STAGE_SAVING,
+        },
+      });
+      const saved = await this.fetcher.post<PortalCoverUpsertResponsePayload>(
+        ADMIN_MEDIA_ENDPOINTS.MEDIA,
+        {
+          assetKind: PORTAL_COVER_ASSET_KIND,
+          roomId,
+          imageKey: presign.media.key,
+          mimeType: optimized.mimeType,
+          fileSizeBytes: optimized.blob.size,
+          width: optimized.width,
+          height: optimized.height,
+        },
+        headers,
+      );
+
+      const remaining = this.state.portalCovers.filter(
+        (cover) => cover.roomId !== roomId,
+      );
+      this.markCatalogDirty();
+      this.updateState({
+        portalCovers: [...remaining, saved.portalCover],
+        storageUsageBytes:
+          saved.storageUsageBytes ?? this.state.storageUsageBytes,
+        maxStorageBytes: saved.maxStorageBytes ?? this.state.maxStorageBytes,
+        isUploading: false,
+        uploadProgress: null,
+        successMessage: ADMIN_UI_TEXT.PORTAL_COVER_SUCCESS_UPLOAD,
+      });
+    } catch (error) {
+      this.handleApiError(error, "No se pudo subir la portada del portal.", {
+        isUploading: false,
+        uploadProgress: null,
+      });
+    }
+  }
+
+  public async deletePortalCover(roomId: RoomId): Promise<void> {
+    if (!isCultureRoom(roomId)) {
+      return;
+    }
+    const headers = this.buildAuthHeaders();
+    if (!headers || !this.fetcher.delete) {
+      return;
+    }
+
+    try {
+      const response = await this.fetcher.delete<MediaDeleteResponsePayload>(
+        `${ADMIN_MEDIA_ENDPOINTS.MEDIA}?portalRoomId=${encodeURIComponent(roomId)}`,
+        headers,
+      );
+      this.markCatalogDirty();
+      this.updateState({
+        portalCovers: this.state.portalCovers.filter(
+          (cover) => cover.roomId !== roomId,
+        ),
+        storageUsageBytes:
+          response?.storageUsageBytes ?? this.state.storageUsageBytes,
+        maxStorageBytes:
+          response?.maxStorageBytes ?? this.state.maxStorageBytes,
+        error: null,
+        successMessage: ADMIN_UI_TEXT.PORTAL_COVER_SUCCESS_DELETE,
+      });
+    } catch (error) {
+      this.handleApiError(error, "No se pudo eliminar la portada del portal.");
+    }
+  }
+
+  private markCatalogDirty(): void {
+    try {
+      if (typeof globalThis.sessionStorage !== "undefined") {
+        globalThis.sessionStorage.setItem(
+          MEDIA_DIRTY_VERSION_STORAGE_KEY,
+          String(Date.now()),
+        );
+      }
+    } catch {
+      // Storage may be disabled in private browsing contexts
     }
   }
 

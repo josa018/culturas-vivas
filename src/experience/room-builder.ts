@@ -4,12 +4,24 @@ import {
   EXHIBIT_DIMENSIONS,
   ExhibitMediaType,
   GLB_FALLBACK_COLORS,
+  PORTAL_COVER_VIGNETTE_TOKENS,
   ROOM_DEFINITIONS,
   ROOM_LAYOUT_TOKENS,
   STATION_ARCHITECTURE_TOKENS,
   type ExhibitItemConfig,
 } from "./constants";
 import type { RoomId, RoomStandSlotConfig } from "./types";
+import {
+  getStaticStandItems,
+  resolveStandItemMediaUrl,
+  RoomId as SharedRoomId,
+} from "../shared/room-catalog";
+import { PARTNER_LOGOS } from "../screens/constants";
+import {
+  createCultureRoomEntranceCanopyEntity,
+  createVestibulePartnerCanopyEntity,
+  createVestibulePortalsHeadingCanopyEntity,
+} from "./vestibule-canopy";
 import { createPortalEntity } from "./components/portal-waypoint";
 import { getSharedInspectionController } from "./components/inspectable";
 import { emptyRoomMediaProvider, type RoomMediaProvider, type StandMediaItem } from "./media-types";
@@ -23,7 +35,61 @@ import {
   createModelPedestalEntity,
   createStandPlinthEntity,
 } from "./station-architecture";
+import {
+  createVrMenuPedestalEntity,
+  setVrMenuPedestalViewMode,
+} from "./components/vr-menu-pedestal";
 import { disposeObject3DResources } from "./three-disposal";
+
+async function awaitPortalCoverTextures(
+  roomGroup: HTMLElement | null,
+  timeoutMs: number,
+): Promise<void> {
+  if (!roomGroup || typeof roomGroup.querySelectorAll !== "function") {
+    return;
+  }
+  const coverPlanes = Array.from(
+    roomGroup.querySelectorAll<HTMLElement>(".cv-portal-cover-image"),
+  ).filter((el) => {
+    const src = el.getAttribute("src");
+    if (!src || src.trim().length === 0) {
+      return false;
+    }
+    const mesh = (
+      el as unknown as {
+        getObject3D?: (name: string) => { material?: { map?: unknown } } | undefined;
+      }
+    ).getObject3D?.("mesh");
+    return !mesh?.material?.map;
+  });
+
+  if (coverPlanes.length === 0) {
+    return;
+  }
+
+  const waitMs = Math.min(timeoutMs, PORTAL_COVER_VIGNETTE_TOKENS.TEXTURE_WAIT_MAX_MS);
+  await Promise.all(
+    coverPlanes.map(
+      (plane) =>
+        new Promise<void>((resolve) => {
+          let settled = false;
+          const finish = (): void => {
+            if (settled) {
+              return;
+            }
+            settled = true;
+            clearTimeout(timer);
+            plane.removeEventListener("materialtextureloaded", finish);
+            plane.removeEventListener("materialtextureerror", finish);
+            resolve();
+          };
+          const timer = setTimeout(finish, waitMs);
+          plane.addEventListener("materialtextureloaded", finish, { once: true });
+          plane.addEventListener("materialtextureerror", finish, { once: true });
+        }),
+    ),
+  );
+}
 
 export class ExhibitRoomBuilder {
   public static readonly ROOM_CONTAINER_ID = "cv-prototype-room-group";
@@ -131,6 +197,7 @@ export class ExhibitRoomBuilder {
     });
 
     await roomGroupPromise;
+    await awaitPortalCoverTextures(roomGroup, resolvedTimeoutMs);
 
     if (typeof requestAnimationFrame === "function") {
       await new Promise<void>((resolve) => {
@@ -438,10 +505,20 @@ export class ExhibitRoomBuilder {
       ROOM_DEFINITIONS[roomId] ?? ROOM_DEFINITIONS[DEFAULT_ROOM_ID];
     this.activeRoomId = roomDef.id;
 
-    const standItemsBySlot = roomDef.stands.map((stand) => ({
-      stand,
-      items: mediaProvider.getStandItems(roomDef.id, stand.standId),
-    }));
+    const standItemsBySlot = roomDef.stands.map((stand) => {
+      const staticItems = getStaticStandItems(
+        roomDef.id,
+        stand.standId,
+        viewMode,
+      );
+      return {
+        stand,
+        items:
+          staticItems.length > 0
+            ? (staticItems as unknown as readonly StandMediaItem[])
+            : mediaProvider.getStandItems(roomDef.id, stand.standId),
+      };
+    });
 
     const standExhibits: ExhibitItemConfig[] = standItemsBySlot
       .filter(({ items }) => items.length > 0)
@@ -457,7 +534,7 @@ export class ExhibitRoomBuilder {
           galleryRotation: stand.rotation,
           autoRotate: false,
           rotationSpeed: 0,
-          mediaUrl: firstItem.mediaUrl,
+          mediaUrl: resolveStandItemMediaUrl(firstItem, viewMode),
           posterUrl: firstItem.posterUrl,
         };
       });
@@ -492,7 +569,25 @@ export class ExhibitRoomBuilder {
     }
 
     for (const portal of roomDef.portals) {
-      roomGroup.appendChild(createPortalEntity(portal, preset));
+      const coverImageUrl =
+        mediaProvider.getPortalCoverUrl?.(portal.targetRoomId) ?? null;
+      roomGroup.appendChild(
+        createPortalEntity({ ...portal, coverImageUrl }, preset),
+      );
+    }
+
+    if (roomDef.id === SharedRoomId.LOBBY) {
+      roomGroup.appendChild(
+        createVestibulePartnerCanopyEntity(PARTNER_LOGOS, preset),
+      );
+      roomGroup.appendChild(createVestibulePortalsHeadingCanopyEntity(preset));
+      roomGroup.appendChild(
+        createVrMenuPedestalEntity(roomDef.id, preset, viewMode),
+      );
+    } else {
+      roomGroup.appendChild(
+        createCultureRoomEntranceCanopyEntity(roomDef.title, preset),
+      );
     }
 
     roomGroup.addEventListener("model-loaded", () => {
@@ -530,6 +625,7 @@ export class ExhibitRoomBuilder {
 
       propagateViewMode("[cv-stereo-media]", "cv-stereo-media");
       propagateViewMode("[cv-media-stand]", "cv-media-stand");
+      setVrMenuPedestalViewMode(existing, viewMode);
       return existing as HTMLElement;
     }
 

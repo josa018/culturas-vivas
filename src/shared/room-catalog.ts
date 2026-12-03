@@ -30,6 +30,8 @@ export type StandId = (typeof StandId)[keyof typeof StandId];
 
 export const DEFAULT_ROOM_ID: RoomId = RoomId.LOBBY;
 
+export const MEDIA_DIRTY_VERSION_STORAGE_KEY = "cv_media_dirty_ts";
+
 export const CULTURE_ROOM_IDS: readonly RoomId[] = [
   RoomId.WIXARIKA,
   RoomId.NAAYERI,
@@ -55,7 +57,16 @@ export const ROOM_TITLES: Record<RoomId, string> = {
   [RoomId.WIXARIKA]: "Cultura Wixárika",
   [RoomId.NAAYERI]: "Cultura Náayeri",
   [RoomId.ODAM]: "Cultura O'dam",
-  [RoomId.MEXICANERO]: "Cultura Mexicanero",
+  [RoomId.MEXICANERO]: "Cultura Mexhikan",
+} as const;
+
+export type CultureRoomId = Exclude<RoomId, typeof RoomId.LOBBY>;
+
+export const CULTURE_PORTAL_TITLES: Record<CultureRoomId, string> = {
+  [RoomId.WIXARIKA]: "Wixárika",
+  [RoomId.NAAYERI]: "Náayeri",
+  [RoomId.ODAM]: "O'dam",
+  [RoomId.MEXICANERO]: "Mexhikan",
 } as const;
 
 export const STAND_LABELS: Record<StandId, string> = {
@@ -92,7 +103,7 @@ export const ROOM_LAYOUT_TOKENS = {
   MODEL_MAX_EXTENT_M: 0.72,
   MODEL_PEDESTAL_HEIGHT_M: 1.2,
   DEFAULT_MODEL_ROTATION_SPEED: 0.35,
-  PORTAL_RETURN_LABEL: "Volver al Lobby",
+  PORTAL_RETURN_LABEL: "Volver al Vestíbulo",
 } as const;
 
 export interface PolarVector3D {
@@ -254,28 +265,28 @@ export const ROOM_CATALOG: Record<RoomId, RoomCatalogEntry> = {
       {
         id: "portal-lobby-to-wixarika",
         targetRoomId: RoomId.WIXARIKA,
-        title: ROOM_TITLES[RoomId.WIXARIKA],
+        title: CULTURE_PORTAL_TITLES[RoomId.WIXARIKA],
         angleDeg: -54,
         accentColor: ROOM_PORTAL_ACCENTS[RoomId.WIXARIKA],
       },
       {
         id: "portal-lobby-to-naayeri",
         targetRoomId: RoomId.NAAYERI,
-        title: ROOM_TITLES[RoomId.NAAYERI],
+        title: CULTURE_PORTAL_TITLES[RoomId.NAAYERI],
         angleDeg: -18,
         accentColor: ROOM_PORTAL_ACCENTS[RoomId.NAAYERI],
       },
       {
         id: "portal-lobby-to-odam",
         targetRoomId: RoomId.ODAM,
-        title: ROOM_TITLES[RoomId.ODAM],
+        title: CULTURE_PORTAL_TITLES[RoomId.ODAM],
         angleDeg: 18,
         accentColor: ROOM_PORTAL_ACCENTS[RoomId.ODAM],
       },
       {
         id: "portal-lobby-to-mexicanero",
         targetRoomId: RoomId.MEXICANERO,
-        title: ROOM_TITLES[RoomId.MEXICANERO],
+        title: CULTURE_PORTAL_TITLES[RoomId.MEXICANERO],
         angleDeg: 54,
         accentColor: ROOM_PORTAL_ACCENTS[RoomId.MEXICANERO],
       },
@@ -333,4 +344,144 @@ export function getLobbyReturnTarget(): RoomId {
 
 export function isCultureRoom(roomId: RoomId): boolean {
   return roomId !== RoomId.LOBBY;
+}
+
+export const PORTAL_COVER_ASSET_KIND = "PORTAL_COVER" as const;
+
+export const PORTAL_COVER_DIMENSIONS = {
+  WIDTH_PX: 720,
+  HEIGHT_PX: 1476,
+} as const;
+
+export function buildPortalCoverKeyPrefix(roomId: RoomId): string {
+  return `portals/${roomId.toLowerCase()}/`;
+}
+
+export function isSafePortalCoverObjectKey(
+  key: string,
+  roomId: RoomId,
+): boolean {
+  if (key.includes("..") || key.startsWith("/")) {
+    return false;
+  }
+  return key.startsWith(buildPortalCoverKeyPrefix(roomId));
+}
+
+export type StandPresentationMode = "CAROUSEL" | "STATIC_SINGLE";
+export type StandViewMode = "vr" | "2d";
+
+export const VESTIBULE_STATIC_ASSETS = {
+  BIENVENIDA_VR: "/assets/vestibule/bienvenida-vr.webp",
+  BIENVENIDA_2D: "/assets/vestibule/bienvenida-2d.webp",
+  NAYARIT_CULTURES: "/assets/vestibule/pueblos-nayarit.webp",
+} as const;
+
+const VESTIBULE_STATIC_IMAGE_DIMENSIONS = {
+  WIDTH_PX: 1600,
+  HEIGHT_PX: 1014,
+} as const;
+
+export interface StaticVestibuleStandItem {
+  readonly id: string;
+  readonly roomId: RoomId;
+  readonly standId: StandId;
+  readonly mediaType: "IMAGE_2D";
+  readonly title: string;
+  readonly creatorName: string;
+  readonly description: string;
+  readonly mediaUrl: string;
+  readonly mediaUrlByViewMode?: Partial<Record<StandViewMode, string>>;
+  readonly presentationMode: StandPresentationMode;
+  readonly width: number;
+  readonly height: number;
+  readonly sortOrder: number;
+}
+
+function normalizeStandViewMode(viewMode: string | undefined): StandViewMode {
+  return viewMode?.toLowerCase() === "2d" ? "2d" : "vr";
+}
+
+/**
+ * Returns true only for cultural-room stands editable via the Admin CMS.
+ */
+export function isEditableMediaStand(roomId: string, standId: string): boolean {
+  return roomId !== RoomId.LOBBY && isValidRoomStand(roomId, standId);
+}
+
+/**
+ * Resolves the active media URL for a stand item according to the current view mode.
+ */
+export function resolveStandItemMediaUrl(
+  item: {
+    readonly mediaUrl: string;
+    readonly mediaUrlByViewMode?: Partial<Record<StandViewMode, string>>;
+  },
+  viewMode?: string,
+): string {
+  const mode = normalizeStandViewMode(viewMode);
+  return item.mediaUrlByViewMode?.[mode] ?? item.mediaUrl;
+}
+
+const STATIC_VESTIBULE_ITEMS: Partial<
+  Record<StandId, Omit<StaticVestibuleStandItem, "mediaUrl">>
+> = {
+  [StandId.BIENVENIDA]: {
+    id: "static-lobby-bienvenida",
+    roomId: RoomId.LOBBY,
+    standId: StandId.BIENVENIDA,
+    mediaType: "IMAGE_2D",
+    title: STAND_LABELS[StandId.BIENVENIDA],
+    creatorName: "",
+    description: "",
+    mediaUrlByViewMode: {
+      vr: VESTIBULE_STATIC_ASSETS.BIENVENIDA_VR,
+      "2d": VESTIBULE_STATIC_ASSETS.BIENVENIDA_2D,
+    },
+    presentationMode: "STATIC_SINGLE",
+    width: VESTIBULE_STATIC_IMAGE_DIMENSIONS.WIDTH_PX,
+    height: VESTIBULE_STATIC_IMAGE_DIMENSIONS.HEIGHT_PX,
+    sortOrder: 0,
+  },
+  [StandId.NAYARIT]: {
+    id: "static-lobby-nayarit",
+    roomId: RoomId.LOBBY,
+    standId: StandId.NAYARIT,
+    mediaType: "IMAGE_2D",
+    title: STAND_LABELS[StandId.NAYARIT],
+    creatorName: "",
+    description: "",
+    mediaUrlByViewMode: {
+      vr: VESTIBULE_STATIC_ASSETS.NAYARIT_CULTURES,
+      "2d": VESTIBULE_STATIC_ASSETS.NAYARIT_CULTURES,
+    },
+    presentationMode: "STATIC_SINGLE",
+    width: VESTIBULE_STATIC_IMAGE_DIMENSIONS.WIDTH_PX,
+    height: VESTIBULE_STATIC_IMAGE_DIMENSIONS.HEIGHT_PX,
+    sortOrder: 0,
+  },
+};
+
+/**
+ * Resolves immutable static single-image items for Vestibule stands.
+ */
+export function getStaticStandItems(
+  roomId: RoomId,
+  standId: StandId,
+  viewMode: string = "vr",
+): readonly StaticVestibuleStandItem[] {
+  if (roomId !== RoomId.LOBBY) {
+    return [];
+  }
+  const entry = STATIC_VESTIBULE_ITEMS[standId];
+  if (!entry) {
+    return [];
+  }
+  const mediaUrl = resolveStandItemMediaUrl(
+    {
+      mediaUrl: VESTIBULE_STATIC_ASSETS.NAYARIT_CULTURES,
+      mediaUrlByViewMode: entry.mediaUrlByViewMode,
+    },
+    viewMode,
+  );
+  return [{ ...entry, mediaUrl }];
 }

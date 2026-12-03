@@ -8,8 +8,11 @@ import {
   InspectionState,
   ROOM_DEFINITIONS,
   ROOM_PORTAL_ACCENTS,
+  ROOM_SIGNAGE_TOKENS,
+  VESTIBULE_CANOPY_TOKENS,
 } from "../../src/experience/constants";
-import { StandId } from "../../src/shared/room-catalog";
+import { PARTNER_LOGOS } from "../../src/screens/constants";
+import { StandId, VESTIBULE_STATIC_ASSETS } from "../../src/shared/room-catalog";
 import type { RoomMediaProvider, StandMediaItem } from "../../src/experience/media-types";
 import {
   getSharedVideoController,
@@ -376,5 +379,306 @@ describe("ExhibitRoomBuilder Lifecycle", () => {
     expect(inspection.getState()).toBe(InspectionState.IDLE);
     expect(inspection.getActiveExhibit()).toBeNull();
     expect(ExhibitRoomBuilder.getActiveRoomId()).toBe(DEFAULT_ROOM_ID);
+  });
+
+  it("mounts static Vestibule stands with mode-specific assets regardless of dynamic RoomMediaProvider overrides", () => {
+    const scene = document.createElement("a-scene");
+    const overridingProvider: RoomMediaProvider = {
+      getStandItems: () => [
+        {
+          id: "override-1",
+          roomId: RoomId.LOBBY,
+          standId: StandId.BIENVENIDA,
+          mediaType: ExhibitMediaType.IMAGE_2D,
+          title: "Override",
+          creatorName: "Admin",
+          description: "Should be ignored",
+          mediaUrl: "https://cdn.example.com/override.webp",
+          sortOrder: 0,
+        },
+      ],
+    };
+
+    const vrRoom = ExhibitRoomBuilder.mountRoom(
+      scene,
+      RoomId.LOBBY,
+      "vr",
+      overridingProvider,
+    );
+    const vrBienvenida = vrRoom.querySelector("#stand-lobby-bienvenida") as
+      | (HTMLElement & { standItems?: StandMediaItem[] })
+      | null;
+    const vrNayarit = vrRoom.querySelector("#stand-lobby-nayarit") as
+      | (HTMLElement & { standItems?: StandMediaItem[] })
+      | null;
+
+    expect(vrBienvenida?.standItems).toHaveLength(1);
+    expect(vrBienvenida?.standItems?.[0]?.presentationMode).toBe("STATIC_SINGLE");
+    expect(vrBienvenida?.standItems?.[0]?.mediaUrl).toBe(
+      VESTIBULE_STATIC_ASSETS.BIENVENIDA_VR,
+    );
+    expect(vrNayarit?.standItems).toHaveLength(1);
+    expect(vrNayarit?.standItems?.[0]?.mediaUrl).toBe(
+      VESTIBULE_STATIC_ASSETS.NAYARIT_CULTURES,
+    );
+
+    const touchRoom = ExhibitRoomBuilder.mountRoom(
+      scene,
+      RoomId.LOBBY,
+      "2d",
+      overridingProvider,
+    );
+    const touchBienvenida = touchRoom.querySelector("#stand-lobby-bienvenida") as
+      | (HTMLElement & { standItems?: StandMediaItem[] })
+      | null;
+    expect(touchBienvenida?.standItems?.[0]?.mediaUrl).toBe(
+      VESTIBULE_STATIC_ASSETS.BIENVENIDA_2D,
+    );
+  });
+
+  it("mounts non-clickable suspended institutional partner canopy overhead in LOBBY only and omits it in cultural rooms", () => {
+    const scene = document.createElement("a-scene");
+    const lobbyRoom = ExhibitRoomBuilder.mountRoom(scene, RoomId.LOBBY, "vr");
+
+    const canopy = lobbyRoom.querySelector("#cv-vestibule-partner-canopy");
+    expect(canopy).not.toBeNull();
+    expect(canopy?.getAttribute("position")).toBe(
+      `0 ${VESTIBULE_CANOPY_TOKENS.ELEVATION_Y_M} ${VESTIBULE_CANOPY_TOKENS.OFFSET_Z_M}`,
+    );
+    expect(VESTIBULE_CANOPY_TOKENS.OFFSET_Z_M).toBeGreaterThan(0);
+    expect(canopy?.classList.contains("clickable")).toBe(false);
+    expect(canopy?.querySelectorAll(".clickable")).toHaveLength(0);
+
+    const logoPlanes = Array.from(
+      canopy?.querySelectorAll(".cv-vestibule-partner-logo") ?? [],
+    );
+    expect(logoPlanes).toHaveLength(PARTNER_LOGOS.length);
+    const renderedSrcs = logoPlanes.map((el) => el.getAttribute("src"));
+    for (const partner of PARTNER_LOGOS) {
+      expect(renderedSrcs).toContain(partner.src);
+    }
+
+    const cecanPlane = canopy?.querySelector('[data-partner-id="cecan-nayarit"]');
+    const solonPlane = canopy?.querySelector('[data-partner-id="solon-arguello"]');
+    const ittepicPlane = canopy?.querySelector('[data-partner-id="ittepic"]');
+    const getPosX = (el: Element | null | undefined) =>
+      Number((el?.getAttribute("position") ?? "0 0 0").split(" ")[0]);
+    expect(getPosX(cecanPlane)).toBeLessThan(getPosX(solonPlane));
+    expect(getPosX(solonPlane)).toBeLessThan(getPosX(ittepicPlane));
+
+    const emblemHalo = canopy?.querySelector(".cv-vestibule-partner-emblem-halo");
+    expect(emblemHalo).not.toBeNull();
+    expect(VESTIBULE_CANOPY_TOKENS.EMBLEM_HALO_OPACITY).toBeLessThanOrEqual(0.3);
+
+    const wixarikaRoom = ExhibitRoomBuilder.mountRoom(scene, RoomId.WIXARIKA, "vr");
+    expect(wixarikaRoom.querySelector("#cv-vestibule-partner-canopy")).toBeNull();
+  });
+
+  it("mounts non-clickable 'Culturas Vivas de Nayarit' heading canopy overhead in LOBBY -Z portal arc only", () => {
+    const scene = document.createElement("a-scene");
+    const lobbyRoom = ExhibitRoomBuilder.mountRoom(scene, RoomId.LOBBY, "vr");
+
+    const portalsCanopy = lobbyRoom.querySelector("#cv-vestibule-portals-canopy");
+    expect(portalsCanopy).not.toBeNull();
+    const posParts = (portalsCanopy?.getAttribute("position") ?? "0 0 0")
+      .split(/\s+/)
+      .map(Number);
+    expect(posParts[1]).toBeGreaterThan(3.16);
+    expect(posParts[2]).toBeLessThan(0);
+    const rotParts = (portalsCanopy?.getAttribute("rotation") ?? "0 0 0")
+      .split(/\s+/)
+      .map(Number);
+    expect(rotParts[0]).toBeGreaterThan(0);
+    expect(rotParts[1]).toBe(0);
+    expect(portalsCanopy?.classList.contains("clickable")).toBe(false);
+    expect(portalsCanopy?.querySelectorAll(".clickable")).toHaveLength(0);
+
+    const headingText = portalsCanopy?.querySelector("[cv-canvas-text]");
+    expect(headingText).not.toBeNull();
+    expect(headingText?.getAttribute("value")).toBe("Culturas Vivas de Nayarit");
+    expect(ROOM_SIGNAGE_TOKENS.VESTIBULE_PORTALS.ELEVATION_Y_M).toBe(3.55);
+    expect(ROOM_SIGNAGE_TOKENS.VESTIBULE_PORTALS.HEIGHT_M).toBe(0.67);
+    expect(ROOM_SIGNAGE_TOKENS.VESTIBULE_PORTALS.FONT_SIZE_PX).toBe(91);
+    expect(ROOM_SIGNAGE_TOKENS.VESTIBULE_PORTALS.CANVAS_HEIGHT).toBe(268);
+
+    const wixarikaRoom = ExhibitRoomBuilder.mountRoom(scene, RoomId.WIXARIKA, "vr");
+    expect(wixarikaRoom.querySelector("#cv-vestibule-portals-canopy")).toBeNull();
+  });
+
+  it("mounts non-clickable room entrance confirmation canopy overhead in cultural rooms -Z sightline and omits in LOBBY", () => {
+    const scene = document.createElement("a-scene");
+    const lobbyRoom = ExhibitRoomBuilder.mountRoom(scene, RoomId.LOBBY, "vr");
+    expect(lobbyRoom.querySelector("#cv-room-entrance-canopy")).toBeNull();
+
+    for (const [roomId, expectedTitle] of [
+      [RoomId.WIXARIKA, "Cultura Wixárika"],
+      [RoomId.NAAYERI, "Cultura Náayeri"],
+      [RoomId.ODAM, "Cultura O'dam"],
+      [RoomId.MEXICANERO, "Cultura Mexhikan"],
+    ] as const) {
+      const cultureRoom = ExhibitRoomBuilder.mountRoom(scene, roomId, "vr");
+      const canopy = cultureRoom.querySelector("#cv-room-entrance-canopy");
+      expect(canopy).not.toBeNull();
+      expect(canopy?.getAttribute("position")).toBe("0 2.9 -2.25");
+      expect(canopy?.getAttribute("rotation")).toBe("30 0 0");
+      expect(ROOM_SIGNAGE_TOKENS.CULTURE_ENTRANCE.ELEVATION_Y_M).toBe(2.9);
+      expect(ROOM_SIGNAGE_TOKENS.CULTURE_ENTRANCE.HEIGHT_M).toBe(0.72);
+      expect(ROOM_SIGNAGE_TOKENS.CULTURE_ENTRANCE.FONT_SIZE_PX).toBe(91);
+      expect(ROOM_SIGNAGE_TOKENS.CULTURE_ENTRANCE.CANVAS_HEIGHT).toBe(268);
+      expect(ROOM_SIGNAGE_TOKENS.CULTURE_ENTRANCE.SUSPENSION_ROD_HEIGHT_M).toBe(1.4);
+      expect(canopy?.classList.contains("clickable")).toBe(false);
+      expect(canopy?.querySelectorAll(".clickable")).toHaveLength(0);
+      expect(canopy?.querySelector("[cv-canvas-text]")?.getAttribute("value")).toBe(
+        expectedTitle,
+      );
+      expect(
+        canopy?.querySelector("[cv-canvas-text]")?.getAttribute("cv-canvas-text"),
+      ).toContain("fontSizePx: 91");
+    }
+  });
+
+  it("wires RoomMediaProvider.getPortalCoverUrl into LOBBY portal entities", () => {
+    const scene = document.createElement("a-scene");
+    const mediaProvider: RoomMediaProvider = {
+      getStandItems: () => [],
+      getPortalCoverUrl: (roomId) =>
+        roomId === RoomId.WIXARIKA
+          ? "https://cdn.example.com/portals/wixarika.webp"
+          : null,
+    } as RoomMediaProvider & { getPortalCoverUrl: (r: RoomId) => string | null };
+
+    const lobbyRoom = ExhibitRoomBuilder.mountRoom(
+      scene,
+      RoomId.LOBBY,
+      "vr",
+      mediaProvider,
+    );
+
+    const wixarikaPortal = lobbyRoom.querySelector("#portal-lobby-to-wixarika");
+    const odamPortal = lobbyRoom.querySelector("#portal-lobby-to-odam");
+    expect(
+      wixarikaPortal?.querySelector(".cv-portal-cover-image")?.getAttribute("src"),
+    ).toBe("https://cdn.example.com/portals/wixarika.webp");
+    expect(odamPortal?.querySelector(".cv-portal-cover-image")).toBeNull();
+  });
+
+  it("waitForRoomReady awaits portal cover materialtextureloaded before resolving", async () => {
+    (globalThis as unknown as { AFRAME: unknown }).AFRAME = {};
+    const roomGroup = document.createElement("a-entity") as HTMLElement & {
+      hasLoaded: boolean;
+    };
+    roomGroup.hasLoaded = true;
+
+    const coverPlane = document.createElement("a-plane");
+    coverPlane.setAttribute("class", "cv-portal-cover-image");
+    coverPlane.setAttribute("src", "https://cdn.example.com/portals/wixarika.webp");
+    roomGroup.appendChild(coverPlane);
+
+    let resolved = false;
+    const readyPromise = ExhibitRoomBuilder.waitForRoomReady(roomGroup, null, 2000).then(
+      (res) => {
+        resolved = true;
+        return res;
+      },
+    );
+
+    await vi.advanceTimersByTimeAsync(100);
+    expect(resolved).toBe(false);
+
+    coverPlane.dispatchEvent(new Event("materialtextureloaded"));
+    await vi.runAllTimersAsync();
+    expect(await readyPromise).toBe(true);
+    expect(resolved).toBe(true);
+  });
+
+  it("mounts physical VR menu pedestal in LOBBY ahead of initial spawn and in cultural rooms beside return portal synced to viewMode", async () => {
+    const { ROOM_LAYOUT_TOKENS, VR_MENU_PEDESTAL_TOKENS } = await import(
+      "../../src/experience/constants"
+    );
+    const {
+      resolveVrMenuPedestalPlacement,
+      VR_MENU_PEDESTAL_ACTIVATED_EVENT,
+      createVrMenuPedestalComponentDefinition,
+    } = await import("../../src/experience/components/vr-menu-pedestal");
+
+    expect(VR_MENU_PEDESTAL_TOKENS.LOBBY_RADIUS_M).toBe(
+      ROOM_LAYOUT_TOKENS.RING_RADIUS_M,
+    );
+    expect(resolveVrMenuPedestalPlacement(RoomId.LOBBY)).toEqual({
+      position: { x: 0, y: 0, z: ROOM_LAYOUT_TOKENS.RING_RADIUS_M },
+      rotation: { x: 0, y: 180, z: 0 },
+    });
+
+    const scene = document.createElement("a-scene");
+    const lobbyVr = ExhibitRoomBuilder.mountRoom(scene, RoomId.LOBBY, "vr");
+    const lobbyPedestal = lobbyVr.querySelector(
+      `#${VR_MENU_PEDESTAL_TOKENS.CONTAINER_ID}`,
+    );
+    const lobbyBtn = lobbyVr.querySelector(
+      `#${VR_MENU_PEDESTAL_TOKENS.BUTTON_ID}`,
+    );
+    expect(lobbyPedestal).not.toBeNull();
+    expect(lobbyPedestal?.getAttribute("visible")).toBe("true");
+    expect(lobbyPedestal?.getAttribute("position")).toBe(
+      `0 0 ${VR_MENU_PEDESTAL_TOKENS.LOBBY_RADIUS_M}`,
+    );
+    expect(lobbyBtn?.classList.contains("clickable")).toBe(true);
+    expect(lobbyBtn?.getAttribute("material")).not.toContain("opacity:");
+    expect(lobbyBtn?.getAttribute("material")).toContain("emissive:");
+    const lobbyLabel = lobbyBtn?.querySelector("[cv-canvas-text]");
+    expect(lobbyLabel?.getAttribute("value")).toBe("Ajustes");
+    expect(lobbyLabel?.getAttribute("material")).toContain("depthWrite: false");
+
+    // Pedestal blocks and contact shadow are removed, leaving only the enlarged floating button
+    expect(lobbyPedestal?.querySelector(".cv-vr-menu-pedestal-base")).toBeNull();
+    expect(lobbyPedestal?.querySelector(".cv-vr-menu-pedestal-shaft")).toBeNull();
+    expect(lobbyPedestal?.querySelector(".cv-vr-menu-pedestal-cap")).toBeNull();
+    expect(lobbyPedestal?.querySelector(".cv-vr-menu-pedestal-riser")).toBeNull();
+    expect(lobbyPedestal?.querySelector(".cv-contact-shadow")).toBeNull();
+    expect(VR_MENU_PEDESTAL_TOKENS.BUTTON_WIDTH_M).toBeGreaterThanOrEqual(0.6);
+    expect(VR_MENU_PEDESTAL_TOKENS.BUTTON_HEIGHT_M).toBeGreaterThanOrEqual(0.26);
+
+    // Component click on Lobby pedestal button emits VR_MENU_PEDESTAL_ACTIVATED_EVENT
+    const def = createVrMenuPedestalComponentDefinition();
+    const compInstance = Object.create(def);
+    compInstance.el = lobbyBtn as HTMLElement;
+    compInstance.init();
+    const basePedestalMat = lobbyBtn?.getAttribute("material") ?? "";
+    lobbyBtn?.dispatchEvent(new MouseEvent("mouseenter", { bubbles: true }));
+    expect(lobbyBtn?.getAttribute("material")).not.toBe(basePedestalMat);
+    lobbyBtn?.dispatchEvent(new MouseEvent("mouseleave", { bubbles: true }));
+    expect(lobbyBtn?.getAttribute("material")).toBe(basePedestalMat);
+    let activatedCount = 0;
+    lobbyVr.addEventListener(VR_MENU_PEDESTAL_ACTIVATED_EVENT, () => {
+      activatedCount += 1;
+    });
+    lobbyBtn?.dispatchEvent(new MouseEvent("click", { bubbles: true }));
+    expect(activatedCount).toBe(1);
+    compInstance.remove();
+
+    // Cultural rooms omit the 3D physical Ajustes pedestal completely
+    for (const cultureRoomId of [
+      RoomId.WIXARIKA,
+      RoomId.NAAYERI,
+      RoomId.ODAM,
+      RoomId.MEXICANERO,
+    ]) {
+      const cultureVr = ExhibitRoomBuilder.mountRoom(scene, cultureRoomId, "vr");
+      expect(
+        cultureVr.querySelector(`#${VR_MENU_PEDESTAL_TOKENS.CONTAINER_ID}`),
+      ).toBeNull();
+      expect(
+        cultureVr.querySelector(`#${VR_MENU_PEDESTAL_TOKENS.BUTTON_ID}`),
+      ).toBeNull();
+    }
+
+    // 2D mode hides pedestal and removes .clickable
+    const lobby2d = ExhibitRoomBuilder.mountRoom(scene, RoomId.LOBBY, "2d");
+    const pedestal2d = lobby2d.querySelector(
+      `#${VR_MENU_PEDESTAL_TOKENS.CONTAINER_ID}`,
+    );
+    const btn2d = lobby2d.querySelector(`#${VR_MENU_PEDESTAL_TOKENS.BUTTON_ID}`);
+    expect(pedestal2d?.getAttribute("visible")).toBe("false");
+    expect(btn2d?.classList.contains("clickable")).toBe(false);
   });
 });

@@ -1,5 +1,8 @@
 import {
-  isValidRoomStand,
+  isCultureRoom,
+  isEditableMediaStand,
+  isSafePortalCoverObjectKey,
+  isValidRoomId,
   type RoomId,
   type StandId,
 } from "../src/shared/room-catalog.js";
@@ -201,7 +204,7 @@ export function validatePosterPresignRequest(
   if (
     typeof input.roomId !== "string" ||
     typeof input.standId !== "string" ||
-    !isValidRoomStand(input.roomId, input.standId)
+    !isEditableMediaStand(input.roomId, input.standId)
   ) {
     return {
       ok: false,
@@ -249,7 +252,7 @@ export function validatePresignRequest(
   if (
     typeof input.roomId !== "string" ||
     typeof input.standId !== "string" ||
-    !isValidRoomStand(input.roomId, input.standId)
+    !isEditableMediaStand(input.roomId, input.standId)
   ) {
     return {
       ok: false,
@@ -345,7 +348,7 @@ export function validateMediaRecordCreate(
   if (
     typeof input.roomId !== "string" ||
     typeof input.standId !== "string" ||
-    !isValidRoomStand(input.roomId, input.standId)
+    !isEditableMediaStand(input.roomId, input.standId)
   ) {
     return {
       ok: false,
@@ -474,6 +477,141 @@ export function validateMediaRecordCreate(
       description,
       mediaKey,
       posterKey,
+      mimeType: input.mimeType,
+      fileSizeBytes: input.fileSizeBytes,
+      width: parseOptionalDimension(input.width),
+      height: parseOptionalDimension(input.height),
+    },
+  };
+}
+
+export interface PortalCoverPresignRequestInput {
+  readonly roomId: unknown;
+  readonly mimeType: unknown;
+  readonly fileSizeBytes: unknown;
+}
+
+export interface ValidatedPortalCoverPresignRequest {
+  readonly roomId: RoomId;
+  readonly mimeType: string;
+  readonly fileSizeBytes: number;
+}
+
+export interface PortalCoverUpsertInput {
+  readonly roomId: unknown;
+  readonly imageKey: unknown;
+  readonly mimeType: unknown;
+  readonly fileSizeBytes: unknown;
+  readonly width?: unknown;
+  readonly height?: unknown;
+}
+
+export interface ValidatedPortalCoverUpsert {
+  readonly roomId: RoomId;
+  readonly imageKey: string;
+  readonly mimeType: string;
+  readonly fileSizeBytes: number;
+  readonly width: number | null;
+  readonly height: number | null;
+}
+
+export function validatePortalCoverPresignRequest(
+  input: PortalCoverPresignRequestInput,
+): ValidationResult<ValidatedPortalCoverPresignRequest> {
+  if (
+    typeof input.roomId !== "string" ||
+    !isValidRoomId(input.roomId) ||
+    !isCultureRoom(input.roomId)
+  ) {
+    return {
+      ok: false,
+      status: 400,
+      error: "Portal cover requires a valid cultural roomId.",
+    };
+  }
+  if (!isAllowedImageMime(input.mimeType)) {
+    return {
+      ok: false,
+      status: 400,
+      error:
+        "Unsupported image MIME type. Allowed: image/webp, image/jpeg, image/png.",
+    };
+  }
+  if (!isPositiveInteger(input.fileSizeBytes)) {
+    return {
+      ok: false,
+      status: 400,
+      error: "fileSizeBytes must be a positive integer.",
+    };
+  }
+  if (input.fileSizeBytes > MEDIA_STORAGE_LIMITS.MAX_IMAGE_BYTES) {
+    return {
+      ok: false,
+      status: 413,
+      error: "Image exceeds maximum 5 MiB limit.",
+    };
+  }
+  return {
+    ok: true,
+    value: {
+      roomId: input.roomId,
+      mimeType: input.mimeType,
+      fileSizeBytes: input.fileSizeBytes,
+    },
+  };
+}
+
+export function validatePortalCoverUpsert(
+  input: PortalCoverUpsertInput,
+): ValidationResult<ValidatedPortalCoverUpsert> {
+  if (
+    typeof input.roomId !== "string" ||
+    !isValidRoomId(input.roomId) ||
+    !isCultureRoom(input.roomId)
+  ) {
+    return {
+      ok: false,
+      status: 400,
+      error: "Portal cover requires a valid cultural roomId.",
+    };
+  }
+  if (
+    typeof input.imageKey !== "string" ||
+    !isSafePortalCoverObjectKey(input.imageKey.trim(), input.roomId)
+  ) {
+    return {
+      ok: false,
+      status: 400,
+      error: "imageKey does not match the target cultural portal prefix.",
+    };
+  }
+  if (!isAllowedImageMime(input.mimeType)) {
+    return {
+      ok: false,
+      status: 400,
+      error:
+        "Unsupported image MIME type. Allowed: image/webp, image/jpeg, image/png.",
+    };
+  }
+  if (!isPositiveInteger(input.fileSizeBytes)) {
+    return {
+      ok: false,
+      status: 400,
+      error: "fileSizeBytes must be a positive integer.",
+    };
+  }
+  if (input.fileSizeBytes > MEDIA_STORAGE_LIMITS.MAX_IMAGE_BYTES) {
+    return {
+      ok: false,
+      status: 413,
+      error: "Image exceeds maximum 5 MiB limit.",
+    };
+  }
+  return {
+    ok: true,
+    value: {
+      roomId: input.roomId,
+      imageKey: input.imageKey.trim(),
       mimeType: input.mimeType,
       fileSizeBytes: input.fileSizeBytes,
       width: parseOptionalDimension(input.width),

@@ -6,10 +6,31 @@ export interface MediaCatalogClientOptions {
   readonly endpoint?: string;
   readonly timeoutMs?: number;
   readonly fetchImpl?: typeof fetch;
+  readonly getDirtyVersion?: () => string | null;
+}
+
+function readDefaultDirtyVersion(): string | null {
+  try {
+    if (typeof globalThis.sessionStorage === "undefined") {
+      return null;
+    }
+    const raw = globalThis.sessionStorage.getItem(
+      MEDIA_CLIENT_CONSTANTS.DIRTY_VERSION_STORAGE_KEY,
+    );
+    return raw && raw.trim().length > 0 ? raw.trim() : null;
+  } catch {
+    return null;
+  }
+}
+
+interface PortalCoverEntry {
+  readonly roomId?: unknown;
+  readonly imageUrl?: unknown;
 }
 
 interface CatalogApiResponse {
   readonly items?: unknown;
+  readonly portalCovers?: unknown;
 }
 
 function buildBucketKey(roomId: string, standId: string): string {
@@ -38,7 +59,9 @@ export class MediaCatalogClient implements RoomMediaProvider {
   private readonly endpoint: string;
   private readonly timeoutMs: number;
   private readonly fetchImpl?: typeof fetch;
+  private readonly getDirtyVersion: () => string | null;
   private readonly buckets = new Map<string, StandMediaItem[]>();
+  private readonly portalCovers = new Map<RoomId, string>();
 
   constructor(options: MediaCatalogClientOptions = {}) {
     this.endpoint = options.endpoint ?? MEDIA_CLIENT_CONSTANTS.CATALOG_ENDPOINT;
@@ -47,6 +70,7 @@ export class MediaCatalogClient implements RoomMediaProvider {
     this.fetchImpl =
       options.fetchImpl ??
       (typeof fetch === "function" ? fetch.bind(globalThis) : undefined);
+    this.getDirtyVersion = options.getDirtyVersion ?? readDefaultDirtyVersion;
   }
 
   public async load(): Promise<void> {
@@ -61,9 +85,16 @@ export class MediaCatalogClient implements RoomMediaProvider {
         ? setTimeout(() => controller.abort(), this.timeoutMs)
         : null;
 
+    const dirtyVersion = this.getDirtyVersion();
+    const requestUrl =
+      dirtyVersion && dirtyVersion.trim().length > 0
+        ? `${this.endpoint}${this.endpoint.includes("?") ? "&" : "?"}v=${encodeURIComponent(dirtyVersion.trim())}`
+        : this.endpoint;
+
     try {
-      const response = await this.fetchImpl(this.endpoint, {
+      const response = await this.fetchImpl(requestUrl, {
         method: "GET",
+        cache: "no-cache",
         headers: { Accept: "application/json" },
         ...(controller ? { signal: controller.signal } : {}),
       });
@@ -101,6 +132,24 @@ export class MediaCatalogClient implements RoomMediaProvider {
         list.sort((a, b) => a.sortOrder - b.sortOrder);
         this.buckets.set(key, list);
       }
+
+      this.portalCovers.clear();
+      if (Array.isArray(payload.portalCovers)) {
+        for (const rawCover of payload.portalCovers as PortalCoverEntry[]) {
+          if (
+            rawCover &&
+            typeof rawCover === "object" &&
+            typeof rawCover.roomId === "string" &&
+            typeof rawCover.imageUrl === "string" &&
+            rawCover.imageUrl.trim().length > 0
+          ) {
+            this.portalCovers.set(
+              rawCover.roomId as RoomId,
+              rawCover.imageUrl.trim(),
+            );
+          }
+        }
+      }
     } catch {
       // Non-fatal fallback: preserves empty/existing stand items when offline or timed out.
     } finally {
@@ -115,6 +164,10 @@ export class MediaCatalogClient implements RoomMediaProvider {
     standId: StandId,
   ): readonly StandMediaItem[] {
     return this.buckets.get(buildBucketKey(roomId, standId)) ?? [];
+  }
+
+  public getPortalCoverUrl(roomId: RoomId): string | null {
+    return this.portalCovers.get(roomId) ?? null;
   }
 }
 

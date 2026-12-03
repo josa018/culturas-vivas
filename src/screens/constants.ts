@@ -3,11 +3,6 @@ export const CULTURAL_ASSETS = {
   TSIKURI_MANDALA: "/assets/branding/culturas-vivas-logo.svg",
   FAJA_BORDER_PATTERN: "/assets/branding/faja_wixarika_pattern.svg",
   TEXTILE_WARP_GRID: "/assets/backgrounds/textile-warp-grid.svg",
-  BG_WIXARIKA_CONSTELLATION:
-    "/assets/backgrounds/bg-wixarika-constellation.svg",
-  BG_NAAYERI_GRECA: "/assets/backgrounds/bg-naayeri-greca.svg",
-  BG_ODAM_MITOTE: "/assets/backgrounds/bg-odam-mitote.svg",
-  BG_MEXICANERO_SPIRAL: "/assets/backgrounds/bg-mexicanero-spiral.svg",
   MODE_VR_ICON: "/assets/icons/mode-vr-cardboard.svg",
   MODE_TOUCH_ICON: "/assets/icons/mode-touch-gyro.svg",
   HIKURI_FLOWER_ICON: "/assets/icons/hikuri-flower-rating.svg",
@@ -63,12 +58,17 @@ export const UI_CLASSES = {
   SPLASH_CREDITS_LABEL: "cv-splash-credits-label",
   SPLASH_CREDITS_LIST: "cv-splash-credits-list",
   SPLASH_CREDITS_ITEM: "cv-splash-credits-item",
-  TUTORIAL_SOUND_CARD: "cv-tutorial-sound-card",
+  SPLASH_CREDITS_LINK: "cv-splash-credits-link",
+  TUTORIAL_HEADER: "cv-tutorial-header",
+  TUTORIAL_BACK_BTN: "cv-tutorial-back-btn",
+  TUTORIAL_SOUND_SECTION: "cv-tutorial-sound-section",
+  TUTORIAL_SOUND_HEADER: "cv-tutorial-sound-header",
   TUTORIAL_SOUND_TEXT: "cv-tutorial-sound-text",
-  TUTORIAL_SOUND_ACTIONS: "cv-tutorial-sound-actions",
-  TUTORIAL_SOUND_BTN: "cv-tutorial-sound-btn",
-  TUTORIAL_SOUND_BTN_ACTIVE: "cv-tutorial-sound-btn--active",
-  TUTORIAL_SOUND_STATUS: "cv-tutorial-sound-status",
+  TUTORIAL_SOUND_HINT: "cv-tutorial-sound-hint",
+  TUTORIAL_SOUND_SEGMENTED: "cv-tutorial-sound-segmented",
+  TUTORIAL_SOUND_OPTION: "cv-tutorial-sound-option",
+  TUTORIAL_SOUND_OPTION_ACTIVE: "cv-tutorial-sound-option--active",
+  TUTORIAL_SOUND_OPTION_ON_ACTIVE: "cv-tutorial-sound-option--on-active",
   HUD_SETTINGS_BTN: "cv-hud-settings-btn",
   SETTINGS_MODAL_BACKDROP: "cv-settings-modal-backdrop",
   SETTINGS_MODAL_CARD: "cv-settings-modal-card",
@@ -121,12 +121,72 @@ export const SPLASH_TIMING = {
   POST_LOAD_REVEAL_DELAY_MS: 1400,
 } as const;
 
-export const SPLASH_DEVELOPERS: readonly string[] = [
-  "José Alfredo Camarena Martínez",
-  "Rodolfo Humberto Covarrubias García",
-  "Saúl Miguel González Ayala",
-  "Nelly Esmeralda González Nonato",
-  "Josadet Pérez Guerra",
+export type SplashDeveloperContact =
+  | {
+      readonly kind: "linkedin";
+      readonly url: string;
+    }
+  | {
+      readonly kind: "email";
+      readonly address: string;
+    };
+
+export interface SplashDeveloperEntry {
+  readonly id: string;
+  readonly name: string;
+  readonly contact: SplashDeveloperContact;
+}
+
+export interface DeveloperContactPresentation {
+  readonly kind: SplashDeveloperContact["kind"];
+  readonly href: string;
+  readonly ariaLabel: string;
+  readonly isExternal: boolean;
+}
+
+const MAILTO_URI_PREFIX = "mailto:";
+
+export const SPLASH_DEVELOPERS: readonly SplashDeveloperEntry[] = [
+  {
+    id: "jose-alfredo-camarena",
+    name: "José Alfredo Camarena Martínez",
+    contact: {
+      kind: "linkedin",
+      url: "https://www.linkedin.com/in/alfredo-camarena-mtz",
+    },
+  },
+  {
+    id: "rodolfo-humberto-covarrubias",
+    name: "Rodolfo Humberto Covarrubias García",
+    contact: {
+      kind: "email",
+      address: "Humberto03covarrubias@gmail.com",
+    },
+  },
+  {
+    id: "saul-miguel-gonzalez",
+    name: "Saúl Miguel González Ayala",
+    contact: {
+      kind: "email",
+      address: "saulsmga19@gmail.com",
+    },
+  },
+  {
+    id: "nelly-esmeralda-gonzalez",
+    name: "Nelly Esmeralda González Nonato",
+    contact: {
+      kind: "email",
+      address: "nellyglezno@gmail.com",
+    },
+  },
+  {
+    id: "josadet-perez-guerra",
+    name: "Josadet Pérez Guerra",
+    contact: {
+      kind: "email",
+      address: "josadet27@gmail.com",
+    },
+  },
 ] as const;
 
 export const UI_TEXT = {
@@ -134,6 +194,8 @@ export const UI_TEXT = {
   SPLASH_TAGLINE: "El latido de nuestras raíces",
   SPLASH_LOADING: "Cargando entorno interactivo...",
   SPLASH_CREDITS_LABEL: "Desarrolladores",
+  SPLASH_CONTACT_LINKEDIN_LABEL: "LinkedIn",
+  SPLASH_CONTACT_EMAIL_LABEL: "Correo",
   SPLASH_BTN_ENTER: "Entrar",
 
   WELCOME_HERO: "¡Bienvenido!",
@@ -152,9 +214,11 @@ export const UI_TEXT = {
     "Introduce el smartphone al visor. Aparecerá una línea blanca que debe quedar abajo y ajustada al centro del visor.",
   TUTORIAL_STEP_4: "Cierra la bandeja y colócate el visor.",
   TUTORIAL_BTN_START: "Comenzar",
-  TUTORIAL_SOUND_TITLE: "Activa sonido si cuentas con audífonos",
-  TUTORIAL_SOUND_ACTIVATE: "Activar",
-  TUTORIAL_SOUND_DEACTIVATE: "Desactivar",
+  TUTORIAL_BTN_BACK_ARIA: "Volver a selección de modo",
+  TUTORIAL_SOUND_TITLE: "Sonido de la experiencia",
+  TUTORIAL_SOUND_HINT: "Recomendado si cuentas con audífonos",
+  TUTORIAL_SOUND_OFF: "Sin sonido",
+  TUTORIAL_SOUND_ON: "Con sonido",
 
   EXPERIENCE_EXIT_HUD: "Salir de la experiencia",
   EXPERIENCE_SETTINGS_BTN: "Ajustes",
@@ -185,3 +249,26 @@ export const UI_TEXT = {
 } as const;
 
 export const SCREEN_TEXTS = UI_TEXT;
+
+/**
+ * Maps a typed developer contact entry into pure presentation fields for anchor rendering.
+ */
+export function buildDeveloperContactPresentation(
+  entry: SplashDeveloperEntry,
+): DeveloperContactPresentation {
+  if (entry.contact.kind === "linkedin") {
+    return {
+      kind: "linkedin",
+      href: entry.contact.url,
+      ariaLabel: `${entry.name} - ${UI_TEXT.SPLASH_CONTACT_LINKEDIN_LABEL}`,
+      isExternal: true,
+    };
+  }
+
+  return {
+    kind: "email",
+    href: `${MAILTO_URI_PREFIX}${entry.contact.address}`,
+    ariaLabel: `${entry.name} - ${UI_TEXT.SPLASH_CONTACT_EMAIL_LABEL} (${entry.contact.address})`,
+    isExternal: false,
+  };
+}

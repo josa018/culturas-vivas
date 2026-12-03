@@ -5,6 +5,7 @@ import { ADMIN_UI_CLASSES, ADMIN_UI_TEXT } from "../constants";
 import { AdminMediaStore } from "../media-store";
 import { AdminHeaderWidget } from "./admin-header";
 import { AttendanceChartWidget } from "./attendance-chart";
+import { LiveVisitorsWidget } from "./live-visitors-widget";
 import { MediaManagerWidget } from "./media-manager-widget";
 import { PlaylistManagerWidget } from "./playlist-manager-widget";
 import { SurveysTableWidget } from "./surveys-table";
@@ -23,6 +24,7 @@ export interface AdminDashboardViewOptions {
 export class AdminDashboardView {
   private container: HTMLElement | null = null;
   private headerWidget: AdminHeaderWidget | null = null;
+  private liveVisitorsWidget: LiveVisitorsWidget | null = null;
   private chartWidget: AttendanceChartWidget | null = null;
   private surveyWidget: SurveysTableWidget | null = null;
   private mediaWidget: MediaManagerWidget | null = null;
@@ -122,8 +124,16 @@ export class AdminDashboardView {
     const grid = document.createElement("div");
     grid.className = `${ADMIN_UI_CLASSES.GRID_LAYOUT} ${ADMIN_UI_CLASSES.GRID_TELEMETRY}`;
 
+    const leftStack = document.createElement("div");
+    leftStack.className = ADMIN_UI_CLASSES.TELEMETRY_STACK;
+
+    this.liveVisitorsWidget = new LiveVisitorsWidget(this.dashboardStore);
+    this.liveVisitorsWidget.mount(leftStack);
+
     this.chartWidget = new AttendanceChartWidget(this.dashboardStore);
-    this.chartWidget.mount(grid);
+    this.chartWidget.mount(leftStack);
+
+    grid.appendChild(leftStack);
 
     this.surveyWidget = new SurveysTableWidget(this.dashboardStore);
     this.surveyWidget.mount(grid);
@@ -219,6 +229,10 @@ export class AdminDashboardView {
       this.headerWidget.unmount();
       this.headerWidget = null;
     }
+    if (this.liveVisitorsWidget) {
+      this.liveVisitorsWidget.unmount();
+      this.liveVisitorsWidget = null;
+    }
     if (this.chartWidget) {
       this.chartWidget.unmount();
       this.chartWidget = null;
@@ -261,6 +275,10 @@ export class AdminDashboardView {
 
   public getElement(): HTMLElement | null {
     return this.container;
+  }
+
+  public getLiveVisitorsWidget(): LiveVisitorsWidget | null {
+    return this.liveVisitorsWidget;
   }
 
   public getChartWidget(): AttendanceChartWidget | null {
