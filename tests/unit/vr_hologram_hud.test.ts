@@ -948,6 +948,15 @@ describe("VR Tap Trigger Pure Helpers & Component", () => {
     expect(appRoot.querySelector(".cv-badge")).toBeNull();
     expect(setRoomTitleSpy).toHaveBeenCalledWith(RoomId.WIXARIKA);
     expect(
+      scene.querySelector(`#${VR_MENU_PEDESTAL_TOKENS.CONTAINER_ID}`),
+    ).toBeNull();
+    expect(
+      scene.querySelector(`#${VR_MENU_PEDESTAL_TOKENS.BUTTON_ID}`),
+    ).toBeNull();
+
+    // Returning to LOBBY restores the physical pedestal; 2D mode hides it without .clickable
+    expect(screen.transitionToRoom(RoomId.LOBBY)).toBe(true);
+    expect(
       scene.querySelector(`#${VR_MENU_PEDESTAL_TOKENS.BUTTON_ID}`)?.classList.contains("clickable"),
     ).toBe(true);
 
@@ -1186,11 +1195,7 @@ describe("VR Tap Trigger Pure Helpers & Component", () => {
     expect(el.querySelector("#cv-vr-hud-room-chip")).toBeNull();
     expect(el.querySelector("#cv-vr-hud-return-lobby")).toBeNull();
 
-    for (const id of [
-      VR_HUD_ELEMENT_IDS.SOUND_TOGGLE_BTN,
-      VR_HUD_ELEMENT_IDS.RETICLE_IDLE_HIDE_BTN,
-      VR_HUD_ELEMENT_IDS.RETICLE_IDLE_DIM_BTN,
-    ]) {
+    for (const id of [VR_HUD_ELEMENT_IDS.SOUND_TOGGLE_BTN]) {
       const btn = el.querySelector(`#${id}`);
       expect(btn?.getAttribute("geometry")).toContain("primitive: box");
       expect(btn?.getAttribute("geometry")).toContain(
@@ -1211,12 +1216,12 @@ describe("VR Tap Trigger Pure Helpers & Component", () => {
     expect(dismissBtn?.hasAttribute("cv-interactive-feedback")).toBe(true);
     expect(
       dismissBtn?.querySelector("[cv-canvas-text]")?.getAttribute("cv-canvas-text"),
-    ).toContain("fontSizePx: 72");
+    ).toContain("fontSizePx: 88");
 
-    expect(VR_HUD_GEOMETRY.PANEL_HEIGHT_M).toBe(0.96);
+    expect(VR_HUD_GEOMETRY.PANEL_HEIGHT_M).toBe(1.04);
     expect(
       el.querySelector(`#${VR_HUD_ELEMENT_IDS.PANEL_BACKDROP}`)?.getAttribute("height"),
-    ).toBe("0.96");
+    ).toBe("1.04");
 
     // Combined scale + 0.05m vertical rise on summon and sink on dismiss
     instance.summon({ position: { x: 0, y: 1.6, z: 0 }, yawRad: 0 });
@@ -1501,8 +1506,6 @@ describe("VR Tap Trigger Pure Helpers & Component", () => {
     const soundBtn = el.querySelector(`#${VR_HUD_ELEMENT_IDS.SOUND_TOGGLE_BTN}`);
     const fuseBar1 = el.querySelector(`#${ids.RETICLE_FUSE_BAR_PREFIX}1`);
     const sizeBar1 = el.querySelector(`#${ids.RETICLE_SIZE_BAR_PREFIX}1`);
-    const idleHideBtn = el.querySelector(`#${VR_HUD_ELEMENT_IDS.RETICLE_IDLE_HIDE_BTN}`);
-    const idleDimBtn = el.querySelector(`#${VR_HUD_ELEMENT_IDS.RETICLE_IDLE_DIM_BTN}`);
     const dismissBtn = el.querySelector(`#${VR_HUD_ELEMENT_IDS.DISMISS_BTN}`);
     const backdrop = el.querySelector(`#${VR_HUD_ELEMENT_IDS.PANEL_BACKDROP}`);
 
@@ -1510,6 +1513,9 @@ describe("VR Tap Trigger Pure Helpers & Component", () => {
     expect(reticleTabBtn).toBeTruthy();
     expect(audioGroup?.getAttribute("visible")).toBe("true");
     expect(reticleGroup?.getAttribute("visible")).toBe("false");
+    expect(el.querySelector("#cv-vr-hud-reticle-idle-group")).toBeNull();
+    expect(el.querySelector("#cv-vr-hud-reticle-idle-hide")).toBeNull();
+    expect(el.querySelector("#cv-vr-hud-reticle-idle-dim")).toBeNull();
 
     instance.summon({ position: { x: 0, y: 1.6, z: 0 }, yawRad: 0 });
     expect(audioTabBtn?.classList.contains("clickable")).toBe(true);
@@ -1517,8 +1523,6 @@ describe("VR Tap Trigger Pure Helpers & Component", () => {
     expect(soundBtn?.classList.contains("clickable")).toBe(true);
     expect(fuseBar1?.classList.contains("clickable")).toBe(false);
     expect(sizeBar1?.classList.contains("clickable")).toBe(false);
-    expect(idleHideBtn?.classList.contains("clickable")).toBe(false);
-    expect(idleDimBtn?.classList.contains("clickable")).toBe(false);
 
     // Switch to Reticle tab -> audio controls hide & lose .clickable; reticle controls show & gain .clickable
     reticleTabBtn?.dispatchEvent(new MouseEvent("click", { bubbles: true }));
@@ -1528,8 +1532,6 @@ describe("VR Tap Trigger Pure Helpers & Component", () => {
     expect(soundBtn?.classList.contains("clickable")).toBe(false);
     expect(fuseBar1?.classList.contains("clickable")).toBe(true);
     expect(sizeBar1?.classList.contains("clickable")).toBe(true);
-    expect(idleHideBtn?.classList.contains("clickable")).toBe(true);
-    expect(idleDimBtn?.classList.contains("clickable")).toBe(true);
     expect(backdrop?.classList.contains("clickable")).toBe(true);
     expect(dismissBtn?.classList.contains("clickable")).toBe(true);
 
@@ -1539,8 +1541,6 @@ describe("VR Tap Trigger Pure Helpers & Component", () => {
     expect(reticleTabBtn?.classList.contains("clickable")).toBe(false);
     expect(fuseBar1?.classList.contains("clickable")).toBe(false);
     expect(sizeBar1?.classList.contains("clickable")).toBe(false);
-    expect(idleHideBtn?.classList.contains("clickable")).toBe(false);
-    expect(idleDimBtn?.classList.contains("clickable")).toBe(false);
     expect(dismissBtn?.classList.contains("clickable")).toBe(false);
 
     // Switch back to Audio tab after re-summon
@@ -1618,11 +1618,9 @@ describe("VR Tap Trigger Pure Helpers & Component", () => {
     const sizeUpBtn = el.querySelector(`#${VR_HUD_ELEMENT_IDS.RETICLE_SIZE_UP_BTN}`)!;
     const sizeBars = Array.from(sizeGroup.querySelectorAll("[data-slider-bar]"));
 
-    const idleSegmentedGroup = el.querySelector(
-      `#${VR_HUD_ELEMENT_IDS.RETICLE_IDLE_SEGMENTED_GROUP}`,
-    )!;
-    const idleHideBtn = el.querySelector(`#${VR_HUD_ELEMENT_IDS.RETICLE_IDLE_HIDE_BTN}`)!;
-    const idleDimBtn = el.querySelector(`#${VR_HUD_ELEMENT_IDS.RETICLE_IDLE_DIM_BTN}`)!;
+    expect(el.querySelector("#cv-vr-hud-reticle-idle-group")).toBeNull();
+    expect(el.querySelector("#cv-vr-hud-reticle-idle-hide")).toBeNull();
+    expect(el.querySelector("#cv-vr-hud-reticle-idle-dim")).toBeNull();
 
     expect(fuseBars).toHaveLength(5);
     expect(sizeBars).toHaveLength(5);
@@ -1633,7 +1631,7 @@ describe("VR Tap Trigger Pure Helpers & Component", () => {
       expect(w).toBeGreaterThan(h);
     }
 
-    // Default: 2000 ms (3 bars), 1.00 (3 bars), AUTO_HIDE (left segment active)
+    // Default: 2000 ms (3 bars), 1.00 (3 bars)
     expect(fuseBars.map((b) => b.getAttribute("data-bar-active"))).toEqual([
       "true",
       "true",
@@ -1654,28 +1652,16 @@ describe("VR Tap Trigger Pure Helpers & Component", () => {
     expect(sizeGroup.querySelector("[cv-canvas-text]")?.getAttribute("value")).toBe(
       "Tamaño: 100%",
     );
-    expect(
-      idleSegmentedGroup.querySelector("[cv-canvas-text]")?.getAttribute("value"),
-    ).toBe(VR_HUD_DICTIONARY.RETICLE_IDLE_LABEL);
-    expect(idleHideBtn.querySelector("[cv-canvas-text]")?.getAttribute("value")).toBe(
-      "Ocultar",
-    );
-    expect(idleDimBtn.querySelector("[cv-canvas-text]")?.getAttribute("value")).toBe(
-      "Atenuar",
-    );
-    expect(idleHideBtn.getAttribute("data-selected")).toBe("true");
-    expect(idleDimBtn.getAttribute("data-selected")).toBe("false");
 
     const events: unknown[] = [];
     el.addEventListener(VR_HUD_RETICLE_PREFS_EVENT, (evt: Event) => {
       events.push((evt as CustomEvent).detail);
     });
 
-    // Click Fuse bar 5 (3000 ms), Fuse [-] (2500 ms), Size bar 2 (0.85), Dim segment (DIM)
+    // Click Fuse bar 5 (3000 ms), Fuse [-] (2500 ms), Size bar 2 (0.85)
     fuseBars[4]!.dispatchEvent(new MouseEvent("click", { bubbles: true }));
     fuseDownBtn.dispatchEvent(new MouseEvent("click", { bubbles: true }));
     sizeBars[1]!.dispatchEvent(new MouseEvent("click", { bubbles: true }));
-    idleDimBtn.dispatchEvent(new MouseEvent("click", { bubbles: true }));
 
     expect(reticlePrefs.getPreferences()).toEqual({
       fuseTimeoutMs: 2500,
@@ -1702,18 +1688,8 @@ describe("VR Tap Trigger Pure Helpers & Component", () => {
     expect(sizeGroup.querySelector("[cv-canvas-text]")?.getAttribute("value")).toBe(
       "Tamaño: 85%",
     );
-    expect(idleHideBtn.getAttribute("data-selected")).toBe("false");
-    expect(idleDimBtn.getAttribute("data-selected")).toBe("true");
-    expect(events).toHaveLength(4);
+    expect(events).toHaveLength(3);
     expect(instance.isOpen).toBe(true);
-
-    // Clicking active segment is a no-op; clicking Ocultar switches back to AUTO_HIDE
-    idleDimBtn.dispatchEvent(new MouseEvent("click", { bubbles: true }));
-    expect(events).toHaveLength(4);
-    idleHideBtn.dispatchEvent(new MouseEvent("click", { bubbles: true }));
-    expect(reticlePrefs.getPreferences().idleBehavior).toBe("AUTO_HIDE");
-    expect(idleHideBtn.getAttribute("data-selected")).toBe("true");
-    expect(idleDimBtn.getAttribute("data-selected")).toBe("false");
 
     // Also verify Fuse [+] and Size [+] / [-] step controls work
     fuseUpBtn.dispatchEvent(new MouseEvent("click", { bubbles: true }));
@@ -1863,8 +1839,17 @@ describe("HUD Stepped Bar Slider & 1:1 Text Aspect Helpers (Task 2.1)", () => {
     );
     expect(VR_HUD_GEOMETRY.CURVED_RADIUS_M).toBe(2.4);
     expect(VR_HUD_GEOMETRY.THETA_LENGTH_DEG).toBe(34);
-    expect(VR_HUD_GEOMETRY.PANEL_HEIGHT_M).toBe(0.96);
+    expect(VR_HUD_GEOMETRY.PANEL_HEIGHT_M).toBe(1.04);
     expect(VR_HUD_GEOMETRY.UI_RADIAL_CLEARANCE_M).toBe(0.09);
+
+    const { VR_HUD_TYPOGRAPHY } = await import(
+      "../../src/experience/constants"
+    );
+    expect(VR_HUD_TYPOGRAPHY.TAB_FONT_PX).toBeGreaterThanOrEqual(80);
+    expect(VR_HUD_TYPOGRAPHY.PRIMARY_BTN_FONT_PX).toBeGreaterThanOrEqual(70);
+    expect(VR_HUD_TYPOGRAPHY.SLIDER_HEADER_FONT_PX).toBeGreaterThanOrEqual(70);
+    expect(VR_HUD_TYPOGRAPHY.STEP_GLYPH_FONT_PX).toBeGreaterThanOrEqual(84);
+    expect(VR_HUD_TYPOGRAPHY.DISMISS_GLYPH_FONT_PX).toBeGreaterThanOrEqual(84);
 
     for (const x of [-0.46, -0.25, 0, 0.25, 0.46]) {
       const tf = computeCurvedHudElementTransform(x, 0);
@@ -1890,9 +1875,6 @@ describe("HUD Stepped Bar Slider & 1:1 Text Aspect Helpers (Task 2.1)", () => {
     const reticleTab = el.querySelector(`#${VR_HUD_ELEMENT_IDS.TAB_RETICLE_BTN}`)!;
     const soundBtn = el.querySelector(`#${VR_HUD_ELEMENT_IDS.SOUND_TOGGLE_BTN}`)!;
     const dismissBtn = el.querySelector(`#${VR_HUD_ELEMENT_IDS.DISMISS_BTN}`)!;
-    const idleHideBtn = el.querySelector(`#${VR_HUD_ELEMENT_IDS.RETICLE_IDLE_HIDE_BTN}`)!;
-    const idleDimBtn = el.querySelector(`#${VR_HUD_ELEMENT_IDS.RETICLE_IDLE_DIM_BTN}`)!;
-    const segmentedTrack = el.querySelector(".cv-hud-segmented-track")!;
     const tabIndicators = Array.from(el.querySelectorAll(".cv-hud-tab-indicator"));
     const stepBtns = [
       el.querySelector(`#${VR_HUD_ELEMENT_IDS.MUSIC_SLIDER_DOWN_BTN}`)!,
@@ -1906,9 +1888,6 @@ describe("HUD Stepped Bar Slider & 1:1 Text Aspect Helpers (Task 2.1)", () => {
       audioTab,
       reticleTab,
       soundBtn,
-      idleHideBtn,
-      idleDimBtn,
-      segmentedTrack,
       ...tabIndicators,
       ...stepBtns,
       ...sliderBars,
@@ -1919,7 +1898,7 @@ describe("HUD Stepped Bar Slider & 1:1 Text Aspect Helpers (Task 2.1)", () => {
     }
 
     // Lambert 3D controls carry emissive fill so they stay visible regardless of directional light angle
-    for (const lambertCtrl of [soundBtn, idleHideBtn, idleDimBtn, ...stepBtns, ...sliderBars]) {
+    for (const lambertCtrl of [soundBtn, ...stepBtns, ...sliderBars]) {
       const mat = lambertCtrl.getAttribute("material") ?? "";
       expect(mat).toContain("shader: lambert");
       expect(mat).toContain("emissive:");
@@ -1948,16 +1927,6 @@ describe("HUD Stepped Bar Slider & 1:1 Text Aspect Helpers (Task 2.1)", () => {
     expect(
       reticleTab.querySelector("[cv-canvas-text]")?.getAttribute("cv-canvas-text"),
     ).toContain(VR_HUD_COLORS.TEXT_BONE);
-
-    // Unselected segmented button stays strictly opaque with legible TAB_INACTIVE_TEXT & hover highlight
-    expect(idleDimBtn.getAttribute("data-selected")).toBe("false");
-    expect(idleDimBtn.getAttribute("material")).not.toContain("opacity:");
-    expect(
-      idleDimBtn.querySelector("[cv-canvas-text]")?.getAttribute("cv-canvas-text"),
-    ).toContain(VR_HUD_COLORS.TAB_INACTIVE_TEXT);
-    idleDimBtn.dispatchEvent(new MouseEvent("mouseenter", { bubbles: true }));
-    expect(idleDimBtn.getAttribute("material")).not.toContain("opacity:");
-    idleDimBtn.dispatchEvent(new MouseEvent("mouseleave", { bubbles: true }));
 
     // Dismiss button highlights on hover and restores on leave
     const dismissBaseMat = dismissBtn.getAttribute("material") ?? "";

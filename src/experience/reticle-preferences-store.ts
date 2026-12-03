@@ -108,10 +108,7 @@ export function quantizeReticleFuseTimeoutMs(value: number): number {
 }
 
 function isValidIdleBehavior(value: unknown): value is ReticleIdleBehavior {
-  return (
-    value === RETICLE_IDLE_BEHAVIOR.AUTO_HIDE ||
-    value === RETICLE_IDLE_BEHAVIOR.DIM
-  );
+  return value === RETICLE_IDLE_BEHAVIOR.DIM;
 }
 
 /**
@@ -140,15 +137,12 @@ export function reduceReticlePreferencesState(
         : state;
     case "SET_IDLE_BEHAVIOR":
       return isValidIdleBehavior(action.idleBehavior)
-        ? { ...state, idleBehavior: action.idleBehavior }
-        : state;
+        ? { ...state, idleBehavior: RETICLE_IDLE_BEHAVIOR.DIM }
+        : { ...state, idleBehavior: RETICLE_IDLE_BEHAVIOR.DIM };
     case "TOGGLE_IDLE_BEHAVIOR":
       return {
         ...state,
-        idleBehavior:
-          state.idleBehavior === RETICLE_IDLE_BEHAVIOR.AUTO_HIDE
-            ? RETICLE_IDLE_BEHAVIOR.DIM
-            : RETICLE_IDLE_BEHAVIOR.AUTO_HIDE,
+        idleBehavior: RETICLE_IDLE_BEHAVIOR.DIM,
       };
   }
 }
@@ -210,9 +204,7 @@ function parsePersistedReticlePreferences(
     return {
       sizeMultiplier,
       fuseTimeoutMs,
-      idleBehavior: isValidIdleBehavior(parsed.idleBehavior)
-        ? parsed.idleBehavior
-        : DEFAULT_RETICLE_PREFERENCES.idleBehavior,
+      idleBehavior: RETICLE_IDLE_BEHAVIOR.DIM,
     };
   } catch {
     return { ...DEFAULT_RETICLE_PREFERENCES };

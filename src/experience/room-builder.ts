@@ -581,15 +581,14 @@ export class ExhibitRoomBuilder {
         createVestibulePartnerCanopyEntity(PARTNER_LOGOS, preset),
       );
       roomGroup.appendChild(createVestibulePortalsHeadingCanopyEntity(preset));
+      roomGroup.appendChild(
+        createVrMenuPedestalEntity(roomDef.id, preset, viewMode),
+      );
     } else {
       roomGroup.appendChild(
         createCultureRoomEntranceCanopyEntity(roomDef.title, preset),
       );
     }
-
-    roomGroup.appendChild(
-      createVrMenuPedestalEntity(roomDef.id, preset, viewMode),
-    );
 
     roomGroup.addEventListener("model-loaded", () => {
       bakeRoomShadowMap(sceneEl);

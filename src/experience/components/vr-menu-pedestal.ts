@@ -26,18 +26,17 @@ export interface VrMenuPedestalComponentInstance {
 }
 
 /**
- * Computes collision-free world placement for the physical VR menu pedestal:
- * straight ahead of initial +Z spawn in Lobby, or beside the 180 deg return portal in cultural rooms.
+ * Computes collision-free world placement for the physical VR menu pedestal
+ * straight ahead of initial +Z spawn in the Vestibule.
  */
-export function resolveVrMenuPedestalPlacement(roomId: RoomId): RingTransform {
-  const isLobby = roomId === RoomId.LOBBY;
-  const angleDeg = isLobby
-    ? VR_MENU_PEDESTAL_TOKENS.LOBBY_ANGLE_DEG
-    : VR_MENU_PEDESTAL_TOKENS.CULTURE_ANGLE_DEG;
-  const radiusM = isLobby
-    ? VR_MENU_PEDESTAL_TOKENS.LOBBY_RADIUS_M
-    : VR_MENU_PEDESTAL_TOKENS.CULTURE_RADIUS_M;
-  return computeRingTransform(angleDeg, radiusM, 0);
+export function resolveVrMenuPedestalPlacement(
+  _roomId: RoomId = RoomId.LOBBY,
+): RingTransform {
+  return computeRingTransform(
+    VR_MENU_PEDESTAL_TOKENS.LOBBY_ANGLE_DEG,
+    VR_MENU_PEDESTAL_TOKENS.LOBBY_RADIUS_M,
+    0,
+  );
 }
 
 /**

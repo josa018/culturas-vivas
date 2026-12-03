@@ -107,6 +107,7 @@ describe("ExperienceScreenView Room Transition", () => {
     expect(stateMachine.getActiveRoomId()).toBe(RoomId.WIXARIKA);
     expect(stateMachine.getState()).toBe(RoomTransitionState.IDLE);
     expect(container.querySelector(".cv-badge")).toBeNull();
+    expect(container.querySelector('[data-action="open-settings"]')).toBeTruthy();
     expect(container.querySelector('[data-action="return-lobby"]')).toBeNull();
     expect(cursor.getAttribute("raycaster")).toBe("objects: .clickable");
 

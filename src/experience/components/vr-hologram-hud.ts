@@ -2,7 +2,6 @@ import {
   DEFAULT_ROOM_ID,
   InspectionState,
   PLAYER_RIG_TOKENS,
-  RETICLE_IDLE_BEHAVIOR,
   RETICLE_SLIDER_TOKENS,
   VR_HUD_ANIMATION_DURATION_MS,
   VR_HUD_COLORS,
@@ -698,11 +697,11 @@ function createHudButtonEntity(options: {
     const labelEl = createAspectMatchedTextPlane({
       value: options.label,
       color: VR_HUD_COLORS.TEXT_BONE,
-      width: VR_HUD_TYPOGRAPHY.RETICLE_IDLE_LABEL_WIDTH_M,
-      height: VR_HUD_TYPOGRAPHY.RETICLE_IDLE_LABEL_HEIGHT_M,
-      fontSizePx: VR_HUD_TYPOGRAPHY.RETICLE_IDLE_FONT_PX,
+      width: VR_HUD_TYPOGRAPHY.PRIMARY_BTN_LABEL_WIDTH_M,
+      height: VR_HUD_TYPOGRAPHY.PRIMARY_BTN_LABEL_HEIGHT_M,
+      fontSizePx: VR_HUD_TYPOGRAPHY.PRIMARY_BTN_FONT_PX,
       fontWeight: "600",
-      canvasWidth: VR_HUD_TYPOGRAPHY.RETICLE_IDLE_CANVAS_WIDTH,
+      canvasWidth: VR_HUD_TYPOGRAPHY.PRIMARY_BTN_CANVAS_WIDTH,
       position: `0 0 ${depth / 2 + 0.009}`,
     });
 
@@ -1121,156 +1120,6 @@ function createHudBarSliderGroup(options: {
   return { groupEl, downBtn, upBtn, barEls, updateVisual };
 }
 
-function createHudSegmentedOption<TValue extends string>(options: {
-  id: string;
-  action: string;
-  label: string;
-  value: TValue;
-  arcOffsetX: number;
-  yPos: number;
-  onSelect: (value: TValue) => void;
-}): HTMLElement {
-  const width = VR_HUD_GEOMETRY.RETICLE_IDLE_SEGMENT_WIDTH_M;
-  const height = VR_HUD_GEOMETRY.RETICLE_IDLE_SEGMENT_HEIGHT_M;
-  const depth = VR_HUD_GEOMETRY.BUTTON_DEPTH_M;
-  const tf = computeCurvedHudElementTransform(options.arcOffsetX, options.yPos);
-
-  const btn = document.createElement("a-entity");
-  btn.setAttribute("id", options.id);
-  btn.setAttribute("class", "cv-hud-control cv-hud-segmented-option");
-  btn.setAttribute("cv-interactive-feedback", "");
-  btn.setAttribute("data-action", options.action);
-  btn.setAttribute("data-option-value", options.value);
-  btn.setAttribute("data-selected", "false");
-  btn.setAttribute("position", tf.position);
-  btn.setAttribute("rotation", tf.rotation);
-  btn.setAttribute(
-    "geometry",
-    `primitive: box; width: ${width}; height: ${height}; depth: ${depth}`,
-  );
-  // Keep segmented option strictly opaque with emissive fill so unselected text never depth-culls or darkens
-  setHudSurfaceColors(btn, {
-    shader: "lambert",
-    color: VR_HUD_COLORS.SEGMENT_INACTIVE_SURFACE,
-    hoverColor: VR_HUD_COLORS.SEGMENT_INACTIVE_HOVER_SURFACE,
-  });
-  bindHudHoverHighlight(btn);
-
-  const accentBar = document.createElement("a-plane");
-  accentBar.setAttribute("class", "cv-hud-btn-accent");
-  accentBar.setAttribute("width", String(width));
-  accentBar.setAttribute("height", "0.012");
-  accentBar.setAttribute(
-    "position",
-    `0 ${Number((height / 2 - 0.006).toFixed(4))} ${depth / 2 + 0.004}`,
-  );
-  accentBar.setAttribute("color", VR_HUD_COLORS.VOLUME_BAR_INACTIVE);
-  accentBar.setAttribute("material", "shader: flat");
-
-  const labelEl = createAspectMatchedTextPlane({
-    value: options.label,
-    color: VR_HUD_COLORS.TAB_INACTIVE_TEXT,
-    width: VR_HUD_TYPOGRAPHY.RETICLE_IDLE_LABEL_WIDTH_M,
-    height: VR_HUD_TYPOGRAPHY.RETICLE_IDLE_LABEL_HEIGHT_M,
-    fontSizePx: VR_HUD_TYPOGRAPHY.RETICLE_IDLE_FONT_PX,
-    fontWeight: "600",
-    canvasWidth: VR_HUD_TYPOGRAPHY.RETICLE_IDLE_CANVAS_WIDTH,
-    position: `0 0 ${depth / 2 + 0.009}`,
-  });
-
-  btn.addEventListener?.("click", (evt) => {
-    evt?.stopPropagation?.();
-    options.onSelect(options.value);
-  });
-
-  btn.append(accentBar, labelEl);
-  return btn;
-}
-
-function createHudSegmentedControlGroup<TValue extends string>(options: {
-  groupId: string;
-  headerLabel: string;
-  yPos: number;
-  accentColor: string;
-  choices: readonly [
-    { id: string; action: string; label: string; value: TValue; arcOffsetX: number },
-    { id: string; action: string; label: string; value: TValue; arcOffsetX: number },
-  ];
-  onSelect: (value: TValue) => void;
-}) {
-  const groupEl = document.createElement("a-entity");
-  groupEl.setAttribute("id", options.groupId);
-  groupEl.setAttribute("position", `0 ${options.yPos} 0`);
-
-  const titleEl = createAspectMatchedTextPlane({
-    value: options.headerLabel,
-    color: VR_HUD_COLORS.TEXT_BONE,
-    width: VR_HUD_TYPOGRAPHY.SLIDER_HEADER_WIDTH_M,
-    height: VR_HUD_TYPOGRAPHY.SLIDER_HEADER_HEIGHT_M,
-    fontSizePx: VR_HUD_TYPOGRAPHY.SLIDER_HEADER_FONT_PX,
-    fontWeight: "600",
-    canvasWidth: VR_HUD_TYPOGRAPHY.SLIDER_HEADER_CANVAS_WIDTH,
-    position: `0 ${VR_HUD_GEOMETRY.RETICLE_IDLE_HEADER_Y_M} ${VR_HUD_GEOMETRY.UI_RADIAL_CLEARANCE_M + 0.01}`,
-  });
-
-  const trackEl = document.createElement("a-plane");
-  trackEl.setAttribute("class", "cv-hud-segmented-track");
-  trackEl.setAttribute("width", String(VR_HUD_GEOMETRY.RETICLE_IDLE_TRACK_WIDTH_M));
-  trackEl.setAttribute("height", String(VR_HUD_GEOMETRY.RETICLE_IDLE_TRACK_HEIGHT_M));
-  trackEl.setAttribute(
-    "position",
-    `0 ${VR_HUD_GEOMETRY.RETICLE_IDLE_ROW_Y_M} ${Number((VR_HUD_GEOMETRY.UI_RADIAL_CLEARANCE_M - 0.015).toFixed(4))}`,
-  );
-  trackEl.setAttribute(
-    "material",
-    `shader: flat; color: ${VR_HUD_COLORS.SEGMENT_TRACK_SURFACE}`,
-  );
-
-  const optionEls = options.choices.map((choice) =>
-    createHudSegmentedOption({
-      ...choice,
-      yPos: VR_HUD_GEOMETRY.RETICLE_IDLE_ROW_Y_M,
-      onSelect: options.onSelect,
-    }),
-  );
-
-  const updateVisual = (activeValue: TValue): void => {
-    for (let idx = 0; idx < optionEls.length; idx += 1) {
-      const el = optionEls[idx]!;
-      const choice = options.choices[idx]!;
-      const selected = el.getAttribute("data-option-value") === activeValue;
-      el.setAttribute("data-selected", selected ? "true" : "false");
-      setHudSurfaceColors(el, {
-        shader: "lambert",
-        color: selected
-          ? VR_HUD_COLORS.SEGMENT_ACTIVE_SURFACE
-          : VR_HUD_COLORS.SEGMENT_INACTIVE_SURFACE,
-        hoverColor: selected
-          ? VR_HUD_COLORS.SEGMENT_ACTIVE_HOVER_SURFACE
-          : VR_HUD_COLORS.SEGMENT_INACTIVE_HOVER_SURFACE,
-      });
-      const accent = el.querySelector(".cv-hud-btn-accent");
-      accent?.setAttribute(
-        "color",
-        selected ? options.accentColor : VR_HUD_COLORS.VOLUME_BAR_INACTIVE,
-      );
-      setAspectMatchedButtonLabel(
-        el,
-        choice.label,
-        VR_HUD_TYPOGRAPHY.RETICLE_IDLE_LABEL_WIDTH_M,
-        VR_HUD_TYPOGRAPHY.RETICLE_IDLE_LABEL_HEIGHT_M,
-        VR_HUD_TYPOGRAPHY.RETICLE_IDLE_FONT_PX,
-        VR_HUD_TYPOGRAPHY.RETICLE_IDLE_CANVAS_WIDTH,
-        selected ? VR_HUD_COLORS.TEXT_BONE : VR_HUD_COLORS.TAB_INACTIVE_TEXT,
-        selected ? "700" : "600",
-      );
-    }
-  };
-
-  groupEl.append(titleEl, trackEl, ...optionEls);
-  return { groupEl, optionEls, updateVisual };
-}
-
 function updateSoundButtonVisual(
   instance: VrHologramHudComponentInstance,
   enabled: boolean,
@@ -1657,49 +1506,12 @@ export function createVrHologramHudComponentDefinition(
         },
       });
 
-      const idleSegmented = createHudSegmentedControlGroup({
-        groupId: VR_HUD_ELEMENT_IDS.RETICLE_IDLE_SEGMENTED_GROUP,
-        headerLabel: VR_HUD_DICTIONARY.RETICLE_IDLE_LABEL,
-        yPos: VR_HUD_GEOMETRY.RETICLE_IDLE_Y_M,
-        accentColor: VR_HUD_COLORS.ACCENT_TURQUESA_BRIGHT,
-        choices: [
-          {
-            id: VR_HUD_ELEMENT_IDS.RETICLE_IDLE_HIDE_BTN,
-            action: "reticle-idle-hide",
-            label: VR_HUD_DICTIONARY.RETICLE_IDLE_HIDE_LABEL,
-            value: RETICLE_IDLE_BEHAVIOR.AUTO_HIDE,
-            arcOffsetX: VR_HUD_GEOMETRY.RETICLE_IDLE_HIDE_X_M,
-          },
-          {
-            id: VR_HUD_ELEMENT_IDS.RETICLE_IDLE_DIM_BTN,
-            action: "reticle-idle-dim",
-            label: VR_HUD_DICTIONARY.RETICLE_IDLE_DIM_LABEL,
-            value: RETICLE_IDLE_BEHAVIOR.DIM,
-            arcOffsetX: VR_HUD_GEOMETRY.RETICLE_IDLE_DIM_X_M,
-          },
-        ],
-        onSelect: (nextBehavior) => {
-          const prefsStore = resolveReticlePrefs();
-          if (prefsStore.getPreferences().idleBehavior === nextBehavior) {
-            return;
-          }
-          prefsStore.setIdleBehavior(nextBehavior);
-          emitReticlePrefsUpdate();
-        },
-      });
-      const [idleHideBtn, idleDimBtn] = idleSegmented.optionEls;
-
-      reticleGroupEl.append(
-        fuseSlider.groupEl,
-        sizeSlider.groupEl,
-        idleSegmented.groupEl,
-      );
+      reticleGroupEl.append(fuseSlider.groupEl, sizeSlider.groupEl);
 
       this.unsubscribeReticlePrefs?.();
       this.unsubscribeReticlePrefs = resolveReticlePrefs().subscribe((prefs) => {
         fuseSlider.updateVisual(prefs.fuseTimeoutMs);
         sizeSlider.updateVisual(prefs.sizeMultiplier);
-        idleSegmented.updateVisual(prefs.idleBehavior);
       });
 
       // Top-right circular dismiss medallion
@@ -1784,8 +1596,6 @@ export function createVrHologramHudComponentDefinition(
         sizeSlider.downBtn,
         ...sizeSlider.barEls,
         sizeSlider.upBtn,
-        idleHideBtn!,
-        idleDimBtn!,
       ];
       this.interactiveEls = [
         ...this.sharedInteractiveEls,

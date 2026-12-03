@@ -64,7 +64,7 @@ describe("ReticlePreferencesStore (Session-Scoped Reticle Preferences)", () => {
     expect(store.getResolvedConfig()).toEqual({
       sizeMultiplier: 1.0,
       fuseTimeoutMs: 2000,
-      idleBehavior: "AUTO_HIDE",
+      idleBehavior: "DIM",
     });
   });
 
@@ -85,12 +85,11 @@ describe("ReticlePreferencesStore (Session-Scoped Reticle Preferences)", () => {
     });
 
     expect(seen).toEqual([
-      { sizeMultiplier: 1.0, fuseTimeoutMs: 2000, idleBehavior: "AUTO_HIDE" },
+      { sizeMultiplier: 1.0, fuseTimeoutMs: 2000, idleBehavior: "DIM" },
     ]);
 
     store.setSizeMultiplier(1.3);
     store.setFuseTimeoutMs(1100);
-    store.setIdleBehavior("DIM");
 
     expect(store.getPreferences()).toEqual({
       sizeMultiplier: 1.3,
@@ -102,7 +101,7 @@ describe("ReticlePreferencesStore (Session-Scoped Reticle Preferences)", () => {
       fuseTimeoutMs: 1000,
       idleBehavior: "DIM",
     });
-    expect(seen).toHaveLength(4);
+    expect(seen).toHaveLength(3);
 
     const hydrated = new ReticlePreferencesStore(storage);
     expect(hydrated.getPreferences()).toEqual({
@@ -111,19 +110,16 @@ describe("ReticlePreferencesStore (Session-Scoped Reticle Preferences)", () => {
       idleBehavior: "DIM",
     });
 
-    hydrated.toggleIdleBehavior();
-    expect(hydrated.getPreferences().idleBehavior).toBe("AUTO_HIDE");
-
     store.reset();
     expect(store.getPreferences()).toEqual(DEFAULT_RETICLE_PREFERENCES);
     expect(storage.getItem(RETICLE_STORAGE_KEYS.PREFERENCES)).toBeNull();
 
     unsubscribe();
     store.setSizeMultiplier(0.7);
-    expect(seen).toHaveLength(5);
+    expect(seen).toHaveLength(4);
   });
 
-  it("migrates legacy preset payloads, rejects non-finite reducer inputs, and hydrates partial numeric storage", () => {
+  it("migrates legacy preset payloads (coercing AUTO_HIDE to DIM), rejects non-finite reducer inputs, and hydrates partial numeric storage", () => {
     const next = reduceReticlePreferencesState(DEFAULT_RETICLE_PREFERENCES, {
       type: "SET_SIZE_MULTIPLIER",
       sizeMultiplier: Number.NaN,
@@ -143,7 +139,7 @@ describe("ReticlePreferencesStore (Session-Scoped Reticle Preferences)", () => {
     expect(migratedStore.getPreferences()).toEqual({
       sizeMultiplier: 1.3,
       fuseTimeoutMs: 1000,
-      idleBehavior: "AUTO_HIDE",
+      idleBehavior: "DIM",
     });
 
     const partialStorage = new InMemoryTestStorage();
