@@ -11,8 +11,11 @@ import {
   verifyPassword,
 } from "../../api/_auth";
 import { createAdminLoginHandler } from "../../api/admin/login";
+import { createAdminMediaHandler } from "../../api/admin/media";
+import { createPresignMediaHandler } from "../../api/admin/media/presign";
 import { createAdminStatsHandler } from "../../api/admin/stats";
 import { createSessionAccessHandler } from "../../api/session/access";
+import { ADMIN_AUDIT_ACTIONS } from "../../api/_audit";
 
 const TEST_JWT_SECRET = "test-secret-minimum-32-bytes-long-for-hs256";
 const SESSION_A = "3f2b8c1e-5a4d-4e7b-9c12-8d6f0a1b2c3d";
@@ -189,9 +192,19 @@ describe("Admin Login, Access Logs & Stats API", () => {
       expect(mock.getStatus()).toBe(200);
       const payload = mock.getBody() as {
         token: string;
-        user: { username: string; role: string };
+        user: {
+          id: number;
+          username: string;
+          role: string;
+          permissions: string[];
+        };
       };
-      expect(payload.user).toEqual({ username: "biblio_admin", role: "admin" });
+      expect(payload.user).toMatchObject({
+        id: expect.any(Number),
+        username: "biblio_admin",
+        role: "admin",
+      });
+      expect(Array.isArray(payload.user.permissions)).toBe(true);
 
       const verified = await verifyAdminBearerToken(
         { authorization: `Bearer ${payload.token}` },
@@ -615,6 +628,174 @@ describe("Admin Login, Access Logs & Stats API", () => {
       expect(filteredBody.surveysPagination.totalItems).toBe(2);
       expect(filteredBody.totalSurveys).toBe(12);
       expect(filteredBody.averageRating).toBe(page1Body.averageRating);
+    });
+
+    it("enforces telemetry & media permissions and audits media mutations", async () => {
+      await client.execute({
+        sql: `INSERT INTO users_admin (id, username, password_hash, role, is_active, permissions_json, updated_at)
+              VALUES
+                (10, 'media_only', 'hash', 'librarian', 1, '["media"]', datetime('now')),
+                (11, 'moderator', 'hash', 'admin', 1, '["telemetry","media"]', datetime('now'))`,
+        args: [],
+      });
+
+      const mediaOnlyToken = await signAdminToken(
+        { id: 10, username: "media_only", role: "librarian" },
+        TEST_JWT_SECRET,
+      );
+      const moderatorToken = await signAdminToken(
+        { id: 11, username: "moderator", role: "admin" },
+        TEST_JWT_SECRET,
+      );
+
+      const statsHandler = createAdminStatsHandler({
+        resolveDb: () => client,
+        verifyToken: (h) => verifyAdminBearerToken(h, TEST_JWT_SECRET),
+      });
+
+      const forbiddenGet = createMockResponse();
+      await statsHandler(
+        { method: "GET", headers: { authorization: `Bearer ${mediaOnlyToken}` } },
+        forbiddenGet.res,
+      );
+      expect(forbiddenGet.getStatus()).toBe(403);
+
+      const methodNotAllowedDelete = createMockResponse();
+      await statsHandler(
+        {
+          method: "DELETE",
+          url: "/api/admin/stats?surveyId=1",
+          headers: { authorization: `Bearer ${moderatorToken}` },
+        },
+        methodNotAllowedDelete.res,
+      );
+      expect(methodNotAllowedDelete.getStatus()).toBe(405);
+
+      // Media + Presign permission check + audit logging
+      const telemetryOnlyRes = await client.execute({
+        sql: `INSERT INTO users_admin (id, username, password_hash, role, is_active, permissions_json, updated_at)
+              VALUES (12, 'telemetry_only', 'hash', 'librarian', 1, '["telemetry"]', datetime('now'))`,
+        args: [],
+      });
+      void telemetryOnlyRes;
+      const telemetryToken = await signAdminToken(
+        { id: 12, username: "telemetry_only", role: "librarian" },
+        TEST_JWT_SECRET,
+      );
+      const mockStorage = {
+        getProviderId: () => "r2" as const,
+        createPresignedUpload: async (input: { objectKey: string; contentType: string; contentLength: number; expiresInSeconds: number }) => ({
+          key: input.objectKey,
+          uploadUrl: "https://example.test/upload",
+          headers: {},
+          expiresInSeconds: input.expiresInSeconds,
+        }),
+        deleteObject: async () => {},
+      };
+      const mediaHandler = createAdminMediaHandler({
+        resolveDb: () => client,
+        resolveStorage: () => mockStorage,
+        verifyToken: (h) => verifyAdminBearerToken(h, TEST_JWT_SECRET),
+        generateId: () => "m-audit-1",
+      });
+      const presignHandler = createPresignMediaHandler({
+        resolveDb: () => client,
+        resolveStorage: () => mockStorage,
+        verifyToken: (h) => verifyAdminBearerToken(h, TEST_JWT_SECRET),
+      });
+
+      const forbiddenMediaGet = createMockResponse();
+      await mediaHandler(
+        { method: "GET", headers: { authorization: `Bearer ${telemetryToken}` } },
+        forbiddenMediaGet.res,
+      );
+      expect(forbiddenMediaGet.getStatus()).toBe(403);
+
+      const forbiddenPresign = createMockResponse();
+      await presignHandler(
+        {
+          method: "POST",
+          headers: { authorization: `Bearer ${telemetryToken}` },
+          body: {
+            roomId: "WIXARIKA",
+            standId: "arte",
+            mediaKind: "IMAGE_2D",
+            mimeType: "image/webp",
+            fileSizeBytes: 1024,
+          },
+        },
+        forbiddenPresign.res,
+      );
+      expect(forbiddenPresign.getStatus()).toBe(403);
+
+      const postCover = createMockResponse();
+      await mediaHandler(
+        {
+          method: "POST",
+          headers: { authorization: `Bearer ${moderatorToken}` },
+          body: {
+            assetKind: "PORTAL_COVER",
+            roomId: "WIXARIKA",
+            imageKey: "portals/wixarika/c1.webp",
+            mimeType: "image/webp",
+            fileSizeBytes: 1024,
+          },
+        },
+        postCover.res,
+      );
+      expect(postCover.getStatus()).toBe(201);
+
+      const postMedia = createMockResponse();
+      await mediaHandler(
+        {
+          method: "POST",
+          headers: { authorization: `Bearer ${moderatorToken}` },
+          body: {
+            roomId: "WIXARIKA",
+            standId: "arte",
+            mediaKind: "IMAGE_2D",
+            title: "Tejido",
+            mediaKey: "rooms/wixarika/arte/m-audit-1.webp",
+            mimeType: "image/webp",
+            fileSizeBytes: 2048,
+          },
+        },
+        postMedia.res,
+      );
+      expect(postMedia.getStatus()).toBe(201);
+
+      const delMedia = createMockResponse();
+      await mediaHandler(
+        {
+          method: "DELETE",
+          url: "/api/admin/media?id=m-audit-1",
+          headers: { authorization: `Bearer ${moderatorToken}` },
+        },
+        delMedia.res,
+      );
+      expect(delMedia.getStatus()).toBe(200);
+
+      const delCover = createMockResponse();
+      await mediaHandler(
+        {
+          method: "DELETE",
+          url: "/api/admin/media?portalRoomId=WIXARIKA",
+          headers: { authorization: `Bearer ${moderatorToken}` },
+        },
+        delCover.res,
+      );
+      expect(delCover.getStatus()).toBe(200);
+
+      const auditRows = await client.execute({
+        sql: "SELECT action, target_type, target_id, details_json FROM admin_audit_logs ORDER BY id ASC",
+        args: [],
+      });
+      expect(auditRows.rows.map((r) => String(r.action))).toEqual([
+        ADMIN_AUDIT_ACTIONS.PORTAL_COVER_UPSERT,
+        ADMIN_AUDIT_ACTIONS.MEDIA_CREATE,
+        ADMIN_AUDIT_ACTIONS.MEDIA_DELETE,
+        ADMIN_AUDIT_ACTIONS.PORTAL_COVER_DELETE,
+      ]);
     });
   });
 });

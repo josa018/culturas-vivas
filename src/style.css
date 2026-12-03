@@ -3041,3 +3041,211 @@ a-scene canvas.a-canvas {
     left: 0;
   }
 }
+
+.cv-admin-users-widget {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 20px;
+}
+
+.cv-admin-users-perms {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.cv-admin-users-perms > .cv-admin-field-hint {
+  margin-bottom: 2px;
+}
+
+.cv-admin-users-perm-label {
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+  min-height: 30px;
+  font-size: 13.5px;
+  font-weight: 500;
+  color: var(--md-sys-color-on-surface);
+  cursor: pointer;
+}
+
+.cv-admin-users-perm-label:has(input:disabled) {
+  opacity: 0.6;
+  cursor: not-allowed;
+}
+
+.cv-admin-users-list {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.cv-admin-user-card {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 12px 14px;
+  border-radius: var(--cv-radius-medium);
+  background-color: var(--md-sys-color-surface-container);
+  border: 1px solid var(--md-sys-color-outline-variant);
+}
+
+.cv-admin-user-card--inactive {
+  opacity: 0.78;
+  border-style: dashed;
+}
+
+.cv-admin-user-card-main {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 12px;
+}
+
+.cv-admin-user-identity {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  min-width: 0;
+}
+
+.cv-admin-user-title-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+.cv-admin-user-name {
+  font-size: 14.5px;
+  font-weight: 700;
+  color: var(--cv-color-text-bone);
+}
+
+.cv-admin-user-perms-summary {
+  font-size: 13px;
+  line-height: 1.4;
+  color: var(--md-sys-color-on-surface-variant);
+  overflow-wrap: anywhere;
+}
+
+.cv-admin-user-meta {
+  font-size: 11.5px;
+  color: var(--md-sys-color-on-surface-variant);
+  opacity: 0.85;
+}
+
+.cv-admin-user-status {
+  display: inline-flex;
+  align-items: center;
+  padding: 2px 9px;
+  border-radius: var(--cv-radius-pill);
+  font-size: 11.5px;
+  font-weight: 600;
+}
+
+.cv-admin-user-status--active {
+  background-color: rgba(46, 160, 67, 0.18);
+  color: #7ee787;
+}
+
+.cv-admin-user-status--inactive {
+  background-color: rgba(248, 81, 73, 0.18);
+  color: #ffa198;
+}
+
+.cv-admin-user-inline-panel {
+  gap: 12px;
+}
+
+.cv-admin-user-inline-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+.cv-admin-user-inline-actions button {
+  min-height: 40px;
+}
+
+.cv-admin-user-inline-actions button:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+
+.cv-admin-btn-accent {
+  border-color: rgba(208, 188, 255, 0.45) !important;
+  color: var(--md-sys-color-primary) !important;
+}
+
+.cv-admin-btn-accent:hover:not(:disabled) {
+  background-color: rgba(208, 188, 255, 0.14) !important;
+}
+
+.cv-admin-audit-section {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  padding-top: 20px;
+  border-top: 1px solid var(--md-sys-color-outline-variant);
+  min-width: 0;
+}
+
+.cv-admin-audit-filters {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  gap: 10px 14px;
+}
+
+.cv-admin-audit-filters .cv-admin-media-field {
+  flex: 0 1 220px;
+  width: 220px;
+  max-width: 100%;
+}
+
+.cv-admin-audit-clear-btn {
+  min-height: 40px;
+  flex: 0 0 auto;
+}
+
+.cv-admin-audit-clear-btn[hidden] {
+  display: none;
+}
+
+.cv-admin-audit-action-chip {
+  display: inline-block;
+  padding: 3px 9px;
+  border-radius: var(--cv-radius-pill);
+  font-size: 11.5px;
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+.cv-admin-audit-action-chip--info {
+  background-color: rgba(208, 188, 255, 0.16);
+  color: var(--md-sys-color-primary);
+}
+
+.cv-admin-audit-action-chip--success {
+  background-color: rgba(46, 160, 67, 0.18);
+  color: #7ee787;
+}
+
+.cv-admin-audit-action-chip--danger {
+  background-color: rgba(248, 81, 73, 0.18);
+  color: #ffa198;
+}
+
+@media (max-width: 639px) {
+  .cv-admin-user-card-main {
+    grid-template-columns: minmax(0, 1fr);
+    align-items: stretch;
+  }
+
+  .cv-admin-audit-filters .cv-admin-media-field {
+    flex: 1 1 180px;
+    width: auto;
+  }
+}

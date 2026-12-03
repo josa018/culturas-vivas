@@ -6,6 +6,10 @@ import { loadDatabaseEnv } from "./db-migrate.mjs";
 
 const BCRYPT_SALT_ROUNDS = 10;
 const ALLOWED_ROLES = new Set(["admin", "librarian"]);
+const ROLE_DEFAULT_PERMISSIONS = {
+  admin: ["telemetry", "media", "audio", "users"],
+  librarian: ["telemetry", "media", "audio"],
+};
 
 function parseCliArg(flagName) {
   const index = process.argv.indexOf(flagName);
@@ -37,16 +41,20 @@ export async function seedAdminUser({
   }
 
   const passwordHash = await bcrypt.hash(password, BCRYPT_SALT_ROUNDS);
+  const permissionsJson = JSON.stringify(ROLE_DEFAULT_PERMISSIONS[role]);
   const db = createClient({ url: dbUrl, authToken });
 
   try {
     await db.execute({
-      sql: `INSERT INTO users_admin (username, password_hash, role)
-            VALUES (?, ?, ?)
+      sql: `INSERT INTO users_admin (username, password_hash, role, is_active, permissions_json, updated_at)
+            VALUES (?, ?, ?, 1, ?, datetime('now'))
             ON CONFLICT(username) DO UPDATE SET
               password_hash = excluded.password_hash,
-              role = excluded.role`,
-      args: [normalizedUsername, passwordHash, role],
+              role = excluded.role,
+              is_active = 1,
+              permissions_json = excluded.permissions_json,
+              updated_at = datetime('now')`,
+      args: [normalizedUsername, passwordHash, role, permissionsJson],
     });
     return { username: normalizedUsername, role };
   } finally {

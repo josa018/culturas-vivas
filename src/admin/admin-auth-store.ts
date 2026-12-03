@@ -1,5 +1,11 @@
 import type { StorageAdapter } from "../navigation/session-store";
 import {
+  isAdminUserRole,
+  normalizePermissionsList,
+  ROLE_DEFAULT_PERMISSIONS,
+  type AdminPermission,
+} from "../shared/admin-permissions";
+import {
   AdminHttpError,
   createDefaultAdminFetcher,
   type AdminNetworkFetcher,
@@ -13,14 +19,20 @@ export const ADMIN_AUTH_CONSTANTS = {
   HTTP_STATUS: {
     BAD_REQUEST: 400,
     UNAUTHORIZED: 401,
+    FORBIDDEN: 403,
   },
 } as const;
 
-export type AdminAuthErrorKind = "invalid_credentials" | "service_unavailable";
+export type AdminAuthErrorKind =
+  | "invalid_credentials"
+  | "account_disabled"
+  | "service_unavailable";
 
 export interface AdminUser {
+  readonly id?: number;
   readonly username: string;
   readonly role: string;
+  readonly permissions: readonly AdminPermission[];
 }
 
 export interface AdminAuthState {
@@ -37,8 +49,10 @@ export interface AdminAuthCredentials {
 export interface AdminLoginResponse {
   readonly token?: string;
   readonly user?: {
+    readonly id?: unknown;
     readonly username?: string;
     readonly role?: string;
+    readonly permissions?: unknown;
   };
 }
 
@@ -98,6 +112,10 @@ export class AdminAuthStore {
     return this.lastError;
   }
 
+  public hasPermission(permission: AdminPermission): boolean {
+    return Boolean(this.state.user?.permissions.includes(permission));
+  }
+
   public async login(credentials: AdminAuthCredentials): Promise<boolean> {
     const username = credentials.username.trim();
     const password = credentials.password;
@@ -123,14 +141,23 @@ export class AdminAuthStore {
         return false;
       }
 
+      const resolvedPermissions = this.resolvePermissions(
+        response.user.permissions,
+        response.user.role,
+      );
+      const parsedId = Number(response.user.id);
+      const normalizedUser: AdminUser = {
+        ...(Number.isInteger(parsedId) && parsedId > 0 ? { id: parsedId } : {}),
+        username: response.user.username,
+        role: response.user.role,
+        permissions: resolvedPermissions,
+      };
+
       this.lastError = null;
       this.state = {
         isAuthenticated: true,
         token: response.token,
-        user: {
-          username: response.user.username,
-          role: response.user.role,
-        },
+        user: normalizedUser,
       };
 
       this.persistState(this.state);
@@ -138,6 +165,11 @@ export class AdminAuthStore {
       return true;
     } catch (error) {
       if (
+        error instanceof AdminHttpError &&
+        error.status === ADMIN_AUTH_CONSTANTS.HTTP_STATUS.FORBIDDEN
+      ) {
+        this.lastError = "account_disabled";
+      } else if (
         error instanceof AdminHttpError &&
         (error.status === ADMIN_AUTH_CONSTANTS.HTTP_STATUS.UNAUTHORIZED ||
           error.status === ADMIN_AUTH_CONSTANTS.HTTP_STATUS.BAD_REQUEST)
@@ -188,16 +220,40 @@ export class AdminAuthStore {
         parsed.user?.username &&
         parsed.user?.role
       ) {
+        const parsedId = Number(parsed.user.id);
         return {
           isAuthenticated: true,
           token: parsed.token,
-          user: parsed.user,
+          user: {
+            ...(Number.isInteger(parsedId) && parsedId > 0
+              ? { id: parsedId }
+              : {}),
+            username: parsed.user.username,
+            role: parsed.user.role,
+            permissions: this.resolvePermissions(
+              parsed.user.permissions,
+              parsed.user.role,
+            ),
+          },
         };
       }
     } catch {
       // Storage corrupted or unavailable; fallback to unauthenticated state
     }
     return { isAuthenticated: false, token: null, user: null };
+  }
+
+  private resolvePermissions(
+    rawPermissions: unknown,
+    role: string,
+  ): AdminPermission[] {
+    if (Array.isArray(rawPermissions)) {
+      return normalizePermissionsList(rawPermissions);
+    }
+    if (isAdminUserRole(role)) {
+      return [...ROLE_DEFAULT_PERMISSIONS[role]];
+    }
+    return [];
   }
 
   private persistState(state: AdminAuthState): void {

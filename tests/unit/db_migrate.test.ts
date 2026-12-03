@@ -127,6 +127,44 @@ describe("scripts/db-migrate.mjs", () => {
           args: [],
         }),
       ).rejects.toThrow();
+
+      await checkClient.execute({
+        sql: `INSERT INTO users_admin (username, password_hash, role)
+              VALUES ('post_librarian', 'hash_l', 'librarian')`,
+        args: [],
+      });
+      const seededUsers = await checkClient.execute({
+        sql: "SELECT id, username, role, is_active, permissions_json FROM users_admin WHERE username = 'post_librarian'",
+        args: [],
+      });
+      expect(seededUsers.rows).toHaveLength(1);
+      expect(seededUsers.rows[0].is_active).toBe(1);
+      expect(JSON.parse(String(seededUsers.rows[0].permissions_json))).toEqual([
+        "telemetry",
+        "media",
+        "audio",
+      ]);
+
+      await expect(
+        checkClient.execute({
+          sql: `INSERT INTO users_admin (username, password_hash, role, is_active)
+                VALUES ('invalid_state', 'hash_x', 'librarian', 2)`,
+          args: [],
+        }),
+      ).rejects.toThrow();
+
+      await checkClient.execute({
+        sql: `INSERT INTO admin_audit_logs (actor_user_id, actor_username, action, target_type, target_id, details_json)
+              VALUES (?, 'post_librarian', 'USER_CREATE', 'admin_user', '2', '{"role":"librarian"}')`,
+        args: [seededUsers.rows[0].id],
+      });
+      const auditIdxRes = await checkClient.execute({
+        sql: "SELECT name FROM sqlite_master WHERE type = 'index' AND tbl_name = 'admin_audit_logs'",
+        args: [],
+      });
+      const auditIdxNames = auditIdxRes.rows.map((r) => String(r.name));
+      expect(auditIdxNames).toContain("idx_admin_audit_created");
+      expect(auditIdxNames).toContain("idx_admin_audit_actor");
     } finally {
       checkClient.close();
     }
@@ -149,6 +187,55 @@ describe("scripts/db-migrate.mjs", () => {
       log: () => {},
     });
     expect(dryAfter.pending).toEqual([]);
+  });
+
+  it("backfills permissions_json and active flags for pre-existing users in 010 migration", async () => {
+    const backfillUrl = pathToFileURL(path.join(tmpDir, "backfill.db")).href;
+    const client = createClient({ url: backfillUrl });
+    try {
+      const m001 = fs.readFileSync(
+        path.resolve(process.cwd(), "db/migrations/001_users_admin.sql"),
+        "utf8",
+      );
+      const m010 = fs.readFileSync(
+        path.resolve(
+          process.cwd(),
+          "db/migrations/010_admin_users_permissions_and_audit.sql",
+        ),
+        "utf8",
+      );
+      await client.executeMultiple(m001);
+      await client.execute({
+        sql: `INSERT INTO users_admin (username, password_hash, role)
+              VALUES ('legacy_admin', 'hash_a', 'admin'),
+                     ('legacy_librarian', 'hash_l', 'librarian')`,
+        args: [],
+      });
+      await client.executeMultiple(m010);
+
+      const res = await client.execute({
+        sql: "SELECT username, role, is_active, permissions_json, updated_at FROM users_admin ORDER BY username ASC",
+        args: [],
+      });
+      expect(res.rows).toHaveLength(2);
+      expect(res.rows[0].is_active).toBe(1);
+      expect(JSON.parse(String(res.rows[0].permissions_json))).toEqual([
+        "telemetry",
+        "media",
+        "audio",
+        "users",
+      ]);
+      expect(String(res.rows[0].updated_at).length).toBeGreaterThan(0);
+
+      expect(res.rows[1].is_active).toBe(1);
+      expect(JSON.parse(String(res.rows[1].permissions_json))).toEqual([
+        "telemetry",
+        "media",
+        "audio",
+      ]);
+    } finally {
+      client.close();
+    }
   });
 
   it("throws a descriptive error when dbUrl is missing", async () => {

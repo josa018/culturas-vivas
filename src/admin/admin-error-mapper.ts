@@ -6,6 +6,7 @@ const HTTP_STATUS_CODES = {
   UNAUTHORIZED: 401,
   FORBIDDEN: 403,
   NOT_FOUND: 404,
+  CONFLICT: 409,
   PAYLOAD_TOO_LARGE: 413,
   SERVER_ERROR_MIN: 500,
 } as const;
@@ -34,6 +35,9 @@ export function mapAdminErrorMessage(
     }
     if (error.status === HTTP_STATUS_CODES.NOT_FOUND) {
       return ADMIN_HTTP_ERROR_TEXT.NOT_FOUND;
+    }
+    if (error.status === HTTP_STATUS_CODES.CONFLICT) {
+      return ADMIN_HTTP_ERROR_TEXT.CONFLICT;
     }
     if (error.status >= HTTP_STATUS_CODES.SERVER_ERROR_MIN) {
       return ADMIN_HTTP_ERROR_TEXT.SERVER_ERROR;

@@ -52,11 +52,19 @@ describe("scripts/seed-admin.mjs", () => {
       const verifyDb = createClient({ url: dbUrl });
       try {
         const userRes = await verifyDb.execute({
-          sql: "SELECT username, password_hash, role FROM users_admin WHERE username = ?",
+          sql: "SELECT username, password_hash, role, is_active, permissions_json, updated_at FROM users_admin WHERE username = ?",
           args: ["director"],
         });
         expect(userRes.rows).toHaveLength(1);
         expect(userRes.rows[0].role).toBe("admin");
+        expect(userRes.rows[0].is_active).toBe(1);
+        expect(JSON.parse(String(userRes.rows[0].permissions_json))).toEqual([
+          "telemetry",
+          "media",
+          "audio",
+          "users",
+        ]);
+        expect(typeof userRes.rows[0].updated_at).toBe("string");
         expect(
           await verifyPassword(
             "rotated_password_2",

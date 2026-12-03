@@ -171,6 +171,37 @@ export const ADMIN_UI_CLASSES = {
   PORTAL_COVER_PREVIEW: "cv-admin-portal-cover-preview",
   PORTAL_COVER_OVERLAY: "cv-admin-portal-cover-overlay",
   PORTAL_COVER_OVERLAY_EMPTY: "cv-admin-portal-cover-overlay--empty",
+
+  // Users & Audit Logs Management
+  USERS_WIDGET: "cv-admin-users-widget",
+  USERS_FORM: "cv-admin-users-form",
+  USERS_PERMS_GROUP: "cv-admin-users-perms",
+  USERS_PERM_CHECK_LABEL: "cv-admin-users-perm-label",
+  USERS_LIST: "cv-admin-users-list",
+  USER_CARD: "cv-admin-user-card",
+  USER_CARD_INACTIVE: "cv-admin-user-card--inactive",
+  USER_CARD_MAIN: "cv-admin-user-card-main",
+  USER_IDENTITY: "cv-admin-user-identity",
+  USER_TITLE_ROW: "cv-admin-user-title-row",
+  USER_NAME: "cv-admin-user-name",
+  USER_PERMS_SUMMARY: "cv-admin-user-perms-summary",
+  USER_META: "cv-admin-user-meta",
+  USER_STATUS_BADGE: "cv-admin-user-status",
+  USER_STATUS_ACTIVE: "cv-admin-user-status--active",
+  USER_STATUS_INACTIVE: "cv-admin-user-status--inactive",
+  USER_INLINE_PANEL: "cv-admin-media-edit-form cv-admin-user-inline-panel",
+  USER_INLINE_ACTIONS: "cv-admin-user-inline-actions",
+  USER_SAVE_BTN: "cv-admin-btn-inline cv-admin-btn-accent",
+  AUDIT_SECTION: "cv-admin-audit-section",
+  AUDIT_SUBTITLE: "cv-admin-card-subtitle",
+  AUDIT_FILTERS: "cv-admin-audit-filters",
+  AUDIT_CLEAR_BTN: "cv-admin-btn-inline cv-admin-audit-clear-btn",
+  AUDIT_TABLE_WRAPPER: "cv-admin-table-wrapper",
+  AUDIT_TABLE: "cv-admin-table cv-admin-audit-table",
+  AUDIT_ACTION_CHIP: "cv-admin-audit-action-chip",
+  AUDIT_ACTION_CHIP_INFO: "cv-admin-audit-action-chip--info",
+  AUDIT_ACTION_CHIP_SUCCESS: "cv-admin-audit-action-chip--success",
+  AUDIT_ACTION_CHIP_DANGER: "cv-admin-audit-action-chip--danger",
 } as const;
 
 export const ADMIN_HTTP_ERROR_TEXT = {
@@ -180,6 +211,8 @@ export const ADMIN_HTTP_ERROR_TEXT = {
     "Revisa que los datos y el formato del archivo sean válidos antes de continuar.",
   FORBIDDEN:
     "Tu sesión venció o no tienes permiso para realizar esta acción. Inicia sesión de nuevo.",
+  CONFLICT:
+    "No se pudo completar la acción por conflicto (usuario duplicado o protección del último administrador).",
   NOT_FOUND: "El elemento seleccionado ya no existe o fue eliminado.",
   SERVER_ERROR:
     "Ocurrió un problema temporal en el sistema. Inténtalo de nuevo en unos segundos.",
@@ -201,6 +234,8 @@ export const ADMIN_UI_TEXT = {
   LOGIN_RETURN_LINK: "← Volver a la experiencia VR",
   LOGIN_ERROR_MESSAGE:
     "El usuario o la contraseña no coinciden. Revísalos e inténtalo de nuevo.",
+  LOGIN_DISABLED_ERROR_MESSAGE:
+    "Tu cuenta está desactivada. Contacta a un administrador.",
   LOGIN_SERVICE_ERROR_MESSAGE:
     "No se pudo verificar tu acceso en este momento. Revisa tu conexión a internet e inténtalo de nuevo.",
 
@@ -294,6 +329,7 @@ export const ADMIN_UI_TEXT = {
   TAB_TELEMETRY: "Estadísticas",
   TAB_MEDIA: "Fotos y Videos",
   TAB_PLAYLISTS: "Música de Salas",
+  TAB_USERS: "Usuarios",
   MEDIA_SECTION_TITLE: "Fotos y Videos para exponer en las salas",
   MEDIA_SECTION_SUBTITLE:
     "Elige primero la sala y la sección que quieres gestionar.",
@@ -424,6 +460,111 @@ export const ADMIN_UI_TEXT = {
   AUDIO_ERROR_DOWNLOAD: "No se pudo preparar la descarga de la canción.",
   AUDIO_ERROR_PRESIGN:
     "No se pudo preparar la subida de la canción. Inténtalo de nuevo.",
+
+  // User Management & Action Audit Logs
+  USERS_SECTION_TITLE: "Usuarios del panel del administración",
+  USERS_SECTION_SUBTITLE:
+    "Crea usuarios, asigna permisos y consulta la bitácora de actividad.",
+  USERS_CREATE_HEADING: "Crear nuevo usuario",
+  USERS_CREATE_GROUP_CREDENTIALS: "1. Datos de acceso",
+  USERS_CREATE_GROUP_PERMISSIONS: "2. Permisos en el panel",
+  USERS_USERNAME_LABEL: "Nombre de usuario",
+  USERS_USERNAME_PLACEHOLDER: "Ej. curador_norte",
+  USERS_USERNAME_HINT: "Sin espacios, entre 3 y 40 caracteres.",
+  USERS_PASSWORD_LABEL: "Contraseña inicial",
+  USERS_PASSWORD_PLACEHOLDER: "Mínimo 8 caracteres",
+  USERS_PASSWORD_HINT: "Mínimo 8 caracteres. Podrás restablecerla después.",
+  USERS_ROLE_LABEL: "Rol base",
+  USERS_ROLE_ADMIN: "Administrador",
+  USERS_ROLE_LIBRARIAN: "Bibliotecario / Curador",
+  USERS_PERMS_LABEL: "Selecciona qué secciones podrá abrir y editar",
+  USER_PERM_TELEMETRY: "Estadísticas y opiniones",
+  USER_PERM_MEDIA: "Fotos y videos",
+  USER_PERM_AUDIO: "Música de salas",
+  USER_PERM_USERS: "Gestionar usuarios y bitácora",
+  USERS_CREATE_BTN: "Crear usuario",
+  USERS_CREATING_BTN: "Creando usuario...",
+  USERS_LIST_HEADING: "Cuentas registradas",
+  USERS_COUNT_SINGULAR: " cuenta",
+  USERS_COUNT_PLURAL: " cuentas",
+  USERS_LOADING: "Cargando usuarios...",
+  USERS_EMPTY: "No hay cuentas registradas.",
+  USERS_STATUS_ACTIVE: "Activa",
+  USERS_STATUS_INACTIVE: "Desactivada",
+  USERS_LAST_LOGIN_PREFIX: "Último acceso: ",
+  USERS_LAST_LOGIN_NEVER: "Sin accesos previos",
+  USERS_SAVE_PERMS_BTN: "Guardar permisos",
+  USERS_EDIT_PERMS_MENU_BTN: "Editar permisos",
+  USERS_RESET_PASS_MENU_BTN: "Restablecer contraseña",
+  USERS_RESET_PASS_LABEL: "Nueva contraseña",
+  USERS_RESET_PASS_PLACEHOLDER: "Mínimo 8 caracteres",
+  USERS_RESET_PASS_ARIA: "Nueva contraseña para ",
+  USERS_RESET_PASS_BTN: "Guardar contraseña",
+  USERS_DEACTIVATE_BTN: "Desactivar",
+  USERS_ACTIVATE_BTN: "Activar",
+  USERS_DEACTIVATE_PROMPT: "¿Desactivar esta cuenta?",
+  USERS_ACTIVATE_PROMPT: "¿Reactivar esta cuenta?",
+  USERS_SELF_BADGE: "Tu cuenta",
+  USERS_SELF_LOCK_TITLE:
+    "No puedes desactivar o quitar gestión de usuarios a tu propia cuenta.",
+  USERS_SUCCESS_CREATE: "Usuario creado correctamente.",
+  USERS_SUCCESS_UPDATE: "Cuenta actualizada correctamente.",
+  USERS_MISSING_USERNAME_ERROR:
+    "Escribe un usuario válido (mínimo 3 caracteres sin espacios).",
+  USERS_SHORT_PASSWORD_ERROR: "La contraseña debe tener al menos 8 caracteres.",
+  USERS_NO_PERMISSIONS_ERROR: "Selecciona al menos un permiso para la cuenta.",
+  AUDIT_SECTION_TITLE: "Bitácora de Acciones",
+  AUDIT_SECTION_SUBTITLE: "Registro de inicios de sesión y cambios realizados.",
+  AUDIT_FILTER_ACTOR_LABEL: "Filtrar por usuario",
+  AUDIT_FILTER_ACTOR_PLACEHOLDER: "Ej. director",
+  AUDIT_FILTER_ACTION_LABEL: "Filtrar por acción",
+  AUDIT_FILTER_ACTION_ALL: "Todas las acciones",
+  AUDIT_FILTER_CLEAR_BTN: "Limpiar filtros",
+  AUDIT_PAGINATION_ARIA: "Paginación de bitácora de auditoría",
+  AUDIT_COL_TIME: "Fecha",
+  AUDIT_COL_ACTOR: "Usuario",
+  AUDIT_COL_ACTION: "Acción",
+  AUDIT_COL_TARGET: "Objetivo",
+  AUDIT_COL_DETAILS: "Resumen",
+  AUDIT_EMPTY: "No hay registros que coincidan con estos filtros.",
+  AUDIT_LOADING: "Cargando bitácora...",
+  AUDIT_TARGET_LABELS: {
+    admin_user: "Cuenta",
+    media_item: "Multimedia",
+    room_portal_cover: "Portada",
+    audio_track: "Canción",
+    room_playlist: "Sala",
+  } as const,
+  AUDIT_ACTION_LABELS: {
+    LOGIN_SUCCESS: "Inicio de sesión",
+    LOGIN_FAILED: "Intento de acceso fallido",
+    USER_CREATE: "Usuario creado",
+    USER_PERMISSIONS_UPDATE: "Permisos actualizados",
+    USER_PASSWORD_RESET: "Contraseña restablecida",
+    USER_STATUS_CHANGE: "Estado de cuenta cambiado",
+    MEDIA_CREATE: "Multimedia agregada",
+    MEDIA_UPDATE: "Multimedia editada",
+    MEDIA_DELETE: "Multimedia eliminada",
+    PORTAL_COVER_UPSERT: "Portada de portal actualizada",
+    PORTAL_COVER_DELETE: "Portada de portal eliminada",
+    AUDIO_TRACK_CREATE: "Canción agregada",
+    AUDIO_TRACK_UPDATE: "Canción actualizada",
+    AUDIO_TRACK_DELETE: "Canción eliminada",
+    AUDIO_PLAYLIST_UPDATE: "Modo de playlist cambiado",
+  } as const,
+} as const;
+
+export const ADMIN_USERS_ENDPOINTS = {
+  USERS: "/api/admin/users",
+  AUDIT_LOGS: "/api/admin/audit-logs",
+} as const;
+
+export const ADMIN_USERS_LIMITS = {
+  MIN_USERNAME_LENGTH: 3,
+  MAX_USERNAME_LENGTH: 40,
+  MIN_PASSWORD_LENGTH: 8,
+  MAX_PASSWORD_LENGTH: 128,
+  AUDIT_PAGE_SIZE: 20,
 } as const;
 
 export const ADMIN_MEDIA_ENDPOINTS = {

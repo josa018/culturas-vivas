@@ -1,7 +1,7 @@
 import type { Client } from "@libsql/client";
 import { getDb } from "../_db.js";
 import {
-  verifyAdminBearerToken,
+  authorizeAdminRequest,
   type AdminTokenClaims,
 } from "../_auth.js";
 import {
@@ -215,7 +215,6 @@ function buildAttendanceWindow(
  */
 export function createAdminStatsHandler(deps: AdminStatsHandlerDeps = {}) {
   const resolveDb = deps.resolveDb ?? getDb;
-  const verifyToken = deps.verifyToken ?? ((h) => verifyAdminBearerToken(h));
   const now = deps.now ?? (() => Date.now());
 
   return async function handler(
@@ -229,9 +228,14 @@ export function createAdminStatsHandler(deps: AdminStatsHandlerDeps = {}) {
       return;
     }
 
-    const claims = await verifyToken(req.headers);
-    if (!claims) {
-      res.status(401).json({ error: "Unauthorized." });
+    const auth = await authorizeAdminRequest({
+      headers: req.headers,
+      requiredPermission: "telemetry",
+      resolveDb,
+      verifyToken: deps.verifyToken,
+    });
+    if (!auth.ok) {
+      res.status(auth.status).json({ error: auth.error });
       return;
     }
 

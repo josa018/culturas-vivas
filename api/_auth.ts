@@ -1,5 +1,14 @@
+import type { Client } from "@libsql/client";
 import bcrypt from "bcryptjs";
 import { SignJWT, jwtVerify, type JWTPayload } from "jose";
+import { getDb } from "./_db.js";
+import {
+  isAdminUserRole,
+  parsePermissionsJson,
+  ROLE_DEFAULT_PERMISSIONS,
+  type AdminPermission,
+  type AdminUserRole,
+} from "../src/shared/admin-permissions.js";
 
 export const AUTH_CONFIG = {
   BCRYPT_SALT_ROUNDS: 10,
@@ -101,4 +110,134 @@ export async function verifyAdminBearerToken(
   } catch {
     return null;
   }
+}
+
+export interface AuthorizedAdminActor {
+  readonly id: number;
+  readonly username: string;
+  readonly role: AdminUserRole;
+  readonly permissions: AdminPermission[];
+  readonly isActive: boolean;
+}
+
+export type AuthorizeAdminResult =
+  | { readonly ok: true; readonly actor: AuthorizedAdminActor }
+  | { readonly ok: false; readonly status: 401 | 403; readonly error: string };
+
+export interface AuthorizeAdminOptions {
+  readonly headers?: Record<string, string | string[] | undefined>;
+  readonly requiredPermission?: AdminPermission;
+  readonly db?: Client;
+  readonly resolveDb?: () => Client;
+  readonly verifyToken?: (
+    headers?: Record<string, string | string[] | undefined>,
+  ) => Promise<AdminTokenClaims | null>;
+  readonly secretOverride?: string;
+}
+
+function buildStubActorFromClaims(
+  claims: AdminTokenClaims,
+): AuthorizedAdminActor {
+  const role: AdminUserRole = isAdminUserRole(claims.role)
+    ? claims.role
+    : "librarian";
+  const parsedSub = Number(claims.sub);
+  return {
+    id: Number.isInteger(parsedSub) && parsedSub > 0 ? parsedSub : 0,
+    username: claims.username,
+    role,
+    permissions: [...ROLE_DEFAULT_PERMISSIONS[role]],
+    isActive: true,
+  };
+}
+
+/**
+ * Verifies the Bearer JWT and enforces live DB activation and permission state from `users_admin`.
+ */
+export async function authorizeAdminRequest(
+  options: AuthorizeAdminOptions,
+): Promise<AuthorizeAdminResult> {
+  const claims = options.verifyToken
+    ? await options.verifyToken(options.headers)
+    : await verifyAdminBearerToken(options.headers, options.secretOverride);
+
+  if (!claims) {
+    return { ok: false, status: 401, error: "Unauthorized." };
+  }
+
+  const hasCustomVerifyToken = typeof options.verifyToken === "function";
+  let db: Client | null = options.db ?? null;
+  if (!db) {
+    if (options.resolveDb) {
+      db = options.resolveDb();
+    } else if (!hasCustomVerifyToken) {
+      db = getDb();
+    } else {
+      try {
+        db = getDb();
+      } catch {
+        db = null;
+      }
+    }
+  }
+
+  let row: Record<string, unknown> | undefined;
+  if (db) {
+    const parsedSub = Number(claims.sub);
+    const hasNumericSub = Number.isInteger(parsedSub) && parsedSub > 0;
+    try {
+      const result = hasNumericSub
+        ? await db.execute({
+            sql: "SELECT id, username, role, is_active, permissions_json FROM users_admin WHERE id = ? LIMIT 1",
+            args: [parsedSub],
+          })
+        : await db.execute({
+            sql: "SELECT id, username, role, is_active, permissions_json FROM users_admin WHERE username = ? LIMIT 1",
+            args: [claims.username],
+          });
+      row = result.rows[0] as Record<string, unknown> | undefined;
+    } catch (error) {
+      if (!hasCustomVerifyToken) {
+        throw error;
+      }
+    }
+  }
+
+  let actor: AuthorizedAdminActor;
+  if (row) {
+    if (Number(row.is_active ?? 1) !== 1) {
+      return { ok: false, status: 403, error: "Account is disabled." };
+    }
+    const role: AdminUserRole = isAdminUserRole(row.role)
+      ? row.role
+      : "librarian";
+    const permissions = parsePermissionsJson(
+      row.permissions_json == null ? null : String(row.permissions_json),
+      role,
+    );
+    actor = {
+      id: Number(row.id),
+      username: String(row.username),
+      role,
+      permissions,
+      isActive: true,
+    };
+  } else if (hasCustomVerifyToken) {
+    actor = buildStubActorFromClaims(claims);
+  } else {
+    return {
+      ok: false,
+      status: 403,
+      error: "Account is unavailable or disabled.",
+    };
+  }
+
+  if (
+    options.requiredPermission &&
+    !actor.permissions.includes(options.requiredPermission)
+  ) {
+    return { ok: false, status: 403, error: "Insufficient permissions." };
+  }
+
+  return { ok: true, actor };
 }

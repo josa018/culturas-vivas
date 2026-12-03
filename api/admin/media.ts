@@ -1,6 +1,15 @@
 import { randomUUID } from "node:crypto";
 import type { Client } from "@libsql/client";
-import { verifyAdminBearerToken, type AdminTokenClaims } from "../_auth.js";
+import {
+  ADMIN_AUDIT_ACTIONS,
+  ADMIN_AUDIT_TARGET_TYPES,
+  recordAuditLog,
+} from "../_audit.js";
+import {
+  authorizeAdminRequest,
+  type AdminTokenClaims,
+  type AuthorizedAdminActor,
+} from "../_auth.js";
 import { getDb } from "../_db.js";
 import {
   API_HTTP_STATUS,
@@ -83,7 +92,6 @@ export function createAdminMediaHandler(deps: AdminMediaHandlerDeps = {}) {
   const resolveDb = deps.resolveDb ?? getDb;
   const resolveStorage =
     deps.resolveStorage ?? (() => createMediaStorageProviderFromEnv());
-  const verifyToken = deps.verifyToken ?? ((h) => verifyAdminBearerToken(h));
   const resolvePublicBaseUrl =
     deps.resolvePublicBaseUrl ?? (() => process.env.MEDIA_PUBLIC_BASE_URL);
   const now = deps.now ?? (() => Date.now());
@@ -182,6 +190,7 @@ export function createAdminMediaHandler(deps: AdminMediaHandlerDeps = {}) {
   async function handlePost(
     req: ServerlessRequest,
     res: ServerlessResponse,
+    actor: AuthorizedAdminActor,
   ): Promise<void> {
     const body = parseJsonObjectBody(req.body);
     if (!body) {
@@ -272,6 +281,16 @@ export function createAdminMediaHandler(deps: AdminMediaHandlerDeps = {}) {
         height: v.height,
         updated_at: timestampMs,
       };
+
+      await recordAuditLog({
+        db,
+        actorUserId: actor.id,
+        actorUsername: actor.username,
+        action: ADMIN_AUDIT_ACTIONS.PORTAL_COVER_UPSERT,
+        targetType: ADMIN_AUDIT_TARGET_TYPES.ROOM_PORTAL_COVER,
+        targetId: v.roomId,
+        details: { imageKey: v.imageKey, mimeType: v.mimeType },
+      });
 
       res.status(API_HTTP_STATUS.CREATED).json({
         portalCover: serializePortalCoverRow(savedRow, resolvePublicBaseUrl()),
@@ -382,6 +401,16 @@ export function createAdminMediaHandler(deps: AdminMediaHandlerDeps = {}) {
       updated_at: timestampMs,
     };
 
+    await recordAuditLog({
+      db,
+      actorUserId: actor.id,
+      actorUsername: actor.username,
+      action: ADMIN_AUDIT_ACTIONS.MEDIA_CREATE,
+      targetType: ADMIN_AUDIT_TARGET_TYPES.MEDIA_ITEM,
+      targetId: id,
+      details: { roomId: v.roomId, standId: v.standId, mediaKind: v.mediaKind },
+    });
+
     res.status(API_HTTP_STATUS.CREATED).json({
       item: serializeMediaRow(createdRow, resolvePublicBaseUrl()),
       storageUsageBytes: currentUsage + v.fileSizeBytes,
@@ -392,6 +421,7 @@ export function createAdminMediaHandler(deps: AdminMediaHandlerDeps = {}) {
   async function handlePatch(
     req: ServerlessRequest,
     res: ServerlessResponse,
+    actor: AuthorizedAdminActor,
   ): Promise<void> {
     const body = parseJsonObjectBody(req.body);
     if (!body) {
@@ -450,6 +480,16 @@ export function createAdminMediaHandler(deps: AdminMediaHandlerDeps = {}) {
       if (statements.length > 0) {
         await db.batch(statements, "write");
       }
+
+      await recordAuditLog({
+        db,
+        actorUserId: actor.id,
+        actorUsername: actor.username,
+        action: ADMIN_AUDIT_ACTIONS.MEDIA_UPDATE,
+        targetType: ADMIN_AUDIT_TARGET_TYPES.MEDIA_ITEM,
+        targetId: `${body.roomId}:${body.standId}`,
+        details: { reorderCount: orderedIds.length },
+      });
 
       res.status(API_HTTP_STATUS.OK).json({ ok: true, orderedIds });
       return;
@@ -618,6 +658,16 @@ export function createAdminMediaHandler(deps: AdminMediaHandlerDeps = {}) {
       updated_at: timestampMs,
     };
 
+    await recordAuditLog({
+      db,
+      actorUserId: actor.id,
+      actorUsername: actor.username,
+      action: ADMIN_AUDIT_ACTIONS.MEDIA_UPDATE,
+      targetType: ADMIN_AUDIT_TARGET_TYPES.MEDIA_ITEM,
+      targetId: id,
+      details: { roomId: existing.room_id, standId: existing.stand_id },
+    });
+
     res.status(API_HTTP_STATUS.OK).json({
       item: serializeMediaRow(updatedRow, resolvePublicBaseUrl()),
     });
@@ -626,6 +676,7 @@ export function createAdminMediaHandler(deps: AdminMediaHandlerDeps = {}) {
   async function handleDelete(
     req: ServerlessRequest,
     res: ServerlessResponse,
+    actor: AuthorizedAdminActor,
   ): Promise<void> {
     const portalRoomId = extractQueryParam(req, "portalRoomId");
     if (portalRoomId !== null) {
@@ -651,6 +702,15 @@ export function createAdminMediaHandler(deps: AdminMediaHandlerDeps = {}) {
       await db.execute({
         sql: "DELETE FROM room_portal_covers WHERE room_id = ?",
         args: [cleanRoomId],
+      });
+
+      await recordAuditLog({
+        db,
+        actorUserId: actor.id,
+        actorUsername: actor.username,
+        action: ADMIN_AUDIT_ACTIONS.PORTAL_COVER_DELETE,
+        targetType: ADMIN_AUDIT_TARGET_TYPES.ROOM_PORTAL_COVER,
+        targetId: cleanRoomId,
       });
 
       const storageUsageBytes = await fetchStorageUsageBytes(db);
@@ -706,6 +766,15 @@ export function createAdminMediaHandler(deps: AdminMediaHandlerDeps = {}) {
       args: [id],
     });
 
+    await recordAuditLog({
+      db,
+      actorUserId: actor.id,
+      actorUsername: actor.username,
+      action: ADMIN_AUDIT_ACTIONS.MEDIA_DELETE,
+      targetType: ADMIN_AUDIT_TARGET_TYPES.MEDIA_ITEM,
+      targetId: id,
+    });
+
     const storageUsageBytes = await fetchStorageUsageBytes(db);
     res.status(API_HTTP_STATUS.OK).json({
       ok: true,
@@ -719,9 +788,14 @@ export function createAdminMediaHandler(deps: AdminMediaHandlerDeps = {}) {
     req: ServerlessRequest,
     res: ServerlessResponse,
   ): Promise<void> {
-    const claims = await verifyToken(req.headers);
-    if (!claims) {
-      res.status(API_HTTP_STATUS.UNAUTHORIZED).json({ error: "Unauthorized." });
+    const auth = await authorizeAdminRequest({
+      headers: req.headers,
+      requiredPermission: "media",
+      resolveDb,
+      verifyToken: deps.verifyToken,
+    });
+    if (!auth.ok) {
+      res.status(auth.status).json({ error: auth.error });
       return;
     }
 
@@ -731,13 +805,13 @@ export function createAdminMediaHandler(deps: AdminMediaHandlerDeps = {}) {
           await handleGet(req, res);
           return;
         case "POST":
-          await handlePost(req, res);
+          await handlePost(req, res, auth.actor);
           return;
         case "PATCH":
-          await handlePatch(req, res);
+          await handlePatch(req, res, auth.actor);
           return;
         case "DELETE":
-          await handleDelete(req, res);
+          await handleDelete(req, res, auth.actor);
           return;
         default:
           res.status(API_HTTP_STATUS.METHOD_NOT_ALLOWED).json({

@@ -1,6 +1,15 @@
 import { randomUUID } from "node:crypto";
 import type { Client } from "@libsql/client";
-import { verifyAdminBearerToken, type AdminTokenClaims } from "../_auth.js";
+import {
+  ADMIN_AUDIT_ACTIONS,
+  ADMIN_AUDIT_TARGET_TYPES,
+  recordAuditLog,
+} from "../_audit.js";
+import {
+  authorizeAdminRequest,
+  type AdminTokenClaims,
+  type AuthorizedAdminActor,
+} from "../_auth.js";
 import { getDb } from "../_db.js";
 import {
   API_HTTP_STATUS,
@@ -72,7 +81,6 @@ export function createAdminAudioHandler(deps: AdminAudioHandlerDeps = {}) {
   const resolveDb = deps.resolveDb ?? getDb;
   const resolveStorage =
     deps.resolveStorage ?? (() => createMediaStorageProviderFromEnv());
-  const verifyToken = deps.verifyToken ?? ((h) => verifyAdminBearerToken(h));
   const resolvePublicBaseUrl =
     deps.resolvePublicBaseUrl ?? (() => process.env.MEDIA_PUBLIC_BASE_URL);
   const now = deps.now ?? (() => Date.now());
@@ -157,6 +165,7 @@ export function createAdminAudioHandler(deps: AdminAudioHandlerDeps = {}) {
   async function handlePost(
     req: ServerlessRequest,
     res: ServerlessResponse,
+    actor: AuthorizedAdminActor,
   ): Promise<void> {
     const body = parseJsonObjectBody(req.body);
     if (!body) {
@@ -237,6 +246,16 @@ export function createAdminAudioHandler(deps: AdminAudioHandlerDeps = {}) {
       updated_at: timestamp,
     };
 
+    await recordAuditLog({
+      db,
+      actorUserId: actor.id,
+      actorUsername: actor.username,
+      action: ADMIN_AUDIT_ACTIONS.AUDIO_TRACK_CREATE,
+      targetType: ADMIN_AUDIT_TARGET_TYPES.AUDIO_TRACK,
+      targetId: id,
+      details: { roomId: validated.value.roomId, title: validated.value.title },
+    });
+
     const storageUsageBytes = await fetchCombinedStorageUsageBytes(db);
     res.status(API_HTTP_STATUS.CREATED).json({
       track: serializeAudioTrackRow(row, resolvePublicBaseUrl()),
@@ -248,6 +267,7 @@ export function createAdminAudioHandler(deps: AdminAudioHandlerDeps = {}) {
   async function handleReorderPatch(
     body: Record<string, unknown>,
     res: ServerlessResponse,
+    actor: AuthorizedAdminActor,
   ): Promise<void> {
     const validated = validateAudioReorderPatch(body);
     if (!validated.ok) {
@@ -287,12 +307,22 @@ export function createAdminAudioHandler(deps: AdminAudioHandlerDeps = {}) {
       roomId,
       resolvePublicBaseUrl(),
     );
+    await recordAuditLog({
+      db,
+      actorUserId: actor.id,
+      actorUsername: actor.username,
+      action: ADMIN_AUDIT_ACTIONS.AUDIO_TRACK_UPDATE,
+      targetType: ADMIN_AUDIT_TARGET_TYPES.ROOM_PLAYLIST,
+      targetId: roomId,
+      details: { reorderCount: orderedIds.length },
+    });
     res.status(API_HTTP_STATUS.OK).json({ roomId, tracks });
   }
 
   async function handleMetadataPatch(
     body: Record<string, unknown>,
     res: ServerlessResponse,
+    actor: AuthorizedAdminActor,
   ): Promise<void> {
     const validated = validateAudioTrackMetadataPatch(body);
     if (!validated.ok) {
@@ -342,6 +372,15 @@ export function createAdminAudioHandler(deps: AdminAudioHandlerDeps = {}) {
       args: [validated.value.id],
     });
     const row = updatedRes.rows[0] as unknown as AudioTrackRow;
+    await recordAuditLog({
+      db,
+      actorUserId: actor.id,
+      actorUsername: actor.username,
+      action: ADMIN_AUDIT_ACTIONS.AUDIO_TRACK_UPDATE,
+      targetType: ADMIN_AUDIT_TARGET_TYPES.AUDIO_TRACK,
+      targetId: validated.value.id,
+      details: { title: validated.value.title ?? row.title },
+    });
     res.status(API_HTTP_STATUS.OK).json({
       track: serializeAudioTrackRow(row, resolvePublicBaseUrl()),
     });
@@ -350,6 +389,7 @@ export function createAdminAudioHandler(deps: AdminAudioHandlerDeps = {}) {
   async function handlePatch(
     req: ServerlessRequest,
     res: ServerlessResponse,
+    actor: AuthorizedAdminActor,
   ): Promise<void> {
     const body = parseJsonObjectBody(req.body);
     if (!body) {
@@ -360,15 +400,16 @@ export function createAdminAudioHandler(deps: AdminAudioHandlerDeps = {}) {
     }
 
     if ("orderedIds" in body) {
-      await handleReorderPatch(body, res);
+      await handleReorderPatch(body, res, actor);
       return;
     }
-    await handleMetadataPatch(body, res);
+    await handleMetadataPatch(body, res, actor);
   }
 
   async function handleDelete(
     req: ServerlessRequest,
     res: ServerlessResponse,
+    actor: AuthorizedAdminActor,
   ): Promise<void> {
     const queryId = extractQueryParam(req, "id");
     const bodyObj = !queryId ? parseJsonObjectBody(req.body) : null;
@@ -404,6 +445,15 @@ export function createAdminAudioHandler(deps: AdminAudioHandlerDeps = {}) {
       args: [id],
     });
 
+    await recordAuditLog({
+      db,
+      actorUserId: actor.id,
+      actorUsername: actor.username,
+      action: ADMIN_AUDIT_ACTIONS.AUDIO_TRACK_DELETE,
+      targetType: ADMIN_AUDIT_TARGET_TYPES.AUDIO_TRACK,
+      targetId: id,
+    });
+
     const storageUsageBytes = await fetchCombinedStorageUsageBytes(db);
     res.status(API_HTTP_STATUS.OK).json({
       ok: true,
@@ -416,6 +466,7 @@ export function createAdminAudioHandler(deps: AdminAudioHandlerDeps = {}) {
   async function handlePut(
     req: ServerlessRequest,
     res: ServerlessResponse,
+    actor: AuthorizedAdminActor,
   ): Promise<void> {
     const body = parseJsonObjectBody(req.body);
     if (!body) {
@@ -441,6 +492,16 @@ export function createAdminAudioHandler(deps: AdminAudioHandlerDeps = {}) {
       args: [validated.value.roomId, validated.value.playbackMode, now()],
     });
 
+    await recordAuditLog({
+      db,
+      actorUserId: actor.id,
+      actorUsername: actor.username,
+      action: ADMIN_AUDIT_ACTIONS.AUDIO_PLAYLIST_UPDATE,
+      targetType: ADMIN_AUDIT_TARGET_TYPES.ROOM_PLAYLIST,
+      targetId: validated.value.roomId,
+      details: { playbackMode: validated.value.playbackMode },
+    });
+
     res.status(API_HTTP_STATUS.OK).json({
       roomId: validated.value.roomId,
       playbackMode: validated.value.playbackMode,
@@ -453,9 +514,14 @@ export function createAdminAudioHandler(deps: AdminAudioHandlerDeps = {}) {
   ): Promise<void> {
     res.setHeader?.("Cache-Control", ADMIN_AUDIO_CACHE_HEADER);
 
-    const claims = await verifyToken(req.headers);
-    if (!claims) {
-      res.status(API_HTTP_STATUS.UNAUTHORIZED).json({ error: "Unauthorized." });
+    const auth = await authorizeAdminRequest({
+      headers: req.headers,
+      requiredPermission: "audio",
+      resolveDb,
+      verifyToken: deps.verifyToken,
+    });
+    if (!auth.ok) {
+      res.status(auth.status).json({ error: auth.error });
       return;
     }
 
@@ -465,16 +531,16 @@ export function createAdminAudioHandler(deps: AdminAudioHandlerDeps = {}) {
           await handleGet(req, res);
           return;
         case "POST":
-          await handlePost(req, res);
+          await handlePost(req, res, auth.actor);
           return;
         case "PATCH":
-          await handlePatch(req, res);
+          await handlePatch(req, res, auth.actor);
           return;
         case "DELETE":
-          await handleDelete(req, res);
+          await handleDelete(req, res, auth.actor);
           return;
         case "PUT":
-          await handlePut(req, res);
+          await handlePut(req, res, auth.actor);
           return;
         default:
           res.status(API_HTTP_STATUS.METHOD_NOT_ALLOWED).json({

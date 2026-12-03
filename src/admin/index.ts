@@ -20,6 +20,8 @@ export {
   ADMIN_HTTP_ERROR_TEXT,
   ADMIN_MEDIA_ENDPOINTS,
   ADMIN_MEDIA_LIMITS,
+  ADMIN_USERS_ENDPOINTS,
+  ADMIN_USERS_LIMITS,
   ADMIN_UI_CLASSES,
   ADMIN_UI_TEXT,
   ADMIN_THRESHOLDS,
@@ -79,10 +81,22 @@ export type { AdminHeaderOptions } from "./views/admin-header";
 export { AttendanceChartWidget } from "./views/attendance-chart";
 export { LiveVisitorsWidget } from "./views/live-visitors-widget";
 
-export { SurveysTableWidget } from "./views/surveys-table";
-
 export { MediaManagerWidget } from "./views/media-manager-widget";
 export { PlaylistManagerWidget } from "./views/playlist-manager-widget";
+export { SurveysTableWidget } from "./views/surveys-table";
+export { UsersManagerWidget } from "./views/users-manager-widget";
+export { AdminUsersStore } from "./users-store";
+export type {
+  AdminAccountRecord,
+  AdminAuditLogRecord,
+  AdminUsersListener,
+  AdminUsersState,
+  AdminUsersStoreOptions,
+  AuditLogFilters,
+  AuditLogPagination,
+  CreateAdminUserInput,
+  UpdateAdminUserInput,
+} from "./users-store";
 
 export { AdminDashboardView } from "./views/admin-dashboard-view";
 export type {

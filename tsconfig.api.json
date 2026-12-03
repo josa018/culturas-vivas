@@ -14,5 +14,9 @@
     "noUnusedLocals": true,
     "noUnusedParameters": true
   },
-  "include": ["api/**/*.ts", "src/shared/room-catalog.ts"]
+  "include": [
+    "api/**/*.ts",
+    "src/shared/room-catalog.ts",
+    "src/shared/admin-permissions.ts"
+  ]
 }

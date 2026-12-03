@@ -504,7 +504,18 @@ describe("AdminAudioStore & PlaylistManagerWidget", () => {
   });
 
   it("mounts a third playlists tab in AdminDashboardView and fetches lobby playlist when activated", async () => {
-    const authStore = new AdminAuthStore();
+    const authFetcher = new StubAudioFetcher();
+    vi.spyOn(authFetcher, "post").mockResolvedValueOnce({
+      token: "jwt",
+      user: {
+        id: 1,
+        username: "biblio",
+        role: "librarian",
+        permissions: ["telemetry", "media", "audio"],
+      },
+    });
+    const authStore = new AdminAuthStore(undefined, authFetcher);
+    await authStore.login({ username: "biblio", password: "password123" });
     const dashboardStore = new AdminDashboardStore();
     const audioFetcher = new StubAudioFetcher();
     const audioStore = new AdminAudioStore({

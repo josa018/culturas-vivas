@@ -1,6 +1,9 @@
 import { randomUUID } from "node:crypto";
 import type { Client } from "@libsql/client";
-import { verifyAdminBearerToken, type AdminTokenClaims } from "../../_auth.js";
+import {
+  authorizeAdminRequest,
+  type AdminTokenClaims,
+} from "../../_auth.js";
 import { getDb } from "../../_db.js";
 import {
   API_HTTP_STATUS,
@@ -46,7 +49,6 @@ export function createPresignMediaHandler(deps: PresignMediaHandlerDeps = {}) {
   const resolveDb = deps.resolveDb ?? getDb;
   const resolveStorage =
     deps.resolveStorage ?? (() => createMediaStorageProviderFromEnv());
-  const verifyToken = deps.verifyToken ?? ((h) => verifyAdminBearerToken(h));
   const generateId = deps.generateId ?? (() => randomUUID());
 
   return async function handler(
@@ -60,9 +62,22 @@ export function createPresignMediaHandler(deps: PresignMediaHandlerDeps = {}) {
       return;
     }
 
-    const claims = await verifyToken(req.headers);
-    if (!claims) {
-      res.status(API_HTTP_STATUS.UNAUTHORIZED).json({ error: "Unauthorized." });
+    const auth = await authorizeAdminRequest({
+      headers: req.headers,
+      resolveDb,
+      verifyToken: deps.verifyToken,
+    });
+    if (!auth.ok) {
+      res.status(auth.status).json({ error: auth.error });
+      return;
+    }
+
+    const hasMedia = auth.actor.permissions.includes("media");
+    const hasAudio = auth.actor.permissions.includes("audio");
+    if (!hasMedia && !hasAudio) {
+      res.status(API_HTTP_STATUS.FORBIDDEN).json({
+        error: "Insufficient permissions.",
+      });
       return;
     }
 
@@ -70,6 +85,15 @@ export function createPresignMediaHandler(deps: PresignMediaHandlerDeps = {}) {
     if (!body) {
       res.status(API_HTTP_STATUS.BAD_REQUEST).json({
         error: "Request body must be a JSON object.",
+      });
+      return;
+    }
+
+    const requiredPermission =
+      body.assetKind === AUDIO_PRESIGN_ASSET_KIND ? "audio" : "media";
+    if (!auth.actor.permissions.includes(requiredPermission)) {
+      res.status(API_HTTP_STATUS.FORBIDDEN).json({
+        error: "Insufficient permissions.",
       });
       return;
     }

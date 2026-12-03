@@ -36,6 +36,24 @@ export interface ModernFileInputOptions {
   readonly emptyLabel?: string;
 }
 
+export interface OverflowMenuItem {
+  readonly label: string;
+  readonly icon: ActionSvgKind;
+  readonly action: string;
+  readonly danger?: boolean;
+  readonly disabled?: boolean;
+  readonly title?: string;
+  readonly onClick: () => void;
+}
+
+export interface OverflowMenuOptions {
+  readonly itemId: string;
+  readonly actionAttr: string;
+  readonly idAttr?: string;
+  readonly items: readonly OverflowMenuItem[];
+  readonly onCleanup?: (cleanup: () => void) => void;
+}
+
 export interface ItemActionMenuOptions {
   readonly itemId: string;
   readonly isFirst: boolean;
@@ -665,7 +683,15 @@ export function createModernFileInput(options: ModernFileInputOptions): {
   return { wrapper, input, syncFileName };
 }
 
-type ActionSvgKind = "up" | "down" | "dots" | "edit" | "download" | "trash";
+type ActionSvgKind =
+  | "up"
+  | "down"
+  | "dots"
+  | "edit"
+  | "download"
+  | "trash"
+  | "key"
+  | "power";
 
 function createActionSvg(kind: ActionSvgKind): SVGSVGElement {
   const svg = document.createElementNS(SVG_NS, "svg");
@@ -720,6 +746,15 @@ function createActionSvg(kind: ActionSvgKind): SVGSVGElement {
       addPath("M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6");
       addPath("M8 6V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2");
       break;
+    case "key":
+      addCircle("7.5", "15.5");
+      addPath("m21 2-9.6 9.6");
+      addPath("m15.5 7.5 3 3L22 7l-3-3");
+      break;
+    case "power":
+      addPath("M18.36 6.64a9 9 0 1 1-12.73 0");
+      addPath("M12 2v10");
+      break;
   }
   return svg;
 }
@@ -770,6 +805,124 @@ function positionActionMenu(
   ) {
     menuList.classList.add(ADMIN_UI_CLASSES.ACTION_MENU_LIST_ALIGN_RIGHT);
   }
+}
+
+/**
+ * Builds a `⋯` overflow menu popover with keyboard Escape and click-outside dismissal.
+ */
+export function createOverflowMenu(options: OverflowMenuOptions): HTMLElement {
+  const menuWrapper = document.createElement("div");
+  menuWrapper.className = ADMIN_UI_CLASSES.ACTION_MENU_WRAPPER;
+
+  const applyIdAttr = (el: HTMLElement, action: string) => {
+    el.setAttribute(options.actionAttr, action);
+    if (options.idAttr) {
+      el.setAttribute(options.idAttr, options.itemId);
+    }
+  };
+
+  const triggerBtn = document.createElement("button");
+  triggerBtn.type = "button";
+  triggerBtn.className = ADMIN_UI_CLASSES.ACTION_MENU_TRIGGER;
+  triggerBtn.title = ADMIN_UI_TEXT.MEDIA_MORE_ACTIONS_ARIA;
+  triggerBtn.setAttribute("aria-label", ADMIN_UI_TEXT.MEDIA_MORE_ACTIONS_ARIA);
+  triggerBtn.setAttribute("aria-haspopup", "menu");
+  triggerBtn.setAttribute("aria-expanded", "false");
+  applyIdAttr(triggerBtn, "more-actions");
+  triggerBtn.appendChild(createActionSvg("dots"));
+
+  const menuList = document.createElement("div");
+  menuList.className = ADMIN_UI_CLASSES.ACTION_MENU_LIST;
+  menuList.setAttribute("role", "menu");
+  menuList.hidden = true;
+
+  let isOpen = false;
+  const closeMenu = () => {
+    if (!isOpen) {
+      return;
+    }
+    isOpen = false;
+    menuList.hidden = true;
+    triggerBtn.setAttribute("aria-expanded", "false");
+    if (activeItemMenuCloser === closeMenu) {
+      activeItemMenuCloser = null;
+    }
+  };
+
+  const openMenu = () => {
+    if (activeItemMenuCloser && activeItemMenuCloser !== closeMenu) {
+      activeItemMenuCloser();
+    }
+    isOpen = true;
+    menuList.hidden = false;
+    positionActionMenu(triggerBtn, menuList);
+    triggerBtn.setAttribute("aria-expanded", "true");
+    activeItemMenuCloser = closeMenu;
+  };
+
+  triggerBtn.addEventListener("click", (event) => {
+    event.stopPropagation();
+    if (isOpen) {
+      closeMenu();
+    } else {
+      openMenu();
+    }
+  });
+
+  menuWrapper.addEventListener("keydown", (event) => {
+    if (event.key === "Escape" && isOpen) {
+      closeMenu();
+      triggerBtn.focus();
+    }
+  });
+
+  for (const item of options.items) {
+    const itemBtn = document.createElement("button");
+    itemBtn.type = "button";
+    itemBtn.className = item.danger
+      ? `${ADMIN_UI_CLASSES.ACTION_MENU_ITEM} ${ADMIN_UI_CLASSES.ACTION_MENU_ITEM_DANGER}`
+      : ADMIN_UI_CLASSES.ACTION_MENU_ITEM;
+    itemBtn.setAttribute("role", "menuitem");
+    if (item.disabled) {
+      itemBtn.disabled = true;
+    }
+    if (item.title) {
+      itemBtn.title = item.title;
+    }
+    applyIdAttr(itemBtn, item.action);
+    const span = document.createElement("span");
+    span.textContent = item.label;
+    itemBtn.append(createActionSvg(item.icon), span);
+    itemBtn.addEventListener("click", (event) => {
+      event.stopPropagation();
+      closeMenu();
+      item.onClick();
+    });
+    menuList.appendChild(itemBtn);
+  }
+
+  if (typeof document !== "undefined") {
+    const onDocumentClick = (event: Event) => {
+      if (!isOpen) {
+        return;
+      }
+      const target = event.target as Node | null;
+      if (target && menuWrapper.contains(target)) {
+        return;
+      }
+      closeMenu();
+    };
+    document.addEventListener("click", onDocumentClick);
+    options.onCleanup?.(() => {
+      closeMenu();
+      document.removeEventListener("click", onDocumentClick);
+    });
+  } else {
+    options.onCleanup?.(closeMenu);
+  }
+
+  menuWrapper.append(triggerBtn, menuList);
+  return menuWrapper;
 }
 
 /**
@@ -827,127 +980,34 @@ export function createItemActionMenu(
   downBtn.appendChild(createActionSvg("down"));
   downBtn.addEventListener("click", options.onMoveDown);
 
-  const menuWrapper = document.createElement("div");
-  menuWrapper.className = ADMIN_UI_CLASSES.ACTION_MENU_WRAPPER;
-
-  const triggerBtn = document.createElement("button");
-  triggerBtn.type = "button";
-  triggerBtn.className = ADMIN_UI_CLASSES.ACTION_MENU_TRIGGER;
-  triggerBtn.title = ADMIN_UI_TEXT.MEDIA_MORE_ACTIONS_ARIA;
-  triggerBtn.setAttribute("aria-label", ADMIN_UI_TEXT.MEDIA_MORE_ACTIONS_ARIA);
-  triggerBtn.setAttribute("aria-haspopup", "menu");
-  triggerBtn.setAttribute("aria-expanded", "false");
-  applyIdAttr(triggerBtn, "more-actions");
-  triggerBtn.appendChild(createActionSvg("dots"));
-
-  const menuList = document.createElement("div");
-  menuList.className = ADMIN_UI_CLASSES.ACTION_MENU_LIST;
-  menuList.setAttribute("role", "menu");
-  menuList.hidden = true;
-
-  let isOpen = false;
-  const closeMenu = () => {
-    if (!isOpen) {
-      return;
-    }
-    isOpen = false;
-    menuList.hidden = true;
-    triggerBtn.setAttribute("aria-expanded", "false");
-    if (activeItemMenuCloser === closeMenu) {
-      activeItemMenuCloser = null;
-    }
-  };
-
-  const openMenu = () => {
-    if (activeItemMenuCloser && activeItemMenuCloser !== closeMenu) {
-      activeItemMenuCloser();
-    }
-    isOpen = true;
-    menuList.hidden = false;
-    positionActionMenu(triggerBtn, menuList);
-    triggerBtn.setAttribute("aria-expanded", "true");
-    activeItemMenuCloser = closeMenu;
-  };
-
-  triggerBtn.addEventListener("click", (event) => {
-    event.stopPropagation();
-    if (isOpen) {
-      closeMenu();
-    } else {
-      openMenu();
-    }
+  const overflowMenu = createOverflowMenu({
+    itemId: options.itemId,
+    actionAttr: options.actionAttr,
+    idAttr: options.idAttr,
+    onCleanup: options.onCleanup,
+    items: [
+      {
+        label: ADMIN_UI_TEXT.MEDIA_EDIT_BTN,
+        icon: "edit",
+        action: "edit",
+        onClick: options.onEdit,
+      },
+      {
+        label: ADMIN_UI_TEXT.MEDIA_DOWNLOAD_BTN,
+        icon: "download",
+        action: "download",
+        onClick: options.onDownload,
+      },
+      {
+        label: ADMIN_UI_TEXT.MEDIA_DELETE_BTN,
+        icon: "trash",
+        action: "delete",
+        danger: true,
+        onClick: options.onRequestDelete,
+      },
+    ],
   });
 
-  menuWrapper.addEventListener("keydown", (event) => {
-    if (event.key === "Escape" && isOpen) {
-      closeMenu();
-      triggerBtn.focus();
-    }
-  });
-
-  const makeMenuItem = (
-    labelText: string,
-    iconKind: ActionSvgKind,
-    action: string,
-    handler: () => void,
-    isDanger = false,
-  ): HTMLButtonElement => {
-    const itemBtn = document.createElement("button");
-    itemBtn.type = "button";
-    itemBtn.className = isDanger
-      ? `${ADMIN_UI_CLASSES.ACTION_MENU_ITEM} ${ADMIN_UI_CLASSES.ACTION_MENU_ITEM_DANGER}`
-      : ADMIN_UI_CLASSES.ACTION_MENU_ITEM;
-    itemBtn.setAttribute("role", "menuitem");
-    applyIdAttr(itemBtn, action);
-    const span = document.createElement("span");
-    span.textContent = labelText;
-    itemBtn.append(createActionSvg(iconKind), span);
-    itemBtn.addEventListener("click", (event) => {
-      event.stopPropagation();
-      closeMenu();
-      handler();
-    });
-    return itemBtn;
-  };
-
-  menuList.append(
-    makeMenuItem(ADMIN_UI_TEXT.MEDIA_EDIT_BTN, "edit", "edit", options.onEdit),
-    makeMenuItem(
-      ADMIN_UI_TEXT.MEDIA_DOWNLOAD_BTN,
-      "download",
-      "download",
-      options.onDownload,
-    ),
-    makeMenuItem(
-      ADMIN_UI_TEXT.MEDIA_DELETE_BTN,
-      "trash",
-      "delete",
-      options.onRequestDelete,
-      true,
-    ),
-  );
-
-  if (typeof document !== "undefined") {
-    const onDocumentClick = (event: Event) => {
-      if (!isOpen) {
-        return;
-      }
-      const target = event.target as Node | null;
-      if (target && menuWrapper.contains(target)) {
-        return;
-      }
-      closeMenu();
-    };
-    document.addEventListener("click", onDocumentClick);
-    options.onCleanup?.(() => {
-      closeMenu();
-      document.removeEventListener("click", onDocumentClick);
-    });
-  } else {
-    options.onCleanup?.(closeMenu);
-  }
-
-  menuWrapper.append(triggerBtn, menuList);
-  container.append(upBtn, downBtn, menuWrapper);
+  container.append(upBtn, downBtn, overflowMenu);
   return container;
 }

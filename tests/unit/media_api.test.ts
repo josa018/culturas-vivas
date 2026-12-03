@@ -83,6 +83,11 @@ describe("Media Catalog & Admin Media CMS API", () => {
     process.env.MEDIA_PUBLIC_BASE_URL = PUBLIC_BASE_URL;
     db = createClient({ url: ":memory:" });
     await applyAllMigrations(db);
+    await db.execute({
+      sql: `INSERT INTO users_admin (id, username, password_hash, role, is_active, permissions_json, updated_at)
+            VALUES (1, 'curator', 'hash', 'admin', 1, '["telemetry","media","audio","users"]', datetime('now'))`,
+      args: [],
+    });
     storageProvider = createMockStorageProvider();
     const token = await signAdminToken(
       { id: 1, username: "curator", role: "admin" },

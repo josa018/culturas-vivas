@@ -237,10 +237,13 @@ export class AdminLoginModalView {
           this.onLoginSuccess();
         }
       } else {
+        const errorKind = this.authStore.getLastError();
         const message =
-          this.authStore.getLastError() === "service_unavailable"
+          errorKind === "service_unavailable"
             ? ADMIN_UI_TEXT.LOGIN_SERVICE_ERROR_MESSAGE
-            : ADMIN_UI_TEXT.LOGIN_ERROR_MESSAGE;
+            : errorKind === "account_disabled"
+              ? ADMIN_UI_TEXT.LOGIN_DISABLED_ERROR_MESSAGE
+              : ADMIN_UI_TEXT.LOGIN_ERROR_MESSAGE;
         this.showError(message);
         if (this.passwordInput) {
           this.passwordInput.value = "";

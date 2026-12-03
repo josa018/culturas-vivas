@@ -181,4 +181,33 @@ describe("POST /api/admin/media/presign (ROOM_AUDIO)", () => {
     );
     expect(badRoom.getStatus()).toBe(400);
   });
+
+  it("rejects audio presign with 403 when user lacks 'audio' permission", async () => {
+    await db.execute({
+      sql: `INSERT INTO users_admin (id, username, password_hash, role, is_active, permissions_json, updated_at)
+            VALUES (31, 'media_only_presign', 'hash', 'librarian', 1, '["media"]', datetime('now'))`,
+      args: [],
+    });
+
+    const handler = createPresignMediaHandler({
+      resolveDb: () => db,
+      resolveStorage: () => storageMock,
+      verifyToken: async () => ({ id: 31, username: "media_only_presign", role: "librarian" }),
+    });
+    const res = createMockRes();
+    await handler(
+      {
+        method: "POST",
+        headers: {},
+        body: {
+          assetKind: AUDIO_PRESIGN_ASSET_KIND,
+          roomId: RoomId.WIXARIKA,
+          mimeType: "audio/mp4",
+          fileSizeBytes: 1_000_000,
+        },
+      },
+      res.res,
+    );
+    expect(res.getStatus()).toBe(403);
+  });
 });

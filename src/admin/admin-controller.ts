@@ -148,7 +148,11 @@ export class AdminController {
         this.dashboardView.mount(this.rootContainer);
       }
       this.dashboardView.show();
-      this.dashboardStore.startPolling();
+      if (this.authStore.hasPermission("telemetry")) {
+        this.dashboardStore.startPolling();
+      } else {
+        this.dashboardStore.stopPolling();
+      }
     } else {
       this.dashboardStore.stopPolling();
       if (this.dashboardView) {

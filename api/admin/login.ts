@@ -6,7 +6,13 @@ import {
   type ServerlessRequest,
   type ServerlessResponse,
 } from "../_http.js";
+import {
+  ADMIN_AUDIT_ACTIONS,
+  ADMIN_AUDIT_TARGET_TYPES,
+  recordAuditLog,
+} from "../_audit.js";
 import { signAdminToken, verifyPassword } from "../_auth.js";
+import { parsePermissionsJson } from "../../src/shared/admin-permissions.js";
 
 export interface AdminLoginHandlerDeps {
   readonly resolveDb?: () => Client;
@@ -55,38 +61,102 @@ export function createAdminLoginHandler(deps: AdminLoginHandlerDeps = {}) {
     }
 
     try {
-      const result = await resolveDb().execute({
-        sql: "SELECT id, username, password_hash, role FROM users_admin WHERE username = ? LIMIT 1",
+      const db = resolveDb();
+      const result = await db.execute({
+        sql: `SELECT id, username, password_hash, role, is_active, permissions_json
+              FROM users_admin
+              WHERE username = ?
+              LIMIT 1`,
         args: [username],
       });
 
       if (result.rows.length === 0) {
+        await recordAuditLog({
+          db,
+          actorUserId: null,
+          actorUsername: username,
+          action: ADMIN_AUDIT_ACTIONS.LOGIN_FAILED,
+          targetType: ADMIN_AUDIT_TARGET_TYPES.ADMIN_USER,
+          details: { reason: "unknown_user" },
+        });
         res.status(401).json({ error: "Invalid credentials." });
         return;
       }
 
       const row = result.rows[0];
+      const userId = Number(row.id);
+      const dbUsername = String(row.username);
+      const role = String(row.role);
+      const isActive = Number(row.is_active ?? 1) === 1;
       const passwordHash = String(row.password_hash ?? "");
+
       const isValid = await verifyPassword(password, passwordHash);
 
       if (!isValid) {
-        res.status(401).json({ error: "Invalid credentials." });
+        await recordAuditLog({
+          db,
+          actorUserId: userId,
+          actorUsername: dbUsername,
+          action: ADMIN_AUDIT_ACTIONS.LOGIN_FAILED,
+          targetType: ADMIN_AUDIT_TARGET_TYPES.ADMIN_USER,
+          targetId: userId,
+          details: { reason: "invalid_password" },
+        });
+        res.status(API_HTTP_STATUS.UNAUTHORIZED).json({ error: "Invalid credentials." });
         return;
       }
 
+      if (!isActive) {
+        await recordAuditLog({
+          db,
+          actorUserId: userId,
+          actorUsername: dbUsername,
+          action: ADMIN_AUDIT_ACTIONS.LOGIN_FAILED,
+          targetType: ADMIN_AUDIT_TARGET_TYPES.ADMIN_USER,
+          targetId: userId,
+          details: { reason: "account_inactive" },
+        });
+        res.status(API_HTTP_STATUS.FORBIDDEN).json({
+          error: "Account is disabled.",
+        });
+        return;
+      }
+
+      const permissions = parsePermissionsJson(
+        row.permissions_json == null ? null : String(row.permissions_json),
+        role,
+      );
+
+      await db.execute({
+        sql: "UPDATE users_admin SET last_login_at = datetime('now') WHERE id = ?",
+        args: [userId],
+      });
+
       const user = {
-        id: Number(row.id),
-        username: String(row.username),
-        role: String(row.role),
+        id: userId,
+        username: dbUsername,
+        role,
+        permissions,
       };
-      const token = await signToken(user);
+      const token = await signToken({
+        id: user.id,
+        username: user.username,
+        role: user.role,
+      });
+
+      await recordAuditLog({
+        db,
+        actorUserId: user.id,
+        actorUsername: user.username,
+        action: ADMIN_AUDIT_ACTIONS.LOGIN_SUCCESS,
+        targetType: ADMIN_AUDIT_TARGET_TYPES.ADMIN_USER,
+        targetId: user.id,
+        details: { role: user.role },
+      });
 
       res.status(API_HTTP_STATUS.OK).json({
         token,
-        user: {
-          username: user.username,
-          role: user.role,
-        },
+        user,
       });
     } catch {
       res.status(API_HTTP_STATUS.INTERNAL_SERVER_ERROR).json({

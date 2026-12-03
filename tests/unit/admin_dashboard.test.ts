@@ -196,7 +196,11 @@ describe("AdminAuthStore", () => {
     expect(reloaded.getState()).toEqual({
       isAuthenticated: true,
       token: "eyJhbGciOiJIUzI1NiJ9.payload.sig",
-      user: { username: "bibliotecario", role: "librarian" },
+      user: {
+        username: "bibliotecario",
+        role: "librarian",
+        permissions: ["telemetry", "media", "audio"],
+      },
     });
 
     unsub();
