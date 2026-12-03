@@ -568,4 +568,117 @@ describe("ExperienceScreenView Room Transition", () => {
     ).toBeCloseTo((2 * Math.PI) / 3, 4);
     expect(rig.getAttribute("rotation")).toBe("0 120 0");
   });
+
+  it("compensates delayed first WebXR pose delivered on scene.object3D.onBeforeRender and resets magicWindow on enterVR rejection", async () => {
+    const rig = document.createElement("a-entity");
+    rig.setAttribute("id", "cv-camera-rig");
+    const rigUpdateMatrixWorld = vi.fn();
+    (
+      rig as HTMLElement & {
+        object3D?: {
+          rotation: { y: number };
+          updateMatrix?: () => void;
+          updateMatrixWorld?: (force?: boolean) => void;
+        };
+      }
+    ).object3D = {
+      rotation: { y: 0 },
+      updateMatrix: vi.fn(),
+      updateMatrixWorld: rigUpdateMatrixWorld,
+    };
+    rig.appendChild(camera);
+    scene.appendChild(rig);
+
+    const priorBeforeRender = vi.fn();
+    const xrUpdateCamera = vi.fn();
+    const camObj: {
+      rotation: { y: number };
+      quaternion: { x: number; y: number; z: number; w: number };
+    } = {
+      rotation: { y: 0 },
+      quaternion: { x: 0, y: 0, z: 0, w: 1 },
+    };
+    (camera as HTMLElement & { object3D?: unknown }).object3D = camObj;
+    (
+      scene as unknown as {
+        object3D?: { onBeforeRender?: () => void };
+        checkHeadsetConnected?: () => boolean;
+        enterVR?: () => Promise<void>;
+        camera?: unknown;
+        renderer?: unknown;
+      }
+    ).object3D = { onBeforeRender: priorBeforeRender };
+    (
+      scene as unknown as { checkHeadsetConnected?: () => boolean }
+    ).checkHeadsetConnected = () => true;
+    (
+      scene as unknown as { enterVR?: () => Promise<void> }
+    ).enterVR = () => Promise.resolve();
+    (scene as unknown as { camera?: unknown }).camera = { id: "persp-cam" };
+    (scene as unknown as { renderer?: unknown }).renderer = {
+      xr: { isPresenting: true, updateCamera: xrUpdateCamera },
+    };
+
+    screen.unmount();
+    screen = new ExperienceScreenView(() => {}, "vr");
+    screen.mount(container);
+    screen.show();
+
+    // WebXR enter-vr fires BEFORE first XRFrame delivers non-zero pose (quaternion still identity)
+    scene.dispatchEvent(new CustomEvent("enter-vr", { bubbles: true }));
+    expect(rig.getAttribute("rotation")).toBe("0 180 0");
+
+    // XR frame 1 still at 0 yaw; prior onBeforeRender preserved
+    const sceneObj = (
+      scene as unknown as { object3D: { onBeforeRender: () => void } }
+    ).object3D;
+    sceneObj.onBeforeRender();
+    expect(priorBeforeRender).toHaveBeenCalledTimes(1);
+    expect(rig.getAttribute("rotation")).toBe("0 180 0");
+
+    // XR frame 2 delivers initial Cardboard/WebXR +90 deg local yaw: compensates rig to 90 deg and updates matrixWorld
+    const xrYaw = Math.PI / 2;
+    camObj.quaternion = {
+      x: 0,
+      y: Math.sin(xrYaw / 2),
+      z: 0,
+      w: Math.cos(xrYaw / 2),
+    };
+    sceneObj.onBeforeRender();
+
+    expect(rig.getAttribute("rotation")).toBe("0 90 0");
+    expect(rigUpdateMatrixWorld).toHaveBeenCalledWith(true);
+    expect(xrUpdateCamera).toHaveBeenCalledWith({ id: "persp-cam" });
+    expect(sceneObj.onBeforeRender).toBe(priorBeforeRender);
+
+    // Rejected enterVR fallback also zeroes any magicWindow delta accrued while pending
+    screen.unmount();
+    const lookControlsMock = {
+      yawObject: { rotation: { y: 0.4 } },
+      pitchObject: { rotation: { x: 0.1 } },
+      magicWindowDeltaEuler: { x: 0, y: 1.2, z: 0 },
+      previousMagicWindowYaw: 1.2 as number | undefined,
+    };
+    (camera as HTMLElement & { components?: Record<string, unknown> }).components = {
+      "look-controls": lookControlsMock,
+    };
+    let rejectEnterVr!: (reason?: unknown) => void;
+    (
+      scene as unknown as { enterVR?: () => Promise<void> }
+    ).enterVR = () =>
+      new Promise<void>((_resolve, reject) => {
+        rejectEnterVr = reject;
+      });
+    screen = new ExperienceScreenView(() => {}, "vr");
+    screen.mount(container);
+    screen.show();
+    lookControlsMock.magicWindowDeltaEuler.y = 0.85;
+    lookControlsMock.previousMagicWindowYaw = 0.85;
+    rejectEnterVr(new Error("WebXR unavailable"));
+    await Promise.resolve();
+    await Promise.resolve();
+    expect(lookControlsMock.magicWindowDeltaEuler.y).toBe(0);
+    expect(lookControlsMock.previousMagicWindowYaw).toBeUndefined();
+    expect(rig.getAttribute("rotation")).toBe("0 180 0");
+  });
 });

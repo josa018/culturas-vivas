@@ -78,6 +78,8 @@ import {
 } from "../experience/audio/volume-bars";
 
 const ZERO_ROTATION_ATTR = "0 0 0";
+const XR_POSE_ALIGN_MAX_FRAMES = 30;
+const XR_POSE_YAW_EPSILON_RAD = 0.02;
 
 export type ExperienceVideoControllerPort = Pick<
   SharedVideoController,
@@ -93,14 +95,21 @@ interface AFrameSceneElement extends HTMLElement {
   checkHeadsetConnected?: () => boolean;
   is?: (state: string) => boolean;
   removeState?: (state: string) => void;
+  object3D?: {
+    onBeforeRender?: (...args: unknown[]) => void;
+  };
   renderer?: {
     xr?: {
       enabled?: boolean;
+      isPresenting?: boolean;
+      updateCamera?: (camera: unknown) => void;
     };
   };
   camera?: {
     el?: HTMLElement;
     matrixAutoUpdate?: boolean;
+    rotation?: { y?: number };
+    quaternion?: { x: number; y: number; z: number; w: number };
     updateMatrixWorld?: (force?: boolean) => void;
     updateProjectionMatrix?: () => void;
   };
@@ -116,6 +125,8 @@ export class ExperienceScreenView implements ScreenView {
   private pendingInitialLobbyVrAlign: boolean = false;
   private isProgrammaticExit: boolean = false;
   private enterVRHandler: (() => void) | null = null;
+  private orientationPermissionHandler: (() => void) | null = null;
+  private xrSpawnCleanup: (() => void) | null = null;
   private exitVRHandler: (() => void) | null = null;
   private portalHandler: ((evt: Event) => void) | null = null;
   private menuPedestalHandler: (() => void) | null = null;
@@ -599,10 +610,12 @@ export class ExperienceScreenView implements ScreenView {
             ) {
               (result as Promise<void>).catch((err: unknown) => {
                 console.warn("[ExperienceScreenView] enterVR rejected:", err);
+                this.handleEnterVrFallbackOrientation(scene);
               });
             }
           } catch (err: unknown) {
             console.warn("[ExperienceScreenView] enterVR error:", err);
+            this.handleEnterVrFallbackOrientation(scene);
           }
         }
       } else {
@@ -692,6 +705,24 @@ export class ExperienceScreenView implements ScreenView {
       scene.addEventListener("enter-vr", this.enterVRHandler);
     }
 
+    if (!this.orientationPermissionHandler) {
+      this.orientationPermissionHandler = () => {
+        const activeRoomId =
+          ExhibitRoomBuilder.getActiveRoomId() ?? DEFAULT_ROOM_ID;
+        if (activeRoomId !== RoomId.LOBBY || this.viewMode !== ViewMode.VR) {
+          return;
+        }
+        const cameraEl =
+          scene.querySelector("a-camera") || scene.querySelector("[camera]");
+        this.resetLocalLookControlsAndCamera(cameraEl);
+        this.applyRigYawRad(scene, LOBBY_ENTRY_YAW_RAD);
+      };
+      scene.addEventListener(
+        "deviceorientationpermissiongranted",
+        this.orientationPermissionHandler,
+      );
+    }
+
     if (!this.exitVRHandler) {
       this.exitVRHandler = () => {
         if (this.isProgrammaticExit) {
@@ -776,9 +807,19 @@ export class ExperienceScreenView implements ScreenView {
       return;
     }
 
+    this.clearXrSpawnCleanup();
+
     if (this.enterVRHandler) {
       scene.removeEventListener("enter-vr", this.enterVRHandler);
       this.enterVRHandler = null;
+    }
+
+    if (this.orientationPermissionHandler) {
+      scene.removeEventListener(
+        "deviceorientationpermissiongranted",
+        this.orientationPermissionHandler,
+      );
+      this.orientationPermissionHandler = null;
     }
 
     if (this.exitVRHandler) {
@@ -1233,6 +1274,29 @@ export class ExperienceScreenView implements ScreenView {
     this.disablePointerMode(scene);
   }
 
+  private clearXrSpawnCleanup(): void {
+    if (this.xrSpawnCleanup) {
+      this.xrSpawnCleanup();
+      this.xrSpawnCleanup = null;
+    }
+  }
+
+  private handleEnterVrFallbackOrientation(scene: AFrameSceneElement): void {
+    if (!this.pendingInitialLobbyVrAlign) {
+      return;
+    }
+    this.pendingInitialLobbyVrAlign = false;
+    const activeRoomId =
+      ExhibitRoomBuilder.getActiveRoomId() ?? DEFAULT_ROOM_ID;
+    if (activeRoomId !== RoomId.LOBBY) {
+      return;
+    }
+    const cameraEl =
+      scene.querySelector("a-camera") || scene.querySelector("[camera]");
+    this.resetLocalLookControlsAndCamera(cameraEl);
+    this.applyRigYawRad(scene, LOBBY_ENTRY_YAW_RAD);
+  }
+
   private applyRigYawRad(scene: AFrameSceneElement, rigYawRad: number): void {
     const rigEl = scene.querySelector(`#${PLAYER_RIG_TOKENS.CAMERA_RIG_ID}`);
     if (!rigEl) {
@@ -1246,12 +1310,21 @@ export class ExperienceScreenView implements ScreenView {
         object3D?: {
           rotation?: { y: number };
           updateMatrix?: () => void;
+          updateMatrixWorld?: (force?: boolean) => void;
         };
       }
     ).object3D;
     if (rigObj?.rotation) {
       rigObj.rotation.y = rigYawRad;
       rigObj.updateMatrix?.();
+      rigObj.updateMatrixWorld?.(true);
+    }
+    if (
+      scene.renderer?.xr?.isPresenting &&
+      typeof scene.renderer.xr.updateCamera === "function" &&
+      scene.camera
+    ) {
+      scene.renderer.xr.updateCamera(scene.camera);
     }
   }
 
@@ -1324,6 +1397,7 @@ export class ExperienceScreenView implements ScreenView {
   }
 
   private alignInitialLobbyVrSpawn(scene: AFrameSceneElement): void {
+    this.clearXrSpawnCleanup();
     const cameraEl =
       scene.querySelector("a-camera") || scene.querySelector("[camera]");
     const cameraObj = (
@@ -1335,22 +1409,55 @@ export class ExperienceScreenView implements ScreenView {
       } | null
     )?.object3D;
 
-    if (typeof scene.checkHeadsetConnected === "function" && scene.checkHeadsetConnected()) {
-      const localYawRad = extractLocalYawRadFromObject3D(cameraObj, 0);
+    const readXrYaw = (): number => {
+      const fromCameraEl = extractLocalYawRadFromObject3D(cameraObj, 0);
+      if (fromCameraEl !== 0) {
+        return fromCameraEl;
+      }
+      return extractLocalYawRadFromObject3D(scene.camera, 0);
+    };
+
+    const isXrCapable =
+      (typeof scene.checkHeadsetConnected === "function" &&
+        scene.checkHeadsetConnected()) ||
+      Boolean(scene.renderer?.xr?.isPresenting);
+
+    if (isXrCapable) {
+      const localYawRad = readXrYaw();
       this.applyRigYawRad(scene, computeInitialLobbyVrRigYawRad(localYawRad));
-      // If WebXR hasn't pushed the first XRFrame pose yet when enter-vr emits, sync once on next frame.
-      if (localYawRad === 0 && typeof requestAnimationFrame === "function") {
-        requestAnimationFrame(() => {
+      if (Math.abs(localYawRad) <= XR_POSE_YAW_EPSILON_RAD && scene.object3D) {
+        const sceneObj = scene.object3D;
+        const priorBeforeRender = sceneObj.onBeforeRender;
+        let framesWatched = 0;
+        const restoreBeforeRender = () => {
+          if (sceneObj.onBeforeRender === wrappedBeforeRender) {
+            sceneObj.onBeforeRender = priorBeforeRender;
+          }
+        };
+        const wrappedBeforeRender = (...args: unknown[]) => {
+          if (typeof priorBeforeRender === "function") {
+            priorBeforeRender.apply(sceneObj, args);
+          }
+          framesWatched += 1;
           if (
-            (ExhibitRoomBuilder.getActiveRoomId() ?? DEFAULT_ROOM_ID) !== RoomId.LOBBY
+            (ExhibitRoomBuilder.getActiveRoomId() ?? DEFAULT_ROOM_ID) !==
+            RoomId.LOBBY
           ) {
+            this.clearXrSpawnCleanup();
             return;
           }
-          const xrYaw = extractLocalYawRadFromObject3D(cameraObj, 0);
-          if (xrYaw !== 0) {
+          const xrYaw = readXrYaw();
+          if (Math.abs(xrYaw) > XR_POSE_YAW_EPSILON_RAD) {
+            this.clearXrSpawnCleanup();
             this.applyRigYawRad(scene, computeInitialLobbyVrRigYawRad(xrYaw));
+            return;
           }
-        });
+          if (framesWatched >= XR_POSE_ALIGN_MAX_FRAMES) {
+            this.clearXrSpawnCleanup();
+          }
+        };
+        sceneObj.onBeforeRender = wrappedBeforeRender;
+        this.xrSpawnCleanup = restoreBeforeRender;
       }
       return;
     }
@@ -1420,6 +1527,7 @@ export class ExperienceScreenView implements ScreenView {
       this.hasVisitedLobby = true;
     } else {
       this.pendingInitialLobbyVrAlign = false;
+      this.clearXrSpawnCleanup();
     }
   }
 
