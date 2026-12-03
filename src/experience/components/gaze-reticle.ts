@@ -13,12 +13,17 @@ import {
   computeReticleProgress,
   computeThetaLengthDeg,
   createInitialGazeReticleState,
+  createInitialReticleMediaFadeState,
+  evaluateMediaEdgeWake,
   evaluateReticleVisibilityMode,
   evaluateWakeZoneHover,
   resetGazeReticleFuse,
   startGazeReticleFuse,
+  stepReticleMediaFadeState,
   type GazeReticleState,
+  type ReticleMediaFadeState,
   type ReticleVisibilityMode,
+  type ReticleVisibleMode,
 } from "../gaze-reticle-state";
 import { findMatchingElementFromThreeObject } from "../touch-raycaster";
 import {
@@ -33,9 +38,22 @@ import { StereoTextureMapper } from "../stereo-mapper";
 const RAYCASTER_COMPONENT_NAME = "raycaster";
 const COMPONENT_CHANGED_EVENT = "componentchanged";
 
+export interface Vector3PointLike {
+  x: number;
+  y: number;
+  z: number;
+  clone?: () => Vector3PointLike;
+}
+
 export interface WakeZoneHit {
   readonly distance: number;
   readonly target: Element | null;
+  readonly point?: Vector3PointLike | null;
+}
+
+export interface MediaHitResult {
+  readonly distance: number;
+  readonly nearEdge: boolean;
 }
 
 export interface GazeReticleDependencies {
@@ -45,6 +63,7 @@ export interface GazeReticleDependencies {
   readonly getRaycasterIntersection?: () => number | null;
   readonly getWakeIntersection?: () => number | null;
   readonly getWakeHit?: () => WakeZoneHit | null;
+  readonly getMediaHit?: () => number | null;
   readonly reticlePreferencesStore?: ReticlePreferencesStore;
 }
 
@@ -62,7 +81,7 @@ interface RaycasterComponentLike {
     intersectObjects?: (
       objects: unknown[],
       recursive?: boolean,
-    ) => Array<{ distance?: number; object?: unknown }>;
+    ) => Array<{ distance?: number; object?: unknown; point?: Vector3PointLike }>;
   };
 }
 
@@ -70,6 +89,7 @@ export interface GazeReticleEntity extends HTMLElement {
   object3D?: {
     renderOrder?: number;
     traverse?: (cb: (node: unknown) => void) => void;
+    worldToLocal?: (vector: Vector3PointLike) => Vector3PointLike;
   };
   sceneEl?: HTMLElement | null;
   components?: {
@@ -87,6 +107,9 @@ export interface GazeReticleComponentInstance {
   sizeMultiplier: number;
   idleBehavior: ReticleIdleBehavior;
   nonInteractiveSinceMs: number | null;
+  mediaFadeState: ReticleMediaFadeState;
+  lastAppliedFadeFactor: number;
+  isNearMediaEdge: boolean;
   hoveredWakeTarget: Element | null;
   containerEl: HTMLElement | null;
   idleDotEl: HTMLElement | null;
@@ -152,9 +175,13 @@ function readDefaultClickableDistance(el: GazeReticleEntity): number | null {
   return typeof dist === "number" && Number.isFinite(dist) && dist > 0 ? dist : null;
 }
 
-function readDefaultWakeHit(el: GazeReticleEntity): WakeZoneHit | null {
+function readClosestTaggedHit(
+  el: GazeReticleEntity,
+  attrName: string,
+): WakeZoneHit | null {
   const threeRaycaster = el.components?.raycaster?.raycaster;
-  const root: ParentNode | null = el.sceneEl ?? (typeof document !== "undefined" ? document : null);
+  const root: ParentNode | null =
+    el.sceneEl ?? (typeof document !== "undefined" ? document : null);
   if (
     !threeRaycaster ||
     typeof threeRaycaster.intersectObjects !== "function" ||
@@ -162,19 +189,20 @@ function readDefaultWakeHit(el: GazeReticleEntity): WakeZoneHit | null {
   ) {
     return null;
   }
-  const wakeNodes = Array.from(
-    root.querySelectorAll("[data-reticle-wake='true']"),
+  const selector = `[${attrName}='true']`;
+  const taggedNodes = Array.from(
+    root.querySelectorAll(selector),
   ) as GazeReticleEntity[];
-  const wakeObjects: unknown[] = [];
-  for (const node of wakeNodes) {
+  const taggedObjects: unknown[] = [];
+  for (const node of taggedNodes) {
     if (node.object3D && isElementAncestorVisible(node)) {
-      wakeObjects.push(node.object3D);
+      taggedObjects.push(node.object3D);
     }
   }
-  if (wakeObjects.length === 0) {
+  if (taggedObjects.length === 0) {
     return null;
   }
-  const hits = threeRaycaster.intersectObjects(wakeObjects, true);
+  const hits = threeRaycaster.intersectObjects(taggedObjects, true);
   const firstHit = hits?.[0];
   const dist = firstHit?.distance;
   if (typeof dist !== "number" || !Number.isFinite(dist) || dist <= 0) {
@@ -182,12 +210,47 @@ function readDefaultWakeHit(el: GazeReticleEntity): WakeZoneHit | null {
   }
   const target = firstHit?.object
     ? findMatchingElementFromThreeObject(firstHit.object, (node) =>
-        node.getAttribute("data-reticle-wake") === "true"
-          ? node
-          : node.closest("[data-reticle-wake='true']"),
+        node.getAttribute(attrName) === "true" ? node : node.closest(selector),
       )
     : null;
-  return { distance: dist, target };
+  return { distance: dist, target, point: firstHit?.point ?? null };
+}
+
+function readDefaultWakeHit(el: GazeReticleEntity): WakeZoneHit | null {
+  return readClosestTaggedHit(el, "data-reticle-wake");
+}
+
+function readDefaultMediaHit(
+  el: GazeReticleEntity,
+  wasNearEdge: boolean,
+): MediaHitResult | null {
+  const hit = readClosestTaggedHit(el, RETICLE_TOKENS.MEDIA_HIDE_ATTR);
+  if (!hit) {
+    return null;
+  }
+  const target = hit.target as GazeReticleEntity | null;
+  const worldToLocal = target?.object3D?.worldToLocal;
+  const point = hit.point;
+  if (!target || typeof worldToLocal !== "function" || !point) {
+    return { distance: hit.distance, nearEdge: false };
+  }
+  const widthM = Number(target.getAttribute("width"));
+  const heightM = Number(target.getAttribute("height"));
+  const localInput: Vector3PointLike =
+    typeof point.clone === "function"
+      ? point.clone()
+      : { x: point.x, y: point.y, z: point.z };
+  const localPt = worldToLocal.call(target.object3D, localInput);
+  return {
+    distance: hit.distance,
+    nearEdge: evaluateMediaEdgeWake({
+      localX: localPt.x,
+      localY: localPt.y,
+      widthM,
+      heightM,
+      wasNearEdge,
+    }),
+  };
 }
 
 function dispatchControlsWakeEvent(target: Element, active: boolean): void {
@@ -202,24 +265,43 @@ function dispatchControlsWakeEvent(target: Element, active: boolean): void {
 function applyVisibilityStyle(
   instance: GazeReticleComponentInstance,
   mode: ReticleVisibilityMode,
+  fadeFactor: number = 1,
+  fallbackVisibleMode: ReticleVisibleMode = "GUIDE",
 ): void {
+  const clampedFade = Math.max(0, Math.min(1, fadeFactor));
   const isVisible =
-    mode === "ACTIVE" || mode === "GUIDE" || mode === "CINEMA_DIM";
+    mode === "ACTIVE" ||
+    mode === "GUIDE" ||
+    mode === "CINEMA_DIM" ||
+    (mode === "MEDIA_HIDDEN" && clampedFade > 0);
   instance.containerEl?.setAttribute("visible", isVisible ? "true" : "false");
   if (!isVisible) {
+    instance.idleDotEl?.setAttribute(
+      "material",
+      `shader: flat; color: ${RETICLE_TOKENS.IDLE_DOT_COLOR}; opacity: 0; transparent: true; depthTest: false`,
+    );
+    instance.idleHaloEl?.setAttribute(
+      "material",
+      `shader: flat; color: ${RETICLE_TOKENS.IDLE_HALO_COLOR}; opacity: 0; transparent: true; depthTest: false`,
+    );
     return;
   }
+  const effectiveMode: ReticleVisibleMode =
+    mode === "MEDIA_HIDDEN" ? fallbackVisibleMode : mode;
   const opacityFactor =
-    mode === "GUIDE"
+    effectiveMode === "GUIDE"
       ? RETICLE_TOKENS.GUIDE_OPACITY
-      : mode === "CINEMA_DIM"
+      : effectiveMode === "CINEMA_DIM"
         ? RETICLE_TOKENS.DIM_OPACITY
         : null;
-  const dotOpacity = opacityFactor !== null ? opacityFactor : 0.95;
-  const haloOpacity =
+  const baseDotOpacity =
+    opacityFactor !== null ? opacityFactor : RETICLE_TOKENS.ACTIVE_DOT_OPACITY;
+  const baseHaloOpacity =
     opacityFactor !== null
       ? Number((RETICLE_TOKENS.IDLE_HALO_OPACITY * opacityFactor).toFixed(2))
       : RETICLE_TOKENS.IDLE_HALO_OPACITY;
+  const dotOpacity = Number((baseDotOpacity * clampedFade).toFixed(3));
+  const haloOpacity = Number((baseHaloOpacity * clampedFade).toFixed(3));
   instance.idleDotEl?.setAttribute(
     "material",
     `shader: flat; color: ${RETICLE_TOKENS.IDLE_DOT_COLOR}; opacity: ${dotOpacity}; transparent: true; depthTest: false`,
@@ -264,6 +346,9 @@ export function createGazeReticleComponentDefinition(
       this.idleBehavior = initialResolved.idleBehavior ?? DEFAULT_RETICLE_PREFERENCES.idleBehavior;
       this.nonInteractiveSinceMs =
         this.viewMode === ViewMode.VR ? resolveNowMs() : null;
+      this.mediaFadeState = createInitialReticleMediaFadeState();
+      this.lastAppliedFadeFactor = 1;
+      this.isNearMediaEdge = false;
       this.hoveredWakeTarget = null;
       this.confirmResetTimer = null;
       this.unsubscribeReticlePrefs = null;
@@ -462,12 +547,18 @@ export function createGazeReticleComponentDefinition(
           this.hoveredWakeTarget = null;
         }
         this.nonInteractiveSinceMs = null;
+        this.mediaFadeState = createInitialReticleMediaFadeState();
+        this.lastAppliedFadeFactor = 1;
+        this.isNearMediaEdge = false;
         this.resetFuse();
         this.visibilityMode = "HIDDEN";
         applyVisibilityStyle(this, "HIDDEN");
         return;
       }
       this.nonInteractiveSinceMs = resolveNowMs();
+      this.mediaFadeState = createInitialReticleMediaFadeState();
+      this.lastAppliedFadeFactor = 1;
+      this.isNearMediaEdge = false;
       this.visibilityMode = "GUIDE";
       applyVisibilityStyle(this, "GUIDE");
     },
@@ -511,10 +602,28 @@ export function createGazeReticleComponentDefinition(
       }
       this.hoveredWakeTarget = nextWakeTarget;
 
+      const mediaHitResult: MediaHitResult | null =
+        activeViewMode === ViewMode.VR &&
+        isInspecting &&
+        !hasClickableHit &&
+        !hasWakeZoneHit
+          ? deps.getMediaHit
+            ? (() => {
+                const dist = deps.getMediaHit();
+                return dist !== null ? { distance: dist, nearEdge: false } : null;
+              })()
+            : readDefaultMediaHit(this.el, this.isNearMediaEdge)
+          : null;
+      const mediaDist = mediaHitResult?.distance ?? null;
+      const hasMediaHit = mediaDist !== null;
+      this.isNearMediaEdge = mediaHitResult?.nearEdge ?? false;
+      const effectiveWakeZoneHit = hasWakeZoneHit || this.isNearMediaEdge;
+
       if (
         activeViewMode === ViewMode.VR &&
         !hasClickableHit &&
-        !hasWakeZoneHit &&
+        !effectiveWakeZoneHit &&
+        !hasMediaHit &&
         !this.reticleState.isFusing
       ) {
         if (this.nonInteractiveSinceMs === null) {
@@ -524,24 +633,47 @@ export function createGazeReticleComponentDefinition(
         this.nonInteractiveSinceMs = null;
       }
 
+      const previousVisibilityMode = this.visibilityMode;
       const nextVisibilityMode = evaluateReticleVisibilityMode({
         viewMode: activeViewMode,
         isInspecting,
         hasClickableHit,
-        hasWakeZoneHit,
+        hasWakeZoneHit: effectiveWakeZoneHit,
+        hasMediaHit,
         isFusing: this.reticleState.isFusing,
         nonInteractiveSinceMs: this.nonInteractiveSinceMs,
         nowMs: now,
         idleBehavior: this.idleBehavior,
       });
 
-      if (nextVisibilityMode !== this.visibilityMode) {
+      this.mediaFadeState = stepReticleMediaFadeState(
+        this.mediaFadeState,
+        nextVisibilityMode,
+        now,
+        RETICLE_TOKENS.MEDIA_HIDE_FADE_MS,
+        RETICLE_TOKENS.MEDIA_RETURN_FADE_MS,
+        previousVisibilityMode === "HIDDEN",
+      );
+      const fadeFactor = this.mediaFadeState.currentAlpha;
+
+      if (
+        nextVisibilityMode !== previousVisibilityMode ||
+        fadeFactor !== this.lastAppliedFadeFactor
+      ) {
         this.visibilityMode = nextVisibilityMode;
-        applyVisibilityStyle(this, nextVisibilityMode);
+        this.lastAppliedFadeFactor = fadeFactor;
+        applyVisibilityStyle(
+          this,
+          nextVisibilityMode,
+          fadeFactor,
+          this.mediaFadeState.lastVisibleMode,
+        );
       }
 
       if (this.containerEl) {
-        const hitDist = hasClickableHit ? clickableDist : wakeDist;
+        const hitDist = hasClickableHit
+          ? clickableDist
+          : wakeDist ?? (this.isNearMediaEdge ? mediaDist : null);
         const depthTransform = computeReticleDepthTransform(
           hitDist,
           this.sizeMultiplier,

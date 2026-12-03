@@ -587,6 +587,72 @@ describe("cv-media-stand A-Frame Component", () => {
     );
   });
 
+  it("tags stand media planes for reticle hiding strictly during InspectionState.INSPECTING", async () => {
+    const items: StandMediaItem[] = [
+      {
+        id: "img-1",
+        roomId: RoomId.WIXARIKA,
+        standId: StandId.ARTE,
+        mediaType: ExhibitMediaType.IMAGE_2D,
+        title: "Pieza de chaquira",
+        creatorName: "",
+        description: "Arte tradicional",
+        mediaUrl: "https://cdn.example.com/art.webp",
+        width: 1200,
+        height: 800,
+        sortOrder: 0,
+      },
+      {
+        id: "vid-1",
+        roomId: RoomId.WIXARIKA,
+        standId: StandId.ARTE,
+        mediaType: ExhibitMediaType.VIDEO_2D,
+        title: "Danza ceremonial",
+        creatorName: "",
+        description: "Registro en video",
+        mediaUrl: "https://cdn.example.com/dance.mp4",
+        posterUrl: "https://cdn.example.com/dance-poster.webp",
+        width: 1280,
+        height: 720,
+        sortOrder: 1,
+      },
+    ];
+
+    inspectionController.setExhibits([
+      {
+        id: `${RoomId.WIXARIKA}:${StandId.ARTE}`,
+        title: "Arte",
+        description: "Colección Arte",
+        mediaType: ExhibitMediaType.IMAGE_2D,
+        galleryPosition: { x: 0, y: 1.6, z: -3.2 },
+        galleryRotation: { x: 0, y: 0, z: 0 },
+        autoRotate: false,
+        rotationSpeed: 0,
+      },
+    ]);
+
+    const { el, instance } = createStandHost(items, StandId.ARTE, RoomId.WIXARIKA, {
+      inspectionController,
+    });
+    const leftPlane = el.querySelector(".cv-stand-left-plane")!;
+    const rightPlane = el.querySelector(".cv-stand-right-plane")!;
+
+    expect(leftPlane.getAttribute("data-reticle-media-hide")).toBeNull();
+    expect(rightPlane.getAttribute("data-reticle-media-hide")).toBeNull();
+
+    await instance.inspect();
+    expect(leftPlane.getAttribute("data-reticle-media-hide")).toBe("true");
+    expect(rightPlane.getAttribute("data-reticle-media-hide")).toBe("true");
+
+    await instance.nextSlide();
+    expect(leftPlane.getAttribute("data-reticle-media-hide")).toBe("true");
+    expect(rightPlane.getAttribute("data-reticle-media-hide")).toBe("true");
+
+    instance.returnToGallery();
+    expect(leftPlane.getAttribute("data-reticle-media-hide")).toBeNull();
+    expect(rightPlane.getAttribute("data-reticle-media-hide")).toBeNull();
+  });
+
   it("preserves cv-billboard-resized runtime height across duplicate renderCarouselSlide calls when estimator overestimates lines (Huarache de cuero regression)", async () => {
     const items: StandMediaItem[] = [
       {
@@ -929,8 +995,8 @@ describe("cv-media-stand A-Frame Component", () => {
       z: 0.03,
     });
     expect(computeStandCloseButtonPosition(true)).toEqual({
-      x: 0.92,
-      y: 0.72,
+      x: 0.82,
+      y: 0.56,
       z: 0.03,
     });
     expect(computeStandFrameLayout(false)).toEqual({
@@ -943,16 +1009,16 @@ describe("cv-media-stand A-Frame Component", () => {
       cavityBottomY: -0.555,
     });
     expect(computeStandFrameLayout(true)).toEqual({
-      maxMediaWidth: 1.88,
-      maxMediaHeight: 1.19,
-      frameWidth: 2.04,
-      frameHeight: 1.35,
-      frameCenterY: 0.12,
-      cavityTopY: 0.795,
-      cavityBottomY: -0.555,
+      maxMediaWidth: 1.64,
+      maxMediaHeight: 1.04,
+      frameWidth: 1.8,
+      frameHeight: 1.2,
+      frameCenterY: 0,
+      cavityTopY: 0.6,
+      cavityBottomY: -0.6,
     });
     expect(computeCenteredMediaCenterY(0.675, -0.555)).toBe(0.06);
-    expect(computeCenteredMediaCenterY(0.795, -0.555)).toBe(0.12);
+    expect(computeCenteredMediaCenterY(0.6, -0.6)).toBe(0);
     expect(computeSplitControlBarLayout(true, false)).toEqual({
       showArrows: true,
       showRightCluster: false,
@@ -1474,10 +1540,10 @@ describe("cv-media-stand A-Frame Component", () => {
     expect(el.querySelector(".cv-stand-count-badge")).toBeNull();
     expect(controlBarLeft.getAttribute("visible")).toBe("false");
     expect(controlBarRight.getAttribute("visible")).toBe("false");
-    expect(Number(frame.getAttribute("width"))).toBeCloseTo(2.04, 2);
-    expect(Number(frame.getAttribute("height"))).toBeCloseTo(1.35, 2);
-    expect(Number(leftPlane.getAttribute("width"))).toBeCloseTo(1.878, 3);
-    expect(Number(leftPlane.getAttribute("height"))).toBeCloseTo(1.19, 3);
+    expect(Number(frame.getAttribute("width"))).toBeCloseTo(1.8, 2);
+    expect(Number(frame.getAttribute("height"))).toBeCloseTo(1.2, 2);
+    expect(Number(leftPlane.getAttribute("width"))).toBeCloseTo(1.64, 3);
+    expect(Number(leftPlane.getAttribute("height"))).toBeCloseTo(1.039, 3);
     expect(leftPlane.getAttribute("src")).toBe(
       VESTIBULE_STATIC_ASSETS.BIENVENIDA_VR,
     );
@@ -1505,7 +1571,7 @@ describe("cv-media-stand A-Frame Component", () => {
     expect(nextBtn.classList.contains("clickable")).toBe(false);
     expect(closeBtn.getAttribute("visible")).toBe("true");
     expect(closeBtn.classList.contains("clickable")).toBe(true);
-    expect(closeBtn.getAttribute("position")).toBe("0.92 0.72 0.03");
+    expect(closeBtn.getAttribute("position")).toBe("0.82 0.56 0.03");
 
     instance.returnToGallery();
     expect(billboard.getAttribute("visible")).toBe("false");
@@ -1661,6 +1727,69 @@ describe("cv-media-stand A-Frame Component", () => {
     expect(el.getAttribute("data-controls-dimmed")).toBe("false");
     await vi.advanceTimersByTimeAsync(4000);
     expect(el.getAttribute("data-controls-dimmed")).toBe("false");
+
+    instance.remove();
+  });
+
+  it("tags STATIC_SINGLE Lobby panels (Bienvenida / Pueblos de Nayarit) for reticle hiding strictly during InspectionState.INSPECTING", async () => {
+    const lobbyItems: StandMediaItem[] = [
+      {
+        id: "static-lobby-bienvenida",
+        roomId: RoomId.LOBBY,
+        standId: StandId.BIENVENIDA,
+        mediaType: ExhibitMediaType.IMAGE_2D,
+        title: "Bienvenida",
+        creatorName: "",
+        description: "",
+        mediaUrl: "/assets/vestibule/bienvenida-vr.webp",
+        presentationMode: "STATIC_SINGLE",
+        width: 1600,
+        height: 1014,
+        sortOrder: 0,
+      },
+    ];
+
+    inspectionController.setExhibits([
+      {
+        id: `${RoomId.LOBBY}:${StandId.BIENVENIDA}`,
+        title: "Bienvenida",
+        description: "Panel de bienvenida",
+        mediaType: ExhibitMediaType.IMAGE_2D,
+        galleryPosition: { x: -2.2, y: 1.6, z: 3.1 },
+        galleryRotation: { x: 0, y: 145, z: 0 },
+        autoRotate: false,
+        rotationSpeed: 0,
+      },
+    ]);
+
+    const { el, instance } = createStandHost(
+      lobbyItems,
+      StandId.BIENVENIDA,
+      RoomId.LOBBY,
+      { inspectionController },
+    );
+    const leftPlane = el.querySelector(".cv-stand-left-plane")!;
+    const rightPlane = el.querySelector(".cv-stand-right-plane")!;
+    const controlBarLeft = el.querySelector(".cv-stand-control-bar-left")!;
+    const controlBarRight = el.querySelector(".cv-stand-control-bar-right")!;
+
+    expect(leftPlane.getAttribute("data-reticle-media-hide")).toBeNull();
+    expect(leftPlane.classList.contains("clickable")).toBe(true);
+    expect(controlBarLeft.getAttribute("visible")).toBe("false");
+    expect(controlBarRight.getAttribute("visible")).toBe("false");
+
+    await instance.inspect();
+    expect(leftPlane.getAttribute("data-reticle-media-hide")).toBe("true");
+    expect(rightPlane.getAttribute("data-reticle-media-hide")).toBe("true");
+    expect(leftPlane.classList.contains("clickable")).toBe(false);
+    expect(leftPlane.hasAttribute("data-stand-media-wake")).toBe(false);
+    expect(controlBarLeft.getAttribute("visible")).toBe("false");
+    expect(controlBarRight.getAttribute("visible")).toBe("false");
+
+    instance.returnToGallery();
+    expect(leftPlane.getAttribute("data-reticle-media-hide")).toBeNull();
+    expect(rightPlane.getAttribute("data-reticle-media-hide")).toBeNull();
+    expect(leftPlane.classList.contains("clickable")).toBe(true);
 
     instance.remove();
   });

@@ -13,6 +13,7 @@ import {
   INSPECTION_TARGET_TOKENS,
   INSPECTION_TIMINGS,
   InspectionState,
+  RETICLE_TOKENS,
   ROOM_CENTER_COORDINATE,
   ROOM_LAYOUT_TOKENS,
   STAND_ANIMATION_TOKENS,
@@ -915,6 +916,8 @@ export function createMediaStandComponentDefinition(
       els.rightPlane.setAttribute("visible", "false");
       els.leftPlane.removeAttribute("data-stand-media-wake");
       els.rightPlane.removeAttribute("data-stand-media-wake");
+      els.leftPlane.removeAttribute(RETICLE_TOKENS.MEDIA_HIDE_ATTR);
+      els.rightPlane.removeAttribute(RETICLE_TOKENS.MEDIA_HIDE_ATTR);
       setToggleClass(els.leftPlane, "clickable", false);
       setToggleClass(els.controlBarLeft, "clickable", false);
       setToggleClass(els.controlBarRight, "clickable", false);
@@ -986,6 +989,13 @@ export function createMediaStandComponentDefinition(
     els.leftPlane.setAttribute("cv-stereo-media", stereoLeft);
     els.leftPlane.setAttribute("visible", "true");
     setToggleClass(els.leftPlane, "clickable", !isInspecting);
+    if (isInspecting) {
+      els.leftPlane.setAttribute(RETICLE_TOKENS.MEDIA_HIDE_ATTR, "true");
+      els.rightPlane.setAttribute(RETICLE_TOKENS.MEDIA_HIDE_ATTR, "true");
+    } else {
+      els.leftPlane.removeAttribute(RETICLE_TOKENS.MEDIA_HIDE_ATTR);
+      els.rightPlane.removeAttribute(RETICLE_TOKENS.MEDIA_HIDE_ATTR);
+    }
     if (isInspecting && !staticSingle) {
       els.leftPlane.setAttribute("data-stand-media-wake", "true");
       els.rightPlane.setAttribute("data-stand-media-wake", "true");
