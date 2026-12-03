@@ -2,6 +2,10 @@
   "$schema": "https://openapi.vercel.sh/vercel.json",
   "rewrites": [
     {
+      "source": "/api/admin/audit-logs",
+      "destination": "/api/admin/users?resource=audit-logs"
+    },
+    {
       "source": "/api/:path*",
       "destination": "/api/:path*"
     },

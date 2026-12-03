@@ -356,7 +356,10 @@ export class AdminUsersStore {
     }
     params.set("page", String(this.state.auditPagination.page));
     params.set("pageSize", String(this.state.auditPagination.pageSize));
-    return `${ADMIN_USERS_ENDPOINTS.AUDIT_LOGS}?${params.toString()}`;
+    const separator = ADMIN_USERS_ENDPOINTS.AUDIT_LOGS.includes("?")
+      ? "&"
+      : "?";
+    return `${ADMIN_USERS_ENDPOINTS.AUDIT_LOGS}${separator}${params.toString()}`;
   }
 
   private requireAuthHeaders(): Record<string, string> | null {

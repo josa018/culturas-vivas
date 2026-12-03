@@ -580,7 +580,7 @@ export const ADMIN_UI_TEXT = {
 
 export const ADMIN_USERS_ENDPOINTS = {
   USERS: "/api/admin/users",
-  AUDIT_LOGS: "/api/admin/audit-logs",
+  AUDIT_LOGS: "/api/admin/users?resource=audit-logs",
 } as const;
 
 export const ADMIN_USERS_LIMITS = {

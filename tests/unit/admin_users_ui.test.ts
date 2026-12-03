@@ -83,7 +83,7 @@ describe("Task 4.1: Client Permissions, AdminUsersStore, & UsersManagerWidget", 
     const fetcher: AdminNetworkFetcher = {
       get: vi.fn(async (url: string) => {
         getCalls.push(url);
-        if (url.includes("/api/admin/audit-logs")) {
+        if (url.includes("audit-logs")) {
           return {
             logs: [
               {
@@ -174,14 +174,14 @@ describe("Task 4.1: Client Permissions, AdminUsersStore, & UsersManagerWidget", 
     const fetcher: AdminNetworkFetcher = {
       get: vi.fn(async (url: string) => {
         getCalls.push(url);
-        if (url.includes("/api/admin/users")) {
-          return { users: [] };
-        }
-        if (url.includes("/api/admin/audit-logs")) {
+        if (url.includes("audit-logs")) {
           return {
             logs: [],
             pagination: { page: 1, pageSize: 20, totalItems: 0, totalPages: 1 },
           };
+        }
+        if (url.includes("/api/admin/users")) {
+          return { users: [] };
         }
         return {
           items: [],
@@ -235,7 +235,7 @@ describe("Task 4.1: Client Permissions, AdminUsersStore, & UsersManagerWidget", 
     usersTab.click();
     await vi.waitFor(() => {
       expect(getCalls.some((u) => u.includes("/api/admin/users"))).toBe(true);
-      expect(getCalls.some((u) => u.includes("/api/admin/audit-logs"))).toBe(true);
+      expect(getCalls.some((u) => u.includes("resource=audit-logs"))).toBe(true);
     });
     expect(view.getActiveTab()).toBe("users");
 
@@ -273,7 +273,7 @@ describe("Task 4.1: Client Permissions, AdminUsersStore, & UsersManagerWidget", 
     const fetcher: AdminNetworkFetcher = {
       get: vi.fn(async (url: string) => {
         getCalls.push(url);
-        if (url.includes("/api/admin/audit-logs")) {
+        if (url.includes("audit-logs")) {
           return {
             logs: [
               {

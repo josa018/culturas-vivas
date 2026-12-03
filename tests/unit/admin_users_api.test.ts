@@ -9,9 +9,11 @@ import {
   verifyPassword,
 } from "../../api/_auth";
 import { ADMIN_AUDIT_ACTIONS } from "../../api/_audit";
-import { createAdminAuditLogsHandler } from "../../api/admin/audit-logs";
 import { createAdminLoginHandler } from "../../api/admin/login";
-import { createAdminUsersHandler } from "../../api/admin/users";
+import {
+  createAdminAuditLogsHandler,
+  createAdminUsersHandler,
+} from "../../api/admin/users";
 import {
   ROLE_DEFAULT_PERMISSIONS,
   type AdminPermission,
@@ -587,6 +589,10 @@ describe("Tasks 3.1 & 3.2: Admin Users CRUD & Audit Logs API", () => {
       resolveDb: () => db,
       secretOverride: TEST_JWT_SECRET,
     });
+    const usersHandler = createAdminUsersHandler({
+      resolveDb: () => db,
+      secretOverride: TEST_JWT_SECRET,
+    });
 
     const forbidden = createMockResponse();
     await auditHandler(
@@ -599,10 +605,10 @@ describe("Tasks 3.1 & 3.2: Admin Users CRUD & Audit Logs API", () => {
     expect(forbidden.getStatus()).toBe(403);
 
     const filtered = createMockResponse();
-    await auditHandler(
+    await usersHandler(
       {
         method: "GET",
-        url: "/api/admin/audit-logs?actor=auditor_admin&action=MEDIA_DELETE&page=1&pageSize=2",
+        url: "/api/admin/users?resource=audit-logs&actor=auditor_admin&action=MEDIA_DELETE&page=1&pageSize=2",
         headers: { authorization: `Bearer ${adminToken}` },
       },
       filtered.res,
