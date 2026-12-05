@@ -27,6 +27,7 @@ import { getSharedInspectionController } from "./components/inspectable";
 import { emptyRoomMediaProvider, type RoomMediaProvider, type StandMediaItem } from "./media-types";
 import { getSharedVideoController } from "./shared-video-controller";
 import { bakeRoomShadowMap, createContactShadowDecal } from "./shadow-baker";
+import { getSharedPerformancePreferencesStore } from "./performance-preferences-store";
 import {
   getRoomEnvironmentPreset,
   type RoomEnvironmentPreset,
@@ -240,15 +241,25 @@ export class ExhibitRoomBuilder {
     switch (exhibit.mediaType) {
       case ExhibitMediaType.MODEL_3D: {
         const pedestal = createModelPedestalEntity(exhibit.id, preset);
+        const resolvedModelUrl =
+          getSharedPerformancePreferencesStore().isPerformanceMode() &&
+          exhibit.performanceModelUrl
+            ? exhibit.performanceModelUrl
+            : exhibit.modelUrl;
 
         const modelGroup = document.createElement("a-entity");
-        modelGroup.setAttribute("class", "clickable cv-inspectable-model");
+        modelGroup.setAttribute(
+          "class",
+          resolvedModelUrl
+            ? "cv-inspectable-model"
+            : "clickable cv-inspectable-model",
+        );
         modelGroup.setAttribute("position", "0 0 0");
 
-        if (exhibit.modelUrl) {
+        if (resolvedModelUrl) {
           modelGroup.setAttribute(
             "cv-glb-model",
-            `src: ${exhibit.modelUrl}; maxExtent: ${ROOM_LAYOUT_TOKENS.MODEL_MAX_EXTENT_M}`,
+            `src: ${resolvedModelUrl}; maxExtent: ${ROOM_LAYOUT_TOKENS.MODEL_MAX_EXTENT_M}`,
           );
         } else {
           const sphere = document.createElement("a-sphere");
@@ -595,6 +606,9 @@ export class ExhibitRoomBuilder {
     });
 
     sceneEl.appendChild(roomGroup);
+    if (typeof CustomEvent !== "undefined" && typeof sceneEl.dispatchEvent === "function") {
+      sceneEl.dispatchEvent(new CustomEvent("cv-room-changed"));
+    }
     bakeRoomShadowMap(sceneEl);
     return roomGroup as HTMLElement;
   }

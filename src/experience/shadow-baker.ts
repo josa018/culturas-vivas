@@ -1,4 +1,9 @@
-import { SHADOW_CONFIG_TOKENS } from "./constants";
+import {
+  PERFORMANCE_MODE,
+  SHADOW_CONFIG_TOKENS,
+  type PerformanceMode,
+} from "./constants";
+import { getSharedPerformancePreferencesStore } from "./performance-preferences-store";
 import { registerLambertShaderAndSurface } from "./components/lambert-shader";
 import {
   createProceduralTexture,
@@ -17,6 +22,7 @@ export interface ShadowMapTarget {
 
 export interface BakeShadowDependencies {
   readonly pcfShadowMapType?: number;
+  readonly performanceMode?: PerformanceMode;
 }
 
 export interface ContactShadowDecalOptions {
@@ -40,11 +46,44 @@ export function bakeRoomShadowMap(
   const renderer = (
     sceneEl as unknown as {
       renderer?: { shadowMap?: ShadowMapTarget };
+      object3D?: {
+        traverse?: (cb: (node: unknown) => void) => void;
+      };
     }
   ).renderer;
   const shadowMap = renderer?.shadowMap;
   if (!shadowMap) {
     return false;
+  }
+
+  const resolvedMode =
+    deps.performanceMode ??
+    getSharedPerformancePreferencesStore().getPreferences().mode;
+  if (resolvedMode === PERFORMANCE_MODE.PERFORMANCE) {
+    shadowMap.enabled = false;
+    shadowMap.autoUpdate = false;
+    shadowMap.needsUpdate = false;
+    const rootObj = (
+      sceneEl as unknown as {
+        object3D?: { traverse?: (cb: (node: unknown) => void) => void };
+      }
+    ).object3D;
+    rootObj?.traverse?.((node) => {
+      if (!node || typeof node !== "object") {
+        return;
+      }
+      const shadowNode = node as {
+        castShadow?: boolean;
+        receiveShadow?: boolean;
+      };
+      if ("castShadow" in shadowNode) {
+        shadowNode.castShadow = false;
+      }
+      if ("receiveShadow" in shadowNode) {
+        shadowNode.receiveShadow = false;
+      }
+    });
+    return true;
   }
 
   const threeGlobal = (

@@ -69,6 +69,15 @@ export const UI_CLASSES = {
   TUTORIAL_SOUND_OPTION: "cv-tutorial-sound-option",
   TUTORIAL_SOUND_OPTION_ACTIVE: "cv-tutorial-sound-option--active",
   TUTORIAL_SOUND_OPTION_ON_ACTIVE: "cv-tutorial-sound-option--on-active",
+  PERF_SWITCH_ROW: "cv-perf-switch-row",
+  PERF_SWITCH_ROW_ACTIVE: "cv-perf-switch-row--active",
+  PERF_SWITCH_INFO: "cv-perf-switch-info",
+  PERF_SWITCH_TITLE: "cv-perf-switch__title",
+  PERF_SWITCH_DESC: "cv-perf-switch__desc",
+  PERF_SWITCH_CONTROL: "cv-perf-switch",
+  PERF_SWITCH_ACTIVE: "cv-perf-switch--active",
+  PERF_SWITCH_TRACK: "cv-perf-switch__track",
+  PERF_SWITCH_THUMB: "cv-perf-switch__thumb",
   HUD_SETTINGS_BTN: "cv-hud-settings-btn",
   SETTINGS_MODAL_BACKDROP: "cv-settings-modal-backdrop",
   SETTINGS_MODAL_CARD: "cv-settings-modal-card",
@@ -84,6 +93,10 @@ export const UI_CLASSES = {
   VOLUME_BAR_BTN: "cv-volume-bar",
   VOLUME_BAR_ACTIVE: "cv-volume-bar--active",
   VOLUME_STEP_BTN: "cv-volume-step-btn",
+  PERF_CONFIRM_BACKDROP: "cv-perf-confirm-backdrop",
+  PERF_CONFIRM_CARD: "cv-perf-confirm-card",
+  PERF_CONFIRM_TEXT: "cv-perf-confirm-text",
+  PERF_CONFIRM_ACTIONS: "cv-perf-confirm-actions",
 } as const;
 
 export type PartnerLogoVariant = "wide" | "horizontal" | "emblem";
@@ -219,6 +232,15 @@ export const UI_TEXT = {
   TUTORIAL_SOUND_HINT: "Recomendado si cuentas con audífonos",
   TUTORIAL_SOUND_OFF: "Sin sonido",
   TUTORIAL_SOUND_ON: "Con sonido",
+  PERFORMANCE_MODE_TITLE: "Modo ligero",
+  PERFORMANCE_MODE_HINT:
+    "Reduce detalles visuales para una mejor experiencia en dispositivos menos potentes",
+  PERF_CONFIRM_ACTIVATE_TITLE: "¿Activar Modo ligero?",
+  PERF_CONFIRM_DEACTIVATE_TITLE: "¿Desactivar Modo ligero?",
+  PERF_CONFIRM_BODY:
+    "Se recargará la sala actual para aplicar los ajustes gráficos. La pantalla se oscurecerá unos segundos y conservarás tu sala.",
+  PERF_CONFIRM_BTN: "Aplicar y recargar",
+  PERF_CANCEL_BTN: "Cancelar",
 
   EXPERIENCE_EXIT_HUD: "Salir de la experiencia",
   EXPERIENCE_SETTINGS_BTN: "Ajustes",

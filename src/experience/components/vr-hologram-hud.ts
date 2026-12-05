@@ -1,6 +1,7 @@
 import {
   DEFAULT_ROOM_ID,
   InspectionState,
+  PERFORMANCE_MODE,
   PLAYER_RIG_TOKENS,
   RETICLE_SLIDER_TOKENS,
   VR_HUD_ANIMATION_DURATION_MS,
@@ -43,12 +44,17 @@ import {
   ReticlePreferencesStore,
   getSharedReticlePreferencesStore,
 } from "../reticle-preferences-store";
+import {
+  PerformancePreferencesStore,
+  getSharedPerformancePreferencesStore,
+} from "../performance-preferences-store";
 
 export const VR_HUD_RETURN_LOBBY_EVENT = "cv-vr-hud-return-lobby";
 export const VR_HUD_DISMISS_EVENT = "cv-vr-hud-dismiss";
 export const VR_HUD_SOUND_TOGGLE_EVENT = "cv-vr-hud-sound-toggle";
 export const VR_HUD_VOLUME_CHANGE_EVENT = "cv-vr-hud-volume-change";
 export const VR_HUD_RETICLE_PREFS_EVENT = "cv-vr-hud-reticle-prefs";
+export const VR_HUD_PERFORMANCE_TOGGLE_EVENT = "cv-vr-hud-performance-toggle";
 
 export type VrHudTab = "AUDIO" | "RETICLE";
 
@@ -79,12 +85,14 @@ const RETICLE_SIZE_RANGE: SteppedBarRangeConfig = {
 export interface VrHudActionCallbacks {
   readonly onDismiss?: () => void;
   readonly onToggleSound?: () => void;
+  readonly onTogglePerformance?: () => void;
 }
 
 export interface VrHologramHudDeps {
   readonly audioPreferencesStore?: AudioPreferencesStore;
   readonly audioEngine?: Pick<AudioEngine, "unlockFromUserGesture">;
   readonly reticlePreferencesStore?: ReticlePreferencesStore;
+  readonly performancePreferencesStore?: PerformancePreferencesStore;
 }
 
 export interface VrHudCameraPose {
@@ -118,28 +126,38 @@ export interface VrHologramHudComponentInstance {
   callbacks: VrHudActionCallbacks;
   roomChipEl: HTMLElement | null;
   soundBtnEl?: HTMLElement | null;
+  perfBtnEl?: HTMLElement | null;
   activeTab?: VrHudTab;
+  isConfirmingPerformance?: boolean;
   audioGroupEl?: HTMLElement | null;
   reticleGroupEl?: HTMLElement | null;
+  perfConfirmGroupEl?: HTMLElement | null;
+  perfConfirmTitleEl?: HTMLElement | null;
+  tabTrackDividerEl?: HTMLElement | null;
   audioTabBtnEl?: HTMLElement | null;
   reticleTabBtnEl?: HTMLElement | null;
   hudEpoch?: number;
   dismissTimer?: ReturnType<typeof setTimeout> | null;
   hudOutCompleteHandler?: (() => void) | null;
   interactiveEls?: HTMLElement[];
+  chromeInteractiveEls?: HTMLElement[];
+  tabInteractiveEls?: HTMLElement[];
   audioInteractiveEls?: HTMLElement[];
   reticleInteractiveEls?: HTMLElement[];
+  confirmInteractiveEls?: HTMLElement[];
   sharedInteractiveEls?: HTMLElement[];
   ownedTextures?: ProceduralHudTexture[];
   lastTransform?: VrHudWorldTransform | null;
   unsubscribeInspection?: (() => void) | null;
   unsubscribeAudioPrefs?: (() => void) | null;
   unsubscribeReticlePrefs?: (() => void) | null;
+  unsubscribePerfPrefs?: (() => void) | null;
   init: () => void;
   setCallbacks: (callbacks: VrHudActionCallbacks) => void;
   setEnabled: (enabled: boolean) => void;
   setRoomTitle: (roomId: RoomId) => void;
   setSoundEnabled?: (enabled: boolean) => void;
+  setPerformanceModeEnabled?: (enabled: boolean) => void;
   summon: (pose?: VrHudCameraPose) => void;
   dismiss: () => void;
   remove: () => void;
@@ -161,16 +179,27 @@ function setHudInteractiveClickable(
   enabled: boolean,
 ): void {
   const activeTab: VrHudTab = instance.activeTab ?? "AUDIO";
+  const confirming = Boolean(instance.isConfirmingPerformance);
 
-  const shared = instance.sharedInteractiveEls ?? instance.interactiveEls ?? [];
-  for (const el of shared) {
+  const chrome =
+    instance.chromeInteractiveEls ??
+    instance.sharedInteractiveEls ??
+    instance.interactiveEls ??
+    [];
+  for (const el of chrome) {
     setElementClickable(el, enabled);
   }
+  for (const el of instance.tabInteractiveEls ?? []) {
+    setElementClickable(el, enabled && !confirming);
+  }
   for (const el of instance.audioInteractiveEls ?? []) {
-    setElementClickable(el, enabled && activeTab === "AUDIO");
+    setElementClickable(el, enabled && !confirming && activeTab === "AUDIO");
   }
   for (const el of instance.reticleInteractiveEls ?? []) {
-    setElementClickable(el, enabled && activeTab === "RETICLE");
+    setElementClickable(el, enabled && !confirming && activeTab === "RETICLE");
+  }
+  for (const el of instance.confirmInteractiveEls ?? []) {
+    setElementClickable(el, enabled && confirming);
   }
 }
 
@@ -528,6 +557,7 @@ function bindProceduralTexture(
 }
 
 function createAspectMatchedTextPlane(options: {
+  id?: string;
   value: string;
   color: string;
   width: number;
@@ -535,6 +565,8 @@ function createAspectMatchedTextPlane(options: {
   fontSizePx: number;
   canvasWidth: number;
   fontWeight?: string;
+  align?: "left" | "center" | "right";
+  maxLines?: number;
   position?: string;
   paddingX?: number;
   paddingY?: number;
@@ -546,8 +578,9 @@ function createAspectMatchedTextPlane(options: {
     128,
   );
   return createCanvasTextPlane({
+    id: options.id,
     value: options.value,
-    align: "center",
+    align: options.align ?? "center",
     baseline: "middle",
     color: options.color,
     width: options.width,
@@ -558,7 +591,7 @@ function createAspectMatchedTextPlane(options: {
     canvasHeight,
     paddingX: options.paddingX ?? 16,
     paddingY: options.paddingY ?? 10,
-    maxLines: 1,
+    maxLines: options.maxLines ?? 1,
     position: options.position,
   });
 }
@@ -622,15 +655,28 @@ function createHudButtonEntity(options: {
   label: string;
   iconId?: HudIconId;
   position: string;
+  rotation?: string;
   backgroundColor: string;
   hoverColor?: string;
   borderColor: string;
   ownedTextures: ProceduralHudTexture[];
   width?: number;
   height?: number;
+  labelWidth?: number;
+  labelHeight?: number;
+  labelFontSizePx?: number;
+  labelCanvasWidth?: number;
 }): HTMLElement {
   const width = options.width ?? VR_HUD_GEOMETRY.BUTTON_WIDTH_M;
   const height = options.height ?? VR_HUD_GEOMETRY.BUTTON_HEIGHT_M;
+  const labelWidth =
+    options.labelWidth ?? VR_HUD_TYPOGRAPHY.PRIMARY_BTN_LABEL_WIDTH_M;
+  const labelHeight =
+    options.labelHeight ?? VR_HUD_TYPOGRAPHY.PRIMARY_BTN_LABEL_HEIGHT_M;
+  const labelFontSizePx =
+    options.labelFontSizePx ?? VR_HUD_TYPOGRAPHY.PRIMARY_BTN_FONT_PX;
+  const labelCanvasWidth =
+    options.labelCanvasWidth ?? VR_HUD_TYPOGRAPHY.PRIMARY_BTN_CANVAS_WIDTH;
   const depth = VR_HUD_GEOMETRY.BUTTON_DEPTH_M;
 
   const btn = document.createElement("a-entity");
@@ -639,6 +685,9 @@ function createHudButtonEntity(options: {
   btn.setAttribute("cv-interactive-feedback", "");
   btn.setAttribute("data-action", options.action);
   btn.setAttribute("position", options.position);
+  if (options.rotation) {
+    btn.setAttribute("rotation", options.rotation);
+  }
   btn.setAttribute(
     "geometry",
     `primitive: box; width: ${width}; height: ${height}; depth: ${depth}`,
@@ -684,11 +733,11 @@ function createHudButtonEntity(options: {
     const labelEl = createAspectMatchedTextPlane({
       value: options.label,
       color: VR_HUD_COLORS.TEXT_BONE,
-      width: VR_HUD_TYPOGRAPHY.PRIMARY_BTN_LABEL_WIDTH_M,
-      height: VR_HUD_TYPOGRAPHY.PRIMARY_BTN_LABEL_HEIGHT_M,
-      fontSizePx: VR_HUD_TYPOGRAPHY.PRIMARY_BTN_FONT_PX,
+      width: labelWidth,
+      height: labelHeight,
+      fontSizePx: labelFontSizePx,
       fontWeight: "600",
-      canvasWidth: VR_HUD_TYPOGRAPHY.PRIMARY_BTN_CANVAS_WIDTH,
+      canvasWidth: labelCanvasWidth,
       position: `${Number((iconSize * 0.45).toFixed(4))} 0 ${depth / 2 + 0.009}`,
     });
 
@@ -697,11 +746,11 @@ function createHudButtonEntity(options: {
     const labelEl = createAspectMatchedTextPlane({
       value: options.label,
       color: VR_HUD_COLORS.TEXT_BONE,
-      width: VR_HUD_TYPOGRAPHY.PRIMARY_BTN_LABEL_WIDTH_M,
-      height: VR_HUD_TYPOGRAPHY.PRIMARY_BTN_LABEL_HEIGHT_M,
-      fontSizePx: VR_HUD_TYPOGRAPHY.PRIMARY_BTN_FONT_PX,
+      width: labelWidth,
+      height: labelHeight,
+      fontSizePx: labelFontSizePx,
       fontWeight: "600",
-      canvasWidth: VR_HUD_TYPOGRAPHY.PRIMARY_BTN_CANVAS_WIDTH,
+      canvasWidth: labelCanvasWidth,
       position: `0 0 ${depth / 2 + 0.009}`,
     });
 
@@ -829,6 +878,8 @@ function setToggleButtonStyle(
   active: boolean,
   activeBorderColor: string,
   inactiveBorderColor: string,
+  activeSurfaceColor: string = VR_HUD_COLORS.BUTTON_ACTIVE_SURFACE,
+  activeHoverColor: string = VR_HUD_COLORS.BUTTON_ACTIVE_HOVER_SURFACE,
 ): void {
   if (!btn) {
     return;
@@ -836,11 +887,9 @@ function setToggleButtonStyle(
   btn.setAttribute("data-selected", active ? "true" : "false");
   setHudSurfaceColors(btn, {
     shader: "lambert",
-    color: active
-      ? VR_HUD_COLORS.BUTTON_ACTIVE_SURFACE
-      : VR_HUD_COLORS.BUTTON_SURFACE,
+    color: active ? activeSurfaceColor : VR_HUD_COLORS.BUTTON_SURFACE,
     hoverColor: active
-      ? VR_HUD_COLORS.BUTTON_ACTIVE_HOVER_SURFACE
+      ? activeHoverColor
       : VR_HUD_COLORS.BUTTON_HOVER_SURFACE,
   });
   const accent = btn.querySelector(".cv-hud-btn-accent");
@@ -889,7 +938,12 @@ function applyActiveTabState(
   tab: VrHudTab,
 ): void {
   instance.activeTab = tab;
+  instance.isConfirmingPerformance = false;
   const isAudio = tab === "AUDIO";
+  instance.audioTabBtnEl?.setAttribute("visible", "true");
+  instance.reticleTabBtnEl?.setAttribute("visible", "true");
+  instance.tabTrackDividerEl?.setAttribute("visible", "true");
+  instance.perfConfirmGroupEl?.setAttribute("visible", "false");
   instance.audioGroupEl?.setAttribute("visible", isAudio ? "true" : "false");
   instance.reticleGroupEl?.setAttribute("visible", isAudio ? "false" : "true");
   setTabButtonSelected(
@@ -906,6 +960,53 @@ function applyActiveTabState(
     VR_HUD_COLORS.TAB_RETICLE_ACTIVE_HOVER_SURFACE,
     VR_HUD_COLORS.ACCENT_TURQUESA_BRIGHT,
   );
+  setHudInteractiveClickable(instance, instance.isOpen);
+}
+
+function setPerformanceConfirmationState(
+  instance: VrHologramHudComponentInstance,
+  confirming: boolean,
+): void {
+  instance.isConfirmingPerformance = confirming;
+  if (!confirming) {
+    applyActiveTabState(instance, instance.activeTab ?? "AUDIO");
+    return;
+  }
+
+  const isCurrentlyPerf =
+    instance.perfBtnEl?.getAttribute("data-selected") === "true";
+  const nextTitle = isCurrentlyPerf
+    ? VR_HUD_DICTIONARY.PERF_CONFIRM_DEACTIVATE_TITLE
+    : VR_HUD_DICTIONARY.PERF_CONFIRM_ACTIVATE_TITLE;
+  if (instance.perfConfirmTitleEl) {
+    const titleHeight = computeAspectMatchedCanvasHeight(
+      VR_HUD_TYPOGRAPHY.PERF_CONFIRM_TITLE_WIDTH_M,
+      VR_HUD_TYPOGRAPHY.PERF_CONFIRM_TITLE_HEIGHT_M,
+      VR_HUD_TYPOGRAPHY.PERF_CONFIRM_TITLE_CANVAS_WIDTH,
+      128,
+    );
+    setCanvasTextElement(instance.perfConfirmTitleEl, {
+      mode: "label",
+      value: nextTitle,
+      align: "center",
+      baseline: "middle",
+      color: VR_HUD_COLORS.ACCENT_CEMPASUCHIL,
+      fontSizePx: VR_HUD_TYPOGRAPHY.PERF_CONFIRM_TITLE_FONT_PX,
+      fontWeight: "700",
+      canvasWidth: VR_HUD_TYPOGRAPHY.PERF_CONFIRM_TITLE_CANVAS_WIDTH,
+      canvasHeight: titleHeight,
+      paddingX: 16,
+      paddingY: 10,
+      maxLines: 1,
+    });
+  }
+
+  instance.audioTabBtnEl?.setAttribute("visible", "false");
+  instance.reticleTabBtnEl?.setAttribute("visible", "false");
+  instance.tabTrackDividerEl?.setAttribute("visible", "false");
+  instance.audioGroupEl?.setAttribute("visible", "false");
+  instance.reticleGroupEl?.setAttribute("visible", "false");
+  instance.perfConfirmGroupEl?.setAttribute("visible", "true");
   setHudInteractiveClickable(instance, instance.isOpen);
 }
 
@@ -1120,44 +1221,99 @@ function createHudBarSliderGroup(options: {
   return { groupEl, downBtn, upBtn, barEls, updateVisual };
 }
 
+interface HudToggleButtonVisualSpec {
+  readonly onLabel: string;
+  readonly offLabel: string;
+  readonly onIcon?: HudIconId;
+  readonly offIcon?: HudIconId;
+  readonly activeBorderColor: string;
+  readonly activeSurfaceColor?: string;
+  readonly activeHoverColor?: string;
+  readonly labelWidth?: number;
+  readonly labelHeight?: number;
+  readonly fontSizePx?: number;
+  readonly canvasWidth?: number;
+}
+
+function updateToggleButtonVisual(
+  btn: HTMLElement | null | undefined,
+  enabled: boolean,
+  spec: HudToggleButtonVisualSpec,
+  ownedTextures: ProceduralHudTexture[],
+): void {
+  if (!btn) {
+    return;
+  }
+  const nextLabel = enabled ? spec.onLabel : spec.offLabel;
+  setToggleButtonStyle(
+    btn,
+    enabled,
+    spec.activeBorderColor,
+    VR_HUD_COLORS.VOLUME_BAR_INACTIVE,
+    spec.activeSurfaceColor,
+    spec.activeHoverColor,
+  );
+  setAspectMatchedButtonLabel(
+    btn,
+    nextLabel,
+    spec.labelWidth ?? VR_HUD_TYPOGRAPHY.PRIMARY_BTN_LABEL_WIDTH_M,
+    spec.labelHeight ?? VR_HUD_TYPOGRAPHY.PRIMARY_BTN_LABEL_HEIGHT_M,
+    spec.fontSizePx ?? VR_HUD_TYPOGRAPHY.PRIMARY_BTN_FONT_PX,
+    spec.canvasWidth ?? VR_HUD_TYPOGRAPHY.PRIMARY_BTN_CANVAS_WIDTH,
+    enabled ? VR_HUD_COLORS.TEXT_BONE : VR_HUD_COLORS.TAB_INACTIVE_TEXT,
+    enabled ? "700" : "600",
+  );
+  const iconEl = btn.querySelector(".cv-hud-btn-icon") as HTMLElement | null;
+  const iconId = enabled ? spec.onIcon : spec.offIcon;
+  if (iconEl && iconId) {
+    const iconColor = enabled
+      ? spec.activeBorderColor
+      : VR_HUD_COLORS.TAB_INACTIVE_TEXT;
+    const nextTex = createCanvasTextureFromDrawer(96, 96, (ctx) =>
+      renderHudIconGlyph(ctx, iconId, iconColor, 96),
+    );
+    bindProceduralTexture(iconEl, nextTex, ownedTextures);
+  }
+}
+
 function updateSoundButtonVisual(
   instance: VrHologramHudComponentInstance,
   enabled: boolean,
 ): void {
-  if (!instance.soundBtnEl) {
-    return;
-  }
-  const nextLabel = enabled
-    ? VR_HUD_DICTIONARY.SOUND_ON_LABEL
-    : VR_HUD_DICTIONARY.SOUND_OFF_LABEL;
-  setToggleButtonStyle(
+  updateToggleButtonVisual(
     instance.soundBtnEl,
     enabled,
-    VR_HUD_COLORS.ACCENT_CEMPASUCHIL,
-    VR_HUD_COLORS.VOLUME_BAR_INACTIVE,
+    {
+      onLabel: VR_HUD_DICTIONARY.SOUND_ON_LABEL,
+      offLabel: VR_HUD_DICTIONARY.SOUND_OFF_LABEL,
+      onIcon: "sound_on",
+      offIcon: "sound_off",
+      activeBorderColor: VR_HUD_COLORS.ACCENT_CEMPASUCHIL,
+    },
+    instance.ownedTextures ?? [],
   );
-  setAspectMatchedButtonLabel(
-    instance.soundBtnEl,
-    nextLabel,
-    VR_HUD_TYPOGRAPHY.PRIMARY_BTN_LABEL_WIDTH_M,
-    VR_HUD_TYPOGRAPHY.PRIMARY_BTN_LABEL_HEIGHT_M,
-    VR_HUD_TYPOGRAPHY.PRIMARY_BTN_FONT_PX,
-    VR_HUD_TYPOGRAPHY.PRIMARY_BTN_CANVAS_WIDTH,
-    enabled ? VR_HUD_COLORS.TEXT_BONE : VR_HUD_COLORS.TAB_INACTIVE_TEXT,
-    enabled ? "700" : "600",
+}
+
+function updatePerformanceButtonVisual(
+  instance: VrHologramHudComponentInstance,
+  enabled: boolean,
+): void {
+  updateToggleButtonVisual(
+    instance.perfBtnEl,
+    enabled,
+    {
+      onLabel: VR_HUD_DICTIONARY.PERFORMANCE_ON_LABEL,
+      offLabel: VR_HUD_DICTIONARY.PERFORMANCE_OFF_LABEL,
+      activeBorderColor: VR_HUD_COLORS.ACCENT_TURQUESA_BRIGHT,
+      activeSurfaceColor: VR_HUD_COLORS.TAB_RETICLE_ACTIVE_SURFACE,
+      activeHoverColor: VR_HUD_COLORS.TAB_RETICLE_ACTIVE_HOVER_SURFACE,
+      labelWidth: VR_HUD_TYPOGRAPHY.COMPACT_BTN_LABEL_WIDTH_M,
+      labelHeight: VR_HUD_TYPOGRAPHY.COMPACT_BTN_LABEL_HEIGHT_M,
+      fontSizePx: VR_HUD_TYPOGRAPHY.COMPACT_BTN_FONT_PX,
+      canvasWidth: VR_HUD_TYPOGRAPHY.COMPACT_BTN_CANVAS_WIDTH,
+    },
+    instance.ownedTextures ?? [],
   );
-  const iconEl = instance.soundBtnEl.querySelector(".cv-hud-btn-icon") as
-    | HTMLElement
-    | null;
-  if (iconEl) {
-    const iconColor = enabled
-      ? VR_HUD_COLORS.ACCENT_CEMPASUCHIL
-      : VR_HUD_COLORS.TAB_INACTIVE_TEXT;
-    const nextTex = createCanvasTextureFromDrawer(96, 96, (ctx) =>
-      renderHudIconGlyph(ctx, enabled ? "sound_on" : "sound_off", iconColor, 96),
-    );
-    bindProceduralTexture(iconEl, nextTex, instance.ownedTextures ?? []);
-  }
 }
 
 export function createVrHologramHudComponentDefinition(
@@ -1168,6 +1324,8 @@ export function createVrHologramHudComponentDefinition(
   const resolveAudioEngine = () => deps.audioEngine ?? getSharedAudioEngine();
   const resolveReticlePrefs = () =>
     deps.reticlePreferencesStore ?? getSharedReticlePreferencesStore();
+  const resolvePerformancePrefs = () =>
+    deps.performancePreferencesStore ?? getSharedPerformancePreferencesStore();
 
   return {
     schema: {
@@ -1319,6 +1477,7 @@ export function createVrHologramHudComponentDefinition(
       );
       this.audioTabBtnEl = audioTabBtn;
       this.reticleTabBtnEl = reticleTabBtn;
+      this.tabTrackDividerEl = tabTrackDivider;
 
       audioTabBtn.addEventListener?.("click", (evt) => {
         evt?.stopPropagation?.();
@@ -1456,6 +1615,81 @@ export function createVrHologramHudComponentDefinition(
         );
       };
 
+      const initialPerfOn =
+        resolvePerformancePrefs().getPreferences().mode ===
+        PERFORMANCE_MODE.PERFORMANCE;
+      const perfLabelTf = computeCurvedHudElementTransform(
+        VR_HUD_GEOMETRY.PERF_LABEL_X_M,
+        VR_HUD_GEOMETRY.RETICLE_PERFORMANCE_Y_M,
+      );
+      const perfRowLabelGroup = document.createElement("a-entity");
+      perfRowLabelGroup.setAttribute("id", VR_HUD_ELEMENT_IDS.PERFORMANCE_ROW_LABEL);
+      perfRowLabelGroup.setAttribute("position", perfLabelTf.position);
+      perfRowLabelGroup.setAttribute("rotation", perfLabelTf.rotation);
+
+      const perfIconEl = document.createElement("a-plane");
+      perfIconEl.setAttribute("class", "cv-hud-btn-icon");
+      perfIconEl.setAttribute("width", "0.082");
+      perfIconEl.setAttribute("height", "0.082");
+      perfIconEl.setAttribute("position", "-0.175 0 0.006");
+      perfIconEl.setAttribute(
+        "material",
+        `shader: flat; transparent: true; color: ${VR_HUD_COLORS.ACCENT_TURQUESA_BRIGHT}`,
+      );
+      const perfIconTex = createCanvasTextureFromDrawer(96, 96, (ctx) =>
+        renderHudIconGlyph(
+          ctx,
+          "performance",
+          VR_HUD_COLORS.ACCENT_TURQUESA_BRIGHT,
+          96,
+        ),
+      );
+      bindProceduralTexture(perfIconEl, perfIconTex, this.ownedTextures ?? []);
+
+      const perfLabelTextEl = createAspectMatchedTextPlane({
+        value: VR_HUD_DICTIONARY.PERFORMANCE_ROW_LABEL,
+        color: VR_HUD_COLORS.TEXT_BONE,
+        width: VR_HUD_TYPOGRAPHY.PERF_ROW_LABEL_WIDTH_M,
+        height: VR_HUD_TYPOGRAPHY.PERF_ROW_LABEL_HEIGHT_M,
+        fontSizePx: VR_HUD_TYPOGRAPHY.PERF_ROW_LABEL_FONT_PX,
+        fontWeight: "600",
+        canvasWidth: VR_HUD_TYPOGRAPHY.PERF_ROW_LABEL_CANVAS_WIDTH,
+        align: "left",
+        position: "0.06 0 0.009",
+      });
+      perfRowLabelGroup.append(perfIconEl, perfLabelTextEl);
+
+      const perfBtnTf = computeCurvedHudElementTransform(
+        VR_HUD_GEOMETRY.PERF_BTN_X_M,
+        VR_HUD_GEOMETRY.RETICLE_PERFORMANCE_Y_M,
+      );
+      const perfToggleBtn = createHudButtonEntity({
+        id: VR_HUD_ELEMENT_IDS.PERFORMANCE_TOGGLE_BTN,
+        action: "toggle-performance",
+        label: initialPerfOn
+          ? VR_HUD_DICTIONARY.PERFORMANCE_ON_LABEL
+          : VR_HUD_DICTIONARY.PERFORMANCE_OFF_LABEL,
+        position: perfBtnTf.position,
+        rotation: perfBtnTf.rotation,
+        width: VR_HUD_GEOMETRY.PERF_BTN_WIDTH_M,
+        height: VR_HUD_GEOMETRY.PERF_BTN_HEIGHT_M,
+        labelWidth: VR_HUD_TYPOGRAPHY.COMPACT_BTN_LABEL_WIDTH_M,
+        labelHeight: VR_HUD_TYPOGRAPHY.COMPACT_BTN_LABEL_HEIGHT_M,
+        labelFontSizePx: VR_HUD_TYPOGRAPHY.COMPACT_BTN_FONT_PX,
+        labelCanvasWidth: VR_HUD_TYPOGRAPHY.COMPACT_BTN_CANVAS_WIDTH,
+        backgroundColor: VR_HUD_COLORS.BUTTON_SURFACE,
+        borderColor: VR_HUD_COLORS.ACCENT_TURQUESA_BRIGHT,
+        ownedTextures: this.ownedTextures ?? [],
+      });
+      this.perfBtnEl = perfToggleBtn;
+      updatePerformanceButtonVisual(this, initialPerfOn);
+
+      perfToggleBtn.addEventListener?.("click", (evt) => {
+        evt?.stopPropagation?.();
+        setPerformanceConfirmationState(this, true);
+        getSharedSfxPlayer().play(SfxId.TOGGLE_CLICK);
+      });
+
       const initialReticlePrefs = resolveReticlePrefs().getPreferences();
 
       const fuseSlider = createHudBarSliderGroup({
@@ -1506,7 +1740,122 @@ export function createVrHologramHudComponentDefinition(
         },
       });
 
-      reticleGroupEl.append(fuseSlider.groupEl, sizeSlider.groupEl);
+      reticleGroupEl.append(
+        perfRowLabelGroup,
+        perfToggleBtn,
+        fuseSlider.groupEl,
+        sizeSlider.groupEl,
+      );
+
+      // In-HUD confirmation sub-panel before reloading active room on Modo ligero change
+      const perfConfirmGroupEl = document.createElement("a-entity");
+      perfConfirmGroupEl.setAttribute("id", VR_HUD_ELEMENT_IDS.PERF_CONFIRM_GROUP);
+      perfConfirmGroupEl.setAttribute("visible", "false");
+      this.perfConfirmGroupEl = perfConfirmGroupEl;
+
+      const confirmTitleEl = createAspectMatchedTextPlane({
+        id: VR_HUD_ELEMENT_IDS.PERF_CONFIRM_TITLE,
+        value: VR_HUD_DICTIONARY.PERF_CONFIRM_ACTIVATE_TITLE,
+        color: VR_HUD_COLORS.ACCENT_CEMPASUCHIL,
+        width: VR_HUD_TYPOGRAPHY.PERF_CONFIRM_TITLE_WIDTH_M,
+        height: VR_HUD_TYPOGRAPHY.PERF_CONFIRM_TITLE_HEIGHT_M,
+        fontSizePx: VR_HUD_TYPOGRAPHY.PERF_CONFIRM_TITLE_FONT_PX,
+        fontWeight: "700",
+        canvasWidth: VR_HUD_TYPOGRAPHY.PERF_CONFIRM_TITLE_CANVAS_WIDTH,
+        position: `0 ${VR_HUD_GEOMETRY.PERF_CONFIRM_TITLE_Y_M} ${VR_HUD_GEOMETRY.UI_RADIAL_CLEARANCE_M}`,
+      });
+      this.perfConfirmTitleEl = confirmTitleEl;
+
+      const confirmBodyEl = createAspectMatchedTextPlane({
+        id: VR_HUD_ELEMENT_IDS.PERF_CONFIRM_BODY,
+        value: VR_HUD_DICTIONARY.PERF_CONFIRM_BODY,
+        color: VR_HUD_COLORS.TEXT_BONE,
+        width: VR_HUD_TYPOGRAPHY.PERF_CONFIRM_BODY_WIDTH_M,
+        height: VR_HUD_TYPOGRAPHY.PERF_CONFIRM_BODY_HEIGHT_M,
+        fontSizePx: VR_HUD_TYPOGRAPHY.PERF_CONFIRM_BODY_FONT_PX,
+        fontWeight: "500",
+        canvasWidth: VR_HUD_TYPOGRAPHY.PERF_CONFIRM_BODY_CANVAS_WIDTH,
+        maxLines: 3,
+        position: `0 ${VR_HUD_GEOMETRY.PERF_CONFIRM_BODY_Y_M} ${VR_HUD_GEOMETRY.UI_RADIAL_CLEARANCE_M}`,
+      });
+
+      const confirmBtnTf = computeCurvedHudElementTransform(
+        VR_HUD_GEOMETRY.PERF_CONFIRM_BTN_X_M,
+        VR_HUD_GEOMETRY.PERF_CONFIRM_BTNS_Y_M,
+      );
+      const confirmBtn = createHudButtonEntity({
+        id: VR_HUD_ELEMENT_IDS.PERF_CONFIRM_BTN,
+        action: "confirm-performance",
+        label: VR_HUD_DICTIONARY.PERF_CONFIRM_ACTION_LABEL,
+        position: confirmBtnTf.position,
+        rotation: confirmBtnTf.rotation,
+        width: VR_HUD_GEOMETRY.PERF_CONFIRM_BTN_WIDTH_M,
+        height: VR_HUD_GEOMETRY.PERF_CONFIRM_BTN_HEIGHT_M,
+        labelWidth: VR_HUD_TYPOGRAPHY.COMPACT_BTN_LABEL_WIDTH_M,
+        labelHeight: VR_HUD_TYPOGRAPHY.COMPACT_BTN_LABEL_HEIGHT_M,
+        labelFontSizePx: VR_HUD_TYPOGRAPHY.COMPACT_BTN_FONT_PX,
+        labelCanvasWidth: VR_HUD_TYPOGRAPHY.COMPACT_BTN_CANVAS_WIDTH,
+        backgroundColor: VR_HUD_COLORS.TAB_RETICLE_ACTIVE_SURFACE,
+        hoverColor: VR_HUD_COLORS.TAB_RETICLE_ACTIVE_HOVER_SURFACE,
+        borderColor: VR_HUD_COLORS.ACCENT_TURQUESA_BRIGHT,
+        ownedTextures: this.ownedTextures ?? [],
+      });
+
+      const cancelBtnTf = computeCurvedHudElementTransform(
+        VR_HUD_GEOMETRY.PERF_CANCEL_BTN_X_M,
+        VR_HUD_GEOMETRY.PERF_CONFIRM_BTNS_Y_M,
+      );
+      const cancelBtn = createHudButtonEntity({
+        id: VR_HUD_ELEMENT_IDS.PERF_CANCEL_BTN,
+        action: "cancel-performance",
+        label: VR_HUD_DICTIONARY.PERF_CANCEL_ACTION_LABEL,
+        position: cancelBtnTf.position,
+        rotation: cancelBtnTf.rotation,
+        width: VR_HUD_GEOMETRY.PERF_CONFIRM_BTN_WIDTH_M,
+        height: VR_HUD_GEOMETRY.PERF_CONFIRM_BTN_HEIGHT_M,
+        labelWidth: VR_HUD_TYPOGRAPHY.COMPACT_BTN_LABEL_WIDTH_M,
+        labelHeight: VR_HUD_TYPOGRAPHY.COMPACT_BTN_LABEL_HEIGHT_M,
+        labelFontSizePx: VR_HUD_TYPOGRAPHY.COMPACT_BTN_FONT_PX,
+        labelCanvasWidth: VR_HUD_TYPOGRAPHY.COMPACT_BTN_CANVAS_WIDTH,
+        backgroundColor: VR_HUD_COLORS.BUTTON_SURFACE,
+        borderColor: VR_HUD_COLORS.ACCENT_COCHINILLA,
+        ownedTextures: this.ownedTextures ?? [],
+      });
+
+      confirmBtn.addEventListener?.("click", (evt) => {
+        evt?.stopPropagation?.();
+        setPerformanceConfirmationState(this, false);
+        if (this.callbacks.onTogglePerformance) {
+          this.callbacks.onTogglePerformance();
+        } else {
+          resolvePerformancePrefs().toggleMode();
+        }
+        getSharedSfxPlayer().play(SfxId.TOGGLE_CLICK);
+        this.el.dispatchEvent?.(
+          new CustomEvent(VR_HUD_PERFORMANCE_TOGGLE_EVENT, { bubbles: true }),
+        );
+      });
+
+      cancelBtn.addEventListener?.("click", (evt) => {
+        evt?.stopPropagation?.();
+        setPerformanceConfirmationState(this, false);
+        getSharedSfxPlayer().play(SfxId.TOGGLE_CLICK);
+      });
+
+      perfConfirmGroupEl.append(
+        confirmTitleEl,
+        confirmBodyEl,
+        confirmBtn,
+        cancelBtn,
+      );
+
+      this.unsubscribePerfPrefs?.();
+      this.unsubscribePerfPrefs = resolvePerformancePrefs().subscribe((prefs) => {
+        updatePerformanceButtonVisual(
+          this,
+          prefs.mode === PERFORMANCE_MODE.PERFORMANCE,
+        );
+      });
 
       this.unsubscribeReticlePrefs?.();
       this.unsubscribeReticlePrefs = resolveReticlePrefs().subscribe((prefs) => {
@@ -1574,6 +1923,8 @@ export function createVrHologramHudComponentDefinition(
         this.dismiss();
       });
 
+      this.chromeInteractiveEls = [backdrop, dismissBtn];
+      this.tabInteractiveEls = [audioTabBtn, reticleTabBtn];
       this.sharedInteractiveEls = [
         backdrop,
         audioTabBtn,
@@ -1590,6 +1941,7 @@ export function createVrHologramHudComponentDefinition(
         effectsBars.upBtn,
       ];
       this.reticleInteractiveEls = [
+        perfToggleBtn,
         fuseSlider.downBtn,
         ...fuseSlider.barEls,
         fuseSlider.upBtn,
@@ -1597,10 +1949,12 @@ export function createVrHologramHudComponentDefinition(
         ...sizeSlider.barEls,
         sizeSlider.upBtn,
       ];
+      this.confirmInteractiveEls = [confirmBtn, cancelBtn];
       this.interactiveEls = [
         ...this.sharedInteractiveEls,
         ...this.audioInteractiveEls,
         ...this.reticleInteractiveEls,
+        ...this.confirmInteractiveEls,
       ];
       this.el.append(
         backdrop,
@@ -1613,6 +1967,7 @@ export function createVrHologramHudComponentDefinition(
         tabTrackDivider,
         audioGroupEl,
         reticleGroupEl,
+        perfConfirmGroupEl,
         dismissBtn,
       );
       applyActiveTabState(this, "AUDIO");
@@ -1669,6 +2024,13 @@ export function createVrHologramHudComponentDefinition(
       updateSoundButtonVisual(this, enabled);
     },
 
+    setPerformanceModeEnabled: function (
+      this: VrHologramHudComponentInstance,
+      enabled: boolean,
+    ) {
+      updatePerformanceButtonVisual(this, enabled);
+    },
+
     summon: function (
       this: VrHologramHudComponentInstance,
       pose?: VrHudCameraPose,
@@ -1716,7 +2078,7 @@ export function createVrHologramHudComponentDefinition(
         this.el.object3D.visible = true;
       }
       this.isOpen = true;
-      setHudInteractiveClickable(this, true);
+      setPerformanceConfirmationState(this, false);
       getSharedSfxPlayer().play(SfxId.HUD_OPEN);
 
       const hasAFrame =
@@ -1743,8 +2105,10 @@ export function createVrHologramHudComponentDefinition(
     },
 
     dismiss: function (this: VrHologramHudComponentInstance) {
-      setHudInteractiveClickable(this, false);
-      if (!this.isOpen) {
+      const wasOpen = this.isOpen;
+      this.isOpen = false;
+      setPerformanceConfirmationState(this, false);
+      if (!wasOpen) {
         this.el.setAttribute("visible", "false");
         if (this.el.object3D) {
           this.el.object3D.visible = false;
@@ -1824,6 +2188,8 @@ export function createVrHologramHudComponentDefinition(
       this.unsubscribeAudioPrefs = null;
       this.unsubscribeReticlePrefs?.();
       this.unsubscribeReticlePrefs = null;
+      this.unsubscribePerfPrefs?.();
+      this.unsubscribePerfPrefs = null;
       setHudInteractiveClickable(this, false);
       if (this.ownedTextures) {
         for (const tex of this.ownedTextures) {
@@ -1833,15 +2199,23 @@ export function createVrHologramHudComponentDefinition(
       }
       this.lastTransform = null;
       this.isOpen = false;
+      this.isConfirmingPerformance = false;
       this.roomChipEl = null;
       this.soundBtnEl = null;
+      this.perfBtnEl = null;
       this.audioGroupEl = null;
       this.reticleGroupEl = null;
+      this.perfConfirmGroupEl = null;
+      this.perfConfirmTitleEl = null;
+      this.tabTrackDividerEl = null;
       this.audioTabBtnEl = null;
       this.reticleTabBtnEl = null;
       this.interactiveEls = [];
+      this.chromeInteractiveEls = [];
+      this.tabInteractiveEls = [];
       this.audioInteractiveEls = [];
       this.reticleInteractiveEls = [];
+      this.confirmInteractiveEls = [];
       this.sharedInteractiveEls = [];
     },
   };

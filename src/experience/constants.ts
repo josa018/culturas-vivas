@@ -61,6 +61,7 @@ export interface ExhibitItemConfig {
   readonly mediaUrl?: string;
   readonly posterUrl?: string;
   readonly modelUrl?: string;
+  readonly performanceModelUrl?: string;
 }
 
 export const PLAYER_RIG_TOKENS = {
@@ -387,6 +388,7 @@ function buildRoomDefinition(entry: RoomCatalogEntry): RoomDefinition {
       autoRotate: entry.model3d.autoRotate,
       rotationSpeed: entry.model3d.rotationSpeed,
       modelUrl: entry.model3d.modelUrl,
+      performanceModelUrl: entry.model3d.performanceModelUrl,
     });
   }
 
@@ -486,8 +488,20 @@ export const VR_HUD_GEOMETRY = {
   AUDIO_SOUND_Y_M: 0.155,
   AUDIO_MUSIC_Y_M: -0.085,
   AUDIO_EFFECTS_Y_M: -0.325,
-  RETICLE_FUSE_Y_M: 0.07,
-  RETICLE_SIZE_Y_M: -0.185,
+  RETICLE_PERFORMANCE_Y_M: 0.155,
+  RETICLE_FUSE_Y_M: -0.085,
+  RETICLE_SIZE_Y_M: -0.325,
+  PERF_LABEL_X_M: -0.22,
+  PERF_BTN_X_M: 0.25,
+  PERF_BTN_WIDTH_M: 0.44,
+  PERF_BTN_HEIGHT_M: 0.145,
+  PERF_CONFIRM_TITLE_Y_M: 0.21,
+  PERF_CONFIRM_BODY_Y_M: -0.02,
+  PERF_CONFIRM_BTNS_Y_M: -0.27,
+  PERF_CONFIRM_BTN_X_M: -0.24,
+  PERF_CANCEL_BTN_X_M: 0.24,
+  PERF_CONFIRM_BTN_WIDTH_M: 0.44,
+  PERF_CONFIRM_BTN_HEIGHT_M: 0.16,
 } as const;
 
 export const VR_HUD_TYPOGRAPHY = {
@@ -496,6 +510,22 @@ export const VR_HUD_TYPOGRAPHY = {
   PRIMARY_BTN_FONT_PX: 74,
   PRIMARY_BTN_CANVAS_WIDTH: 730,
   PRIMARY_BTN_CANVAS_HEIGHT: 128,
+  COMPACT_BTN_LABEL_WIDTH_M: 0.38,
+  COMPACT_BTN_LABEL_HEIGHT_M: 0.105,
+  COMPACT_BTN_FONT_PX: 64,
+  COMPACT_BTN_CANVAS_WIDTH: 520,
+  PERF_ROW_LABEL_WIDTH_M: 0.38,
+  PERF_ROW_LABEL_HEIGHT_M: 0.11,
+  PERF_ROW_LABEL_FONT_PX: 66,
+  PERF_ROW_LABEL_CANVAS_WIDTH: 520,
+  PERF_CONFIRM_TITLE_WIDTH_M: 1.08,
+  PERF_CONFIRM_TITLE_HEIGHT_M: 0.13,
+  PERF_CONFIRM_TITLE_FONT_PX: 72,
+  PERF_CONFIRM_TITLE_CANVAS_WIDTH: 1080,
+  PERF_CONFIRM_BODY_WIDTH_M: 1.08,
+  PERF_CONFIRM_BODY_HEIGHT_M: 0.26,
+  PERF_CONFIRM_BODY_FONT_PX: 48,
+  PERF_CONFIRM_BODY_CANVAS_WIDTH: 980,
   TAB_LABEL_WIDTH_M: 0.4,
   TAB_LABEL_HEIGHT_M: 0.1,
   TAB_FONT_PX: 84,
@@ -571,15 +601,31 @@ export const VR_HUD_ELEMENT_IDS = {
   RETICLE_SIZE_DOWN_BTN: "cv-vr-hud-reticle-size-down",
   RETICLE_SIZE_UP_BTN: "cv-vr-hud-reticle-size-up",
   RETICLE_SIZE_BAR_PREFIX: "cv-vr-hud-reticle-size-bar-",
+  PERFORMANCE_ROW_LABEL: "cv-vr-hud-performance-label",
+  PERFORMANCE_TOGGLE_BTN: "cv-vr-hud-performance-toggle",
+  PERF_CONFIRM_GROUP: "cv-vr-hud-perf-confirm-group",
+  PERF_CONFIRM_TITLE: "cv-vr-hud-perf-confirm-title",
+  PERF_CONFIRM_BODY: "cv-vr-hud-perf-confirm-body",
+  PERF_CONFIRM_BTN: "cv-vr-hud-perf-confirm",
+  PERF_CANCEL_BTN: "cv-vr-hud-perf-cancel",
   DISMISS_BTN: "cv-vr-hud-dismiss",
   TAP_TRIGGER: "cv-vr-tap-trigger",
 } as const;
 
 export const VR_HUD_DICTIONARY = {
   TAB_AUDIO_LABEL: "Audio",
-  TAB_RETICLE_LABEL: "Retícula",
+  TAB_RETICLE_LABEL: "Visual",
   SOUND_ON_LABEL: "Sonido: Encendido",
   SOUND_OFF_LABEL: "Sonido: Apagado",
+  PERFORMANCE_ROW_LABEL: "Modo ligero",
+  PERFORMANCE_ON_LABEL: "Activado",
+  PERFORMANCE_OFF_LABEL: "Desactivado",
+  PERF_CONFIRM_ACTIVATE_TITLE: "¿Activar Modo ligero?",
+  PERF_CONFIRM_DEACTIVATE_TITLE: "¿Desactivar Modo ligero?",
+  PERF_CONFIRM_BODY:
+    "Se recargará la sala actual y la vista se oscurecerá unos segundos para aplicar el cambio.",
+  PERF_CONFIRM_ACTION_LABEL: "Confirmar",
+  PERF_CANCEL_ACTION_LABEL: "Cancelar",
   MUSIC_SLIDER_LABEL: "Música",
   EFFECTS_SLIDER_LABEL: "Efectos",
   SLIDER_DECREASE_ICON: "−",
@@ -634,6 +680,43 @@ export const RENDERER_QUALITY_TOKENS = {
   TEXTURE_ANISOTROPY: 4,
   CIRCLE_SEGMENTS: 48,
   SCENE_EXPOSURE: 1.05,
+  CURSOR_RAYCAST_INTERVAL_MS: 60,
+} as const;
+
+export const PERFORMANCE_MODE = {
+  NORMAL: "NORMAL",
+  PERFORMANCE: "PERFORMANCE",
+} as const;
+export type PerformanceMode =
+  (typeof PERFORMANCE_MODE)[keyof typeof PERFORMANCE_MODE];
+
+export const PERFORMANCE_STORAGE_KEYS = {
+  PREFERENCES: "cv_performance_preferences",
+} as const;
+
+export interface PerformancePreferences {
+  readonly mode: PerformanceMode;
+}
+
+export const DEFAULT_PERFORMANCE_PREFERENCES: PerformancePreferences = {
+  mode: PERFORMANCE_MODE.NORMAL,
+} as const;
+
+export const PERFORMANCE_RENDERER_TOKENS = {
+  MAX_PIXEL_RATIO: 1,
+  XR_FRAMEBUFFER_SCALE: 0.8,
+  TEXTURE_ANISOTROPY: 1,
+  CANVAS_SCALE_FACTOR: 0.5,
+  FLORA_DENSITY_FACTOR: 0.45,
+  PARTICLE_SCALE: 0.4,
+  FAUNA_SCALE: 0.4,
+  CLOUD_SCALE: 0.5,
+} as const;
+
+export const PERFORMANCE_BUDGET_TOKENS = {
+  ENV_ANIMATION_STEP_MS: 33,
+  GLB_HITBOX_MIN_EXTENT_M: 0.25,
+  POSE_EPSILON: 0.001,
 } as const;
 
 export const RETICLE_TOKENS = {

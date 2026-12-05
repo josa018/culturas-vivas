@@ -1,7 +1,12 @@
 import {
   PROCEDURAL_TEXTURE_TOKENS,
   RENDERER_QUALITY_TOKENS,
+  type PerformanceMode,
 } from "./constants";
+import {
+  getSharedPerformancePreferencesStore,
+  resolvePerformanceProfile,
+} from "./performance-preferences-store";
 import {
   renderFajaBorderPattern,
   type FajaCanvasContextLike,
@@ -78,6 +83,7 @@ export interface ProceduralTextureDependencies {
   readonly srgbColorSpace?: string;
   readonly repeatCount?: number;
   readonly anisotropy?: number;
+  readonly performanceMode?: PerformanceMode;
 }
 
 export interface RoomTextureSet {
@@ -376,13 +382,18 @@ export function createProceduralTexture(
   accentColor: string,
   deps: ProceduralTextureDependencies = {},
 ): ProceduralTextureLike | null {
+  const resolvedMode =
+    deps.performanceMode ??
+    getSharedPerformancePreferencesStore().getPreferences().mode;
+  const profile = resolvePerformanceProfile(resolvedMode);
   const isContact = kind === PROCEDURAL_TEXTURE_KIND.CONTACT_SHADOW;
-  const size = Math.min(
+  const baseSize = Math.min(
     PROCEDURAL_TEXTURE_TOKENS.MAX_DIMENSION_PX,
     isContact
       ? PROCEDURAL_TEXTURE_TOKENS.CONTACT_SHADOW_SIZE_PX
       : PROCEDURAL_TEXTURE_TOKENS.TILE_SIZE_PX,
   );
+  const size = Math.max(32, Math.round(baseSize * profile.canvasScaleFactor));
   const canvas = (deps.createCanvas ?? defaultCreateCanvas)(size, size);
   if (!canvas) {
     return null;
@@ -478,7 +489,10 @@ export function createProceduralTexture(
     texture.repeat?.set?.(rep, rep);
   }
 
-  texture.anisotropy = deps.anisotropy ?? PROCEDURAL_TEXTURE_TOKENS.ANISOTROPY;
+  texture.anisotropy =
+    deps.performanceMode !== undefined
+      ? profile.textureAnisotropy
+      : deps.anisotropy ?? profile.textureAnisotropy;
   texture.generateMipmaps = true;
   texture.minFilter = minFilter;
   texture.magFilter = magFilter;

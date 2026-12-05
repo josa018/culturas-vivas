@@ -814,4 +814,164 @@ describe("Screen Views & Interactions", () => {
     expect(styleCss).toMatch(/\.cv-btn-icon\s*\{[^}]*font-size:\s*22px/);
     expect(styleCss).toMatch(/\.cv-modal-backdrop\s+\.cv-description\s*\{[^}]*font-size:\s*18px/);
   });
+
+  it("WelcomeScreenView renders compact Modo ligero switch synced with PerformancePreferencesStore across VR/2D entry, Tutorial omits it, and ExperienceScreenView Settings toggles & resets it smoothly", async () => {
+    const { PerformancePreferencesStore } = await import(
+      "../../src/experience/performance-preferences-store"
+    );
+    const { PERFORMANCE_MODE } = await import("../../src/experience/constants");
+    const memory = new Map<string, string>();
+    const perfStore = new PerformancePreferencesStore({
+      getItem: (k) => memory.get(k) ?? null,
+      setItem: (k, v) => {
+        memory.set(k, v);
+      },
+      removeItem: (k) => {
+        memory.delete(k);
+      },
+    });
+
+    const welcome = new WelcomeScreenView(dispatch, perfStore);
+    welcome.mount(root);
+    const welcomeEl = welcome.getElement()!;
+
+    const welcomeSwitch = welcomeEl.querySelector(
+      '[data-action="toggle-performance"]',
+    ) as HTMLButtonElement;
+    expect(welcomeSwitch).toBeTruthy();
+    expect(welcomeSwitch.getAttribute("role")).toBe("switch");
+    expect(welcomeSwitch.getAttribute("aria-checked")).toBe("false");
+    expect(welcomeEl.textContent).toContain("Modo ligero");
+    expect(welcomeEl.textContent).toContain(
+      "Reduce detalles visuales para una mejor experiencia en dispositivos menos potentes",
+    );
+
+    // Toggling switch activates PERFORMANCE mode before entering VR or 2D Touch
+    welcomeSwitch.click();
+    expect(perfStore.getPreferences().mode).toBe(PERFORMANCE_MODE.PERFORMANCE);
+    expect(welcomeSwitch.getAttribute("aria-checked")).toBe("true");
+    expect(dispatched).toHaveLength(0);
+
+    // Clicking the row toggles cleanly back to NORMAL and back to PERFORMANCE
+    (welcomeEl.querySelector(`.${UI_CLASSES.PERF_SWITCH_ROW}`) as HTMLElement).click();
+    expect(perfStore.getPreferences().mode).toBe(PERFORMANCE_MODE.NORMAL);
+    expect(welcomeSwitch.getAttribute("aria-checked")).toBe("false");
+    welcomeSwitch.click();
+    expect(perfStore.getPreferences().mode).toBe(PERFORMANCE_MODE.PERFORMANCE);
+
+    // TutorialScreenView stays focused on VR instructions + sound without duplicate performance controls
+    const tutorial = new TutorialScreenView(dispatch);
+    tutorial.mount(root);
+    const tutorialEl = tutorial.getElement()!;
+    expect(tutorialEl.querySelector('[data-action="performance-normal"]')).toBeNull();
+    expect(tutorialEl.querySelector('[data-action="performance-high"]')).toBeNull();
+    expect(tutorialEl.querySelector('[data-action="toggle-performance"]')).toBeNull();
+    tutorial.unmount();
+
+    // ExperienceScreenView Ajustes modal exposes Modo ligero switch and remounts active room cleanly
+    const scene = createMockScene();
+    const fadeOutSpy = vi.fn((cb?: () => void) => cb?.());
+    const fadeInSpy = vi.fn((cb?: () => void) => cb?.());
+    const camera = document.createElement("a-camera");
+    const curtain = document.createElement("a-entity") as HTMLElement & {
+      components?: Record<string, unknown>;
+    };
+    curtain.id = "cv-camera-curtain";
+    curtain.components = {
+      "cv-camera-curtain": {
+        fadeOut: fadeOutSpy,
+        fadeIn: fadeInSpy,
+        setOpacity: vi.fn(),
+        getOpacity: () => 0,
+      },
+    };
+    camera.appendChild(curtain);
+    scene.appendChild(camera);
+    document.body.appendChild(scene);
+
+    const mountSpy = vi.spyOn(ExhibitRoomBuilder, "mountRoom");
+    const exp = new ExperienceScreenView(
+      dispatch,
+      "2d",
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      perfStore,
+    );
+    exp.mount(root);
+    exp.show();
+    mountSpy.mockClear();
+    fadeOutSpy.mockClear();
+    fadeInSpy.mockClear();
+
+    const expEl = exp.getElement()!;
+    const settingsBtn = expEl.querySelector('[data-action="open-settings"]') as HTMLButtonElement;
+    settingsBtn.click();
+    const settingsModal = expEl.querySelector('[data-settings-modal="true"]') as HTMLElement;
+    expect(settingsModal.hidden).toBe(false);
+
+    const settingsSwitch = settingsModal.querySelector(
+      '[data-action="toggle-performance"]',
+    ) as HTMLButtonElement;
+    expect(settingsSwitch).toBeTruthy();
+    expect(settingsSwitch.getAttribute("role")).toBe("switch");
+    expect(settingsSwitch.getAttribute("aria-checked")).toBe("true");
+
+    // Toggling off opens confirmation modal without immediate store mutation or reload
+    settingsSwitch.click();
+    expect(perfStore.getPreferences().mode).toBe(PERFORMANCE_MODE.PERFORMANCE);
+    expect(fadeOutSpy).not.toHaveBeenCalled();
+    expect(mountSpy).not.toHaveBeenCalled();
+
+    const confirmModal = expEl.querySelector(
+      '[data-perf-confirm-modal="true"]',
+    ) as HTMLElement;
+    expect(confirmModal).toBeTruthy();
+    expect(confirmModal.hidden).toBe(false);
+    expect(confirmModal.textContent).toContain("recargará");
+
+    // Cancelling keeps mode unchanged and does not reload
+    const cancelBtn = confirmModal.querySelector(
+      '[data-action="cancel-performance"]',
+    ) as HTMLButtonElement;
+    cancelBtn.click();
+    expect(confirmModal.hidden).toBe(true);
+    expect(perfStore.getPreferences().mode).toBe(PERFORMANCE_MODE.PERFORMANCE);
+    expect(settingsSwitch.getAttribute("aria-checked")).toBe("true");
+    expect(fadeOutSpy).not.toHaveBeenCalled();
+
+    // Confirming toggles store, closes modals, fades curtain, and remounts room without any reload banner overlay
+    settingsSwitch.click();
+    expect(confirmModal.hidden).toBe(false);
+    const confirmBtn = confirmModal.querySelector(
+      '[data-action="confirm-performance"]',
+    ) as HTMLButtonElement;
+    confirmBtn.click();
+
+    expect(expEl.querySelector('[data-perf-reloading="true"]')).toBeNull();
+    expect(confirmModal.hidden).toBe(true);
+    expect(perfStore.getPreferences().mode).toBe(PERFORMANCE_MODE.NORMAL);
+    expect(settingsSwitch.getAttribute("aria-checked")).toBe("false");
+    expect(settingsModal.hidden).toBe(true);
+    expect(fadeOutSpy).toHaveBeenCalledTimes(1);
+    expect(mountSpy).toHaveBeenCalledTimes(1);
+    expect(fadeInSpy).toHaveBeenCalledTimes(1);
+
+    // Re-enabling via confirm, then resetExperience() resets store and WelcomeScreenView.show() syncs switch back to false
+    settingsBtn.click();
+    settingsSwitch.click();
+    confirmBtn.click();
+    expect(perfStore.getPreferences().mode).toBe(PERFORMANCE_MODE.PERFORMANCE);
+    exp.resetExperience();
+    expect(perfStore.getPreferences().mode).toBe(PERFORMANCE_MODE.NORMAL);
+    welcome.show();
+    expect(welcomeSwitch.getAttribute("aria-checked")).toBe("false");
+
+    exp.unmount();
+    welcome.unmount();
+  });
 });

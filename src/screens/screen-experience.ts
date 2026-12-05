@@ -2,6 +2,7 @@ import { ScreenId, NavigationAction } from "../navigation/index";
 import { ViewMode } from "../navigation/types";
 import type { ScreenView, NavigationDispatcher } from "./base-screen";
 import { UI_CLASSES, UI_TEXT } from "./constants";
+import { createPerformanceSwitchRow } from "./performance-switch";
 import { ExhibitRoomBuilder } from "../experience/room-builder";
 import { RoomTransitionStateMachine } from "../experience/room-transition-state-machine";
 import { RoomId, RoomTransitionState } from "../experience/types";
@@ -15,10 +16,12 @@ import {
 } from "../experience/components/portal-waypoint";
 import {
   DEFAULT_ROOM_ID,
+  PERFORMANCE_MODE,
   PLAYER_RIG_TOKENS,
   RETICLE_TOKENS,
   ROOM_PORTAL_ACCENTS,
   VR_HUD_ELEMENT_IDS,
+  type PerformanceMode,
 } from "../experience/constants";
 import {
   LOBBY_ENTRY_YAW_RAD,
@@ -72,6 +75,10 @@ import {
   ReticlePreferencesStore,
   getSharedReticlePreferencesStore,
 } from "../experience/reticle-preferences-store";
+import {
+  PerformancePreferencesStore,
+  getSharedPerformancePreferencesStore,
+} from "../experience/performance-preferences-store";
 import {
   computeVolumeBarState,
   quantizeVolumeStep,
@@ -136,6 +143,7 @@ export class ExperienceScreenView implements ScreenView {
   private readonly mediaProvider: RoomMediaProvider;
   private readonly audioPreferencesStore: AudioPreferencesStore;
   private readonly reticlePreferencesStore: ReticlePreferencesStore;
+  private readonly performancePreferencesStore: PerformancePreferencesStore;
   private readonly audioEngine: AudioEngine;
   private readonly videoController: ExperienceVideoControllerPort;
   private hasActiveExperienceSession: boolean = false;
@@ -146,7 +154,12 @@ export class ExperienceScreenView implements ScreenView {
   private settingsEffectsBars: HTMLButtonElement[] = [];
   private settingsEffectsValueEl: HTMLElement | null = null;
   private settingsMasterBtnEl: HTMLButtonElement | null = null;
+  private perfConfirmModalEl: HTMLElement | null = null;
+  private perfConfirmTitleEl: HTMLElement | null = null;
+  private pendingPerfMode: PerformanceMode | null = null;
   private unsubscribeAudioPrefs: (() => void) | null = null;
+  private unsubscribePerfPrefs: (() => void) | null = null;
+  private perfTransitionEpoch = 0;
 
   constructor(
     dispatch: NavigationDispatcher,
@@ -158,6 +171,7 @@ export class ExperienceScreenView implements ScreenView {
     audioEngine?: AudioEngine,
     videoController?: ExperienceVideoControllerPort,
     reticlePreferencesStore?: ReticlePreferencesStore,
+    performancePreferencesStore?: PerformancePreferencesStore,
   ) {
     this.dispatch = dispatch;
     this.viewMode = viewMode;
@@ -169,6 +183,8 @@ export class ExperienceScreenView implements ScreenView {
       audioPreferencesStore ?? getSharedAudioPreferencesStore();
     this.reticlePreferencesStore =
       reticlePreferencesStore ?? getSharedReticlePreferencesStore();
+    this.performancePreferencesStore =
+      performancePreferencesStore ?? getSharedPerformancePreferencesStore();
     this.audioEngine = audioEngine ?? getSharedAudioEngine();
     this.videoController = videoController ?? getSharedVideoController();
   }
@@ -272,7 +288,8 @@ export class ExperienceScreenView implements ScreenView {
     topBar.append(actionsGroup);
 
     const settingsModal = this.buildSettingsModal();
-    hudOverlay.append(topBar, settingsModal);
+    const perfConfirmModal = this.buildPerfConfirmModal();
+    hudOverlay.append(topBar, settingsModal, perfConfirmModal);
 
     parent.appendChild(hudOverlay);
     this.container = hudOverlay;
@@ -376,12 +393,14 @@ export class ExperienceScreenView implements ScreenView {
    * media decoder release, audio suspension, and default audio preferences before next entry.
    */
   public resetExperience(): void {
+    this.perfTransitionEpoch += 1;
     this.hasActiveExperienceSession = false;
     this.closeSettingsModal();
     this.audioEngine.deactivateExperience();
     this.videoController.stopAndRelease();
     this.audioPreferencesStore.reset();
     this.reticlePreferencesStore.reset();
+    this.performancePreferencesStore.reset();
     this.teardownSceneListeners();
 
     if (this.container) {
@@ -854,6 +873,7 @@ export class ExperienceScreenView implements ScreenView {
       return;
     }
     if (this.viewMode === "vr") {
+      this.closePerfConfirmModal();
       this.closeSettingsModal();
       this.topBarEl.classList.add("cv-hud-topbar--hidden");
       this.topBarEl.setAttribute("aria-hidden", "true");
@@ -1039,7 +1059,21 @@ export class ExperienceScreenView implements ScreenView {
       UI_TEXT.EXPERIENCE_SOUND_EFFECTS,
     );
 
-    card.append(header, masterBtn, musicGroup.groupEl, effectsGroup.groupEl);
+    const perfRow = createPerformanceSwitchRow({
+      idPrefix: "cv-settings-perf",
+      store: this.performancePreferencesStore,
+      onRequestToggle: (nextMode) => {
+        this.openPerfConfirmModal(nextMode);
+      },
+    });
+
+    card.append(
+      header,
+      masterBtn,
+      musicGroup.groupEl,
+      effectsGroup.groupEl,
+      perfRow.rowEl,
+    );
     backdrop.appendChild(card);
 
     backdrop.addEventListener("click", () => {
@@ -1101,7 +1135,186 @@ export class ExperienceScreenView implements ScreenView {
       },
     );
 
+    this.unsubscribePerfPrefs = this.performancePreferencesStore.subscribe(
+      () => {
+        perfRow.sync();
+      },
+    );
+
     return backdrop;
+  }
+
+  private buildPerfConfirmModal(): HTMLElement {
+    const backdrop = document.createElement("div");
+    backdrop.className = `${UI_CLASSES.MODAL_BACKDROP} ${UI_CLASSES.PERF_CONFIRM_BACKDROP}`;
+    backdrop.setAttribute("data-perf-confirm-modal", "true");
+    backdrop.setAttribute("role", "alertdialog");
+    backdrop.setAttribute("aria-modal", "true");
+    backdrop.hidden = true;
+
+    const card = document.createElement("div");
+    card.className = `${UI_CLASSES.MODAL_CARD} ${UI_CLASSES.NIERIKA_DIALOG} ${UI_CLASSES.PERF_CONFIRM_CARD}`;
+    card.addEventListener("click", (event) => {
+      event.stopPropagation();
+    });
+
+    const title = document.createElement("h2");
+    title.className = "cv-title";
+    title.textContent = UI_TEXT.PERF_CONFIRM_ACTIVATE_TITLE;
+    this.perfConfirmTitleEl = title;
+
+    const body = document.createElement("p");
+    body.className = UI_CLASSES.PERF_CONFIRM_TEXT;
+    body.textContent = UI_TEXT.PERF_CONFIRM_BODY;
+
+    const actions = document.createElement("div");
+    actions.className = UI_CLASSES.PERF_CONFIRM_ACTIONS;
+
+    const confirmBtn = document.createElement("button");
+    confirmBtn.type = "button";
+    confirmBtn.className = UI_CLASSES.BUTTON_PRIMARY;
+    confirmBtn.setAttribute("data-action", "confirm-performance");
+    confirmBtn.textContent = UI_TEXT.PERF_CONFIRM_BTN;
+    confirmBtn.addEventListener("click", (event) => {
+      event.stopPropagation();
+      const targetMode = this.pendingPerfMode;
+      this.closePerfConfirmModal();
+      if (targetMode) {
+        this.performancePreferencesStore.setMode(targetMode);
+      } else {
+        this.performancePreferencesStore.toggleMode();
+      }
+      this.applyPerformanceModeTransition();
+    });
+
+    const cancelBtn = document.createElement("button");
+    cancelBtn.type = "button";
+    cancelBtn.className = UI_CLASSES.BUTTON_OUTLINE;
+    cancelBtn.setAttribute("data-action", "cancel-performance");
+    cancelBtn.textContent = UI_TEXT.PERF_CANCEL_BTN;
+    cancelBtn.addEventListener("click", (event) => {
+      event.stopPropagation();
+      this.closePerfConfirmModal();
+    });
+
+    actions.append(confirmBtn, cancelBtn);
+    card.append(title, body, actions);
+    backdrop.appendChild(card);
+
+    backdrop.addEventListener("click", () => {
+      this.closePerfConfirmModal();
+    });
+
+    this.perfConfirmModalEl = backdrop;
+    return backdrop;
+  }
+
+  private openPerfConfirmModal(nextMode: PerformanceMode): void {
+    this.pendingPerfMode = nextMode;
+    if (this.perfConfirmTitleEl) {
+      this.perfConfirmTitleEl.textContent =
+        nextMode === PERFORMANCE_MODE.PERFORMANCE
+          ? UI_TEXT.PERF_CONFIRM_ACTIVATE_TITLE
+          : UI_TEXT.PERF_CONFIRM_DEACTIVATE_TITLE;
+    }
+    if (this.perfConfirmModalEl) {
+      this.perfConfirmModalEl.hidden = false;
+    }
+  }
+
+  private closePerfConfirmModal(): void {
+    this.pendingPerfMode = null;
+    if (this.perfConfirmModalEl) {
+      this.perfConfirmModalEl.hidden = true;
+    }
+  }
+
+  private applyPerformanceModeTransition(): void {
+    this.closePerfConfirmModal();
+    this.closeSettingsModal();
+    if (typeof document === "undefined") {
+      return;
+    }
+    const hudEl = document.getElementById(VR_HUD_ELEMENT_IDS.HUD_ROOT);
+    const hudComp = (
+      hudEl as unknown as {
+        components?: Record<string, VrHologramHudComponentInstance>;
+      } | null
+    )?.components?.["cv-vr-hologram-hud"];
+    if (hudComp) {
+      hudComp.setPerformanceModeEnabled?.(
+        this.performancePreferencesStore.isPerformanceMode(),
+      );
+      if (hudComp.isOpen) {
+        hudComp.dismiss();
+      }
+    }
+    const scene = document.querySelector<AFrameSceneElement>("a-scene");
+    if (!scene) {
+      return;
+    }
+
+    const activeRoomId =
+      ExhibitRoomBuilder.getActiveRoomId() ?? DEFAULT_ROOM_ID;
+    const epoch = ++this.perfTransitionEpoch;
+    getSharedInspectionController().abortActiveInspection();
+
+    const cameraEl =
+      scene.querySelector("a-camera") || scene.querySelector("[camera]");
+    const curtainEl = cameraEl ? ensureCameraCurtain(cameraEl) : null;
+    const curtain = (
+      curtainEl as unknown as {
+        components?: Record<string, CameraCurtainComponentInstance>;
+      } | null
+    )?.components?.["cv-camera-curtain"];
+
+    if (curtain && typeof curtain.fadeOut === "function") {
+      this.disablePointerMode(scene);
+      curtain.fadeOut(() => {
+        if (this.perfTransitionEpoch !== epoch) {
+          return;
+        }
+        const roomGroup = ExhibitRoomBuilder.mountRoom(
+          scene,
+          activeRoomId,
+          this.viewMode,
+          this.mediaProvider,
+        );
+        const reveal = () => {
+          if (this.perfTransitionEpoch !== epoch) {
+            return;
+          }
+          this.synchronizeRoomPresentation(activeRoomId);
+          curtain.fadeIn(() => {
+            if (this.perfTransitionEpoch !== epoch) {
+              return;
+            }
+            this.synchronizePointerMode(scene);
+          });
+        };
+        const hasAFrame =
+          typeof globalThis !== "undefined" &&
+          Boolean((globalThis as unknown as { AFRAME?: unknown }).AFRAME);
+        if (hasAFrame) {
+          void ExhibitRoomBuilder.waitForRoomReady(
+            roomGroup,
+            scene.querySelector("a-sky"),
+          ).then(reveal);
+        } else {
+          reveal();
+        }
+      });
+      return;
+    }
+
+    ExhibitRoomBuilder.mountRoom(
+      scene,
+      activeRoomId,
+      this.viewMode,
+      this.mediaProvider,
+    );
+    this.synchronizeRoomPresentation(activeRoomId);
+    this.synchronizePointerMode(scene);
   }
 
   private openSettingsModal(): void {
@@ -1114,6 +1327,7 @@ export class ExperienceScreenView implements ScreenView {
   }
 
   private closeSettingsModal(): void {
+    this.closePerfConfirmModal();
     if (this.settingsModalEl) {
       this.settingsModalEl.hidden = true;
     }
@@ -1123,10 +1337,16 @@ export class ExperienceScreenView implements ScreenView {
   }
 
   private teardownSettingsModal(): void {
+    this.perfTransitionEpoch += 1;
+    this.closePerfConfirmModal();
     this.unsubscribeAudioPrefs?.();
     this.unsubscribeAudioPrefs = null;
+    this.unsubscribePerfPrefs?.();
+    this.unsubscribePerfPrefs = null;
     this.settingsBtnEl = null;
     this.settingsModalEl = null;
+    this.perfConfirmModalEl = null;
+    this.perfConfirmTitleEl = null;
     this.settingsMusicBars = [];
     this.settingsMusicValueEl = null;
     this.settingsEffectsBars = [];
@@ -1158,9 +1378,17 @@ export class ExperienceScreenView implements ScreenView {
           void this.audioEngine.unlockFromUserGesture();
           this.audioPreferencesStore.toggleMaster();
         },
+        onTogglePerformance: () => {
+          void this.audioEngine.unlockFromUserGesture();
+          this.performancePreferencesStore.toggleMode();
+          this.applyPerformanceModeTransition();
+        },
       });
       hudComp.setSoundEnabled?.(
         this.audioPreferencesStore.getPreferences().masterEnabled,
+      );
+      hudComp.setPerformanceModeEnabled?.(
+        this.performancePreferencesStore.isPerformanceMode(),
       );
     } else if (!isVr) {
       hudEl.setAttribute("visible", "false");

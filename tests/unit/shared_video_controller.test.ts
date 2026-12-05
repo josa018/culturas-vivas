@@ -353,6 +353,29 @@ describe("SharedVideoController", () => {
         anisotropy: RENDERER_QUALITY_TOKENS.TEXTURE_ANISOTROPY,
         needsUpdate: true,
       });
+
+      const { PERFORMANCE_MODE, PERFORMANCE_RENDERER_TOKENS } = await import(
+        "../../src/experience/constants"
+      );
+      const { PerformancePreferencesStore } = await import(
+        "../../src/experience/performance-preferences-store"
+      );
+      const map = new Map<string, string>();
+      const perfStore = new PerformancePreferencesStore({
+        getItem: (k) => map.get(k) ?? null,
+        setItem: (k, v) => map.set(k, v),
+        removeItem: (k) => map.delete(k),
+      });
+      perfStore.setMode(PERFORMANCE_MODE.PERFORMANCE);
+      const { video: perfVideo } = createMockVideoElement();
+      const perfController = new SharedVideoController({
+        createVideoElement: () => perfVideo,
+        performancePreferencesStore: perfStore,
+      });
+      await perfController.playVideo("https://cdn.example.com/clip-perf.mp4");
+      expect(createdTextures[2]!.anisotropy).toBe(
+        PERFORMANCE_RENDERER_TOKENS.TEXTURE_ANISOTROPY,
+      );
     } finally {
       if (previousAframe === undefined) {
         delete (globalThis as { AFRAME?: unknown }).AFRAME;

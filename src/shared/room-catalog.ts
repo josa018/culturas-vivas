@@ -138,6 +138,7 @@ export interface Model3DExhibitConfig {
   readonly description: string;
   readonly creatorName: string;
   readonly modelUrl: string;
+  readonly performanceModelUrl?: string;
   readonly angleDeg: number;
   readonly autoRotate: boolean;
   readonly rotationSpeed: number;

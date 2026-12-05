@@ -252,4 +252,104 @@ describe("Model Normalizer & cv-glb-model Component", () => {
 
     instance.remove();
   });
+
+  it("delegates .clickable raycasting to a lightweight invisible .cv-glb-hitbox proxy instead of the GLB mesh", () => {
+    const el = document.createElement("a-entity");
+    const def = createGlbModelComponentDefinition();
+    const instance: GlbModelComponentInstance = Object.create(def);
+    instance.el = el as GlbModelComponentInstance["el"];
+    instance.data = {
+      src: "/models/wixarika-artifact.glb",
+      maxExtent: ROOM_LAYOUT_TOKENS.MODEL_MAX_EXTENT_M,
+    };
+
+    instance.init();
+
+    const modelChild = el.querySelector("[gltf-model]");
+    expect(modelChild).not.toBeNull();
+    expect(modelChild?.classList.contains("clickable")).toBe(false);
+
+    const hitbox = el.querySelector(".cv-glb-hitbox");
+    expect(hitbox).not.toBeNull();
+    expect(hitbox?.classList.contains("clickable")).toBe(true);
+    expect(hitbox?.getAttribute("visible")).not.toBe("false");
+    expect(hitbox?.getAttribute("material")).toContain("opacity: 0");
+    expect(hitbox?.getAttribute("material")).toContain("transparent: true");
+
+    instance.remove();
+    expect(el.querySelector(".cv-glb-hitbox")).toBeNull();
+  });
+
+  it("downgrades PBR MeshStandardMaterial to MeshLambertMaterial preserving diffuse map in Performance Mode", async () => {
+    const { PERFORMANCE_MODE } = await import("../../src/experience/constants");
+    const { PerformancePreferencesStore } = await import(
+      "../../src/experience/performance-preferences-store"
+    );
+    const map = new Map<string, string>();
+    const perfStore = new PerformancePreferencesStore({
+      getItem: (k) => map.get(k) ?? null,
+      setItem: (k, v) => map.set(k, v),
+      removeItem: (k) => map.delete(k),
+    });
+    perfStore.setMode(PERFORMANCE_MODE.PERFORMANCE);
+
+    const diffuseTex = new THREE.Texture();
+    const normalTex = new THREE.Texture();
+    let diffuseDisposed = false;
+    let normalDisposed = false;
+    let pbrDisposed = false;
+    diffuseTex.dispose = () => {
+      diffuseDisposed = true;
+    };
+    normalTex.dispose = () => {
+      normalDisposed = true;
+    };
+
+    const pbrMat = new THREE.MeshStandardMaterial({
+      color: 0xffffff,
+      map: diffuseTex,
+      normalMap: normalTex,
+      roughness: 0.8,
+      metalness: 0.1,
+    });
+    pbrMat.dispose = () => {
+      pbrDisposed = true;
+    };
+
+    const mesh = new THREE.Mesh(new THREE.BoxGeometry(1, 1, 1), pbrMat);
+    const loadedRoot = new THREE.Group();
+    loadedRoot.add(mesh);
+
+    (globalThis as unknown as { AFRAME?: unknown }).AFRAME = {
+      THREE: {
+        Box3: THREE.Box3,
+        MeshLambertMaterial: THREE.MeshLambertMaterial,
+      },
+    };
+
+    const el = document.createElement("a-entity");
+    const def = createGlbModelComponentDefinition({
+      performancePreferencesStore: perfStore,
+    });
+    const instance: GlbModelComponentInstance = Object.create(def);
+    instance.el = el as GlbModelComponentInstance["el"];
+    instance.data = {
+      src: "/models/wixarika-artifact.glb",
+      maxExtent: ROOM_LAYOUT_TOKENS.MODEL_MAX_EXTENT_M,
+    };
+
+    instance.init();
+    const modelChild = el.querySelector("[gltf-model]");
+    modelChild?.dispatchEvent(
+      new CustomEvent("model-loaded", { detail: { model: loadedRoot } }),
+    );
+
+    expect(mesh.material).toBeInstanceOf(THREE.MeshLambertMaterial);
+    expect((mesh.material as THREE.MeshLambertMaterial).map).toBe(diffuseTex);
+    expect(diffuseDisposed).toBe(false);
+    expect(normalDisposed).toBe(true);
+    expect(pbrDisposed).toBe(true);
+
+    instance.remove();
+  });
 });

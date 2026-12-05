@@ -367,4 +367,28 @@ describe("PortalWaypoint Component", () => {
     instance.trigger();
     expect(dispatched).toBe(false);
   });
+
+  it("omits ambient portal loop animations when built in Performance Mode", async () => {
+    const { PERFORMANCE_MODE } = await import("../../src/experience/constants");
+    const portalEl = createPortalEntity(
+      {
+        id: "portal-perf-test",
+        targetRoomId: RoomId.WIXARIKA,
+        title: "Cultura Wixárika",
+        position: { x: 0, y: 1.6, z: 3.2 },
+        rotation: { x: 0, y: 180, z: 0 },
+        accentColor: "#D99B26",
+      },
+      undefined,
+      { performanceMode: PERFORMANCE_MODE.PERFORMANCE },
+    );
+
+    const glowRing = portalEl.querySelector(".cv-portal-glow-ring");
+    const pulseChevron = portalEl.querySelector(".cv-portal-pulse-chevron");
+    expect(glowRing?.getAttribute("animation__portal_pulse")).toBeNull();
+    expect(pulseChevron?.getAttribute("animation__portal_chevron")).toBeNull();
+    expect(
+      pulseChevron?.getAttribute("animation__portal_chevron_opacity"),
+    ).toBeNull();
+  });
 });

@@ -62,6 +62,10 @@ export interface InspectableComponentInstance {
   galleryRotation: Vector3D;
   billboardEl: HTMLElement | null;
   returnBtnEl: HTMLElement | null;
+  modelTargetEl?: {
+    object3D?: { rotation?: { y: number } };
+    setAttribute?: (name: string, value: string) => void;
+  } | null;
   unsubscribeController: (() => void) | null;
   transitionEpoch: number;
   panelDelayTimer: ReturnType<typeof setTimeout> | null;
@@ -231,6 +235,12 @@ export function createInspectableComponentDefinition() {
       this.state = InspectionState.IDLE;
       this.unsubscribeController = null;
       this.returnBtnEl = null;
+      this.modelTargetEl = this.el.querySelector(".cv-inspectable-model") as
+        | {
+            object3D?: { rotation?: { y: number } };
+            setAttribute?: (name: string, value: string) => void;
+          }
+        | null;
       this.transitionEpoch = 0;
       this.panelDelayTimer = null;
       this.hideBillboardTimer = null;
@@ -750,13 +760,16 @@ export function createInspectableComponentDefinition() {
         this.el.addEventListener("animationcomplete__return", onReturnComplete);
       }
 
-      const modelTarget = this.el.querySelector(".cv-inspectable-model") as
-        | {
-            object3D?: { rotation?: { y: number } };
-            setAttribute?: (name: string, value: string) => void;
-          }
-        | null;
+      const modelTarget =
+        this.modelTargetEl ??
+        (this.el.querySelector(".cv-inspectable-model") as
+          | {
+              object3D?: { rotation?: { y: number } };
+              setAttribute?: (name: string, value: string) => void;
+            }
+          | null);
       if (modelTarget) {
+        this.modelTargetEl = modelTarget;
         if (modelTarget.object3D?.rotation) {
           modelTarget.object3D.rotation.y = 0;
         }
@@ -782,11 +795,16 @@ export function createInspectableComponentDefinition() {
       timeDelta: number,
     ) {
       if (this.state === InspectionState.INSPECTING && this.data.autoRotate) {
-        const modelTarget = this.el.querySelector(".cv-inspectable-model") as
-          | { object3D?: { rotation?: { y: number } } }
-          | null;
-        if (modelTarget?.object3D?.rotation) {
-          modelTarget.object3D.rotation.y += computeModelTurntableDeltaRad(
+        if (!this.modelTargetEl) {
+          this.modelTargetEl = this.el.querySelector(".cv-inspectable-model") as
+            | {
+                object3D?: { rotation?: { y: number } };
+                setAttribute?: (name: string, value: string) => void;
+              }
+            | null;
+        }
+        if (this.modelTargetEl?.object3D?.rotation) {
+          this.modelTargetEl.object3D.rotation.y += computeModelTurntableDeltaRad(
             timeDelta,
             this.data.rotationSpeed,
           );
@@ -806,6 +824,7 @@ export function createInspectableComponentDefinition() {
         this.billboardEl = null;
       }
       this.returnBtnEl = null;
+      this.modelTargetEl = null;
     },
   };
 }

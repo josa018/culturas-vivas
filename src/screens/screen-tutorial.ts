@@ -187,7 +187,13 @@ export class TutorialScreenView implements ScreenView {
       this.dispatch(NavigationAction.CONFIRM_INSERTION);
     });
 
-    card.append(header, illustration, list, soundSection, startButton);
+    card.append(
+      header,
+      illustration,
+      list,
+      soundSection,
+      startButton,
+    );
     element.appendChild(card);
 
     parent.appendChild(element);

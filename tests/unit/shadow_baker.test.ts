@@ -2,7 +2,10 @@
 import fs from "node:fs";
 import path from "node:path";
 import { describe, expect, it, vi } from "vitest";
-import { SHADOW_CONFIG_TOKENS } from "../../src/experience/constants";
+import {
+  PERFORMANCE_MODE,
+  SHADOW_CONFIG_TOKENS,
+} from "../../src/experience/constants";
 import {
   bakeRoomShadowMap,
   createContactShadowDecal,
@@ -118,5 +121,36 @@ describe("Hybrid baked PCF shadow system & dynamic contact shadow decals", () =>
       "utf-8",
     );
     expect(html).toContain('shadow="type: pcf; autoUpdate: false"');
+  });
+
+  it("disables renderer.shadowMap and clears castShadow/receiveShadow in Performance Mode while preserving contact shadow decals", () => {
+    const shadowMap = {
+      enabled: true,
+      type: 2,
+      autoUpdate: true,
+      needsUpdate: false,
+    };
+    const keyLight = { castShadow: true, receiveShadow: false };
+    const colMesh = { castShadow: true, receiveShadow: true };
+    const sceneEl = {
+      renderer: { shadowMap },
+      object3D: {
+        traverse: (cb: (node: unknown) => void) => {
+          cb(keyLight);
+          cb(colMesh);
+        },
+      },
+    } as unknown as HTMLElement;
+
+    bakeRoomShadowMap(sceneEl, {
+      performanceMode: PERFORMANCE_MODE.PERFORMANCE,
+    });
+
+    expect(shadowMap.enabled).toBe(false);
+    expect(shadowMap.autoUpdate).toBe(false);
+    expect(shadowMap.needsUpdate).toBe(false);
+    expect(keyLight.castShadow).toBe(false);
+    expect(colMesh.castShadow).toBe(false);
+    expect(colMesh.receiveShadow).toBe(false);
   });
 });
