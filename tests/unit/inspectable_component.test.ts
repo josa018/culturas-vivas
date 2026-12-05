@@ -722,4 +722,36 @@ describe("A-Frame Inspectable Component", () => {
     pedestal.dispatchEvent(new Event("animationcomplete__pedestal_return"));
     expect(pedAttrVec).toEqual({ x: 0, y: 0, z: 0 });
   });
+
+  it("caches .cv-inspectable-model outside tick() instead of running querySelector every frame", () => {
+    const def = createInspectableComponentDefinition();
+    const mockEl = createMockEntity({ x: 0, y: 1.4, z: -2.8 });
+    const modelGroup = createMockEntity({ x: 0, y: 0, z: 0 });
+    modelGroup.setAttribute("class", "cv-inspectable-model");
+    mockEl.appendChild(modelGroup);
+
+    const instance: InspectableComponentInstance = Object.create(def);
+    instance.el = mockEl as unknown as InspectableComponentInstance["el"];
+    instance.data = {
+      id: "cache-test",
+      focalDistance: 1.4,
+      autoRotate: true,
+      rotationSpeed: 0.35,
+      title: "Cache",
+      description: "Desc",
+      mediaType: ExhibitMediaType.MODEL_3D,
+    };
+
+    instance.init();
+    instance.inspect();
+
+    const querySpy = vi.spyOn(mockEl, "querySelector");
+    instance.tick(0, 16);
+    instance.tick(16, 16);
+    instance.tick(32, 16);
+
+    expect(querySpy).not.toHaveBeenCalledWith(".cv-inspectable-model");
+    expect(modelGroup.object3D.rotation.y).toBeGreaterThan(0);
+    instance.remove();
+  });
 });

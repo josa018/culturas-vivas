@@ -431,5 +431,9 @@ describe("Spatial Listener Pose & Behind-Listener Occlusion", () => {
     // Once tock has run in A-Frame's render loop, tick avoids redundant pre-render updates
     def.tick.call(inst);
     expect(updateSpy).toHaveBeenCalledTimes(1);
+
+    // Consecutive tock with identical camera pose skips redundant WebAudio updates
+    def.tock?.call(inst);
+    expect(updateSpy).toHaveBeenCalledTimes(1);
   });
 });

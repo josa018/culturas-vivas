@@ -950,6 +950,106 @@ body {
   color: var(--cv-color-text-bone);
 }
 
+/* Light Performance Mode Binary Switch Row (Welcome & Ajustes Modal) */
+.cv-perf-switch-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 14px;
+  padding: 12px 14px;
+  margin-top: 2px;
+  border-radius: var(--cv-radius-medium);
+  border: 1px solid var(--cv-color-border-faja);
+  background-color: rgba(15, 23, 42, 0.45);
+  cursor: pointer;
+  transition:
+    background-color 160ms var(--cv-transition-easing),
+    border-color 160ms var(--cv-transition-easing);
+}
+
+.cv-perf-switch-row:hover {
+  background-color: rgba(25, 36, 56, 0.65);
+}
+
+.cv-perf-switch-row--active {
+  background-color: rgba(0, 143, 133, 0.14);
+  border-color: rgba(0, 143, 133, 0.48);
+}
+
+.cv-perf-switch-info {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+  text-align: left;
+}
+
+.cv-perf-switch__title {
+  font-size: 14px;
+  font-weight: 600;
+  color: var(--cv-color-text-bone);
+  line-height: 1.3;
+}
+
+.cv-perf-switch__desc {
+  font-size: 12.5px;
+  color: var(--cv-color-text-muted);
+  line-height: 1.35;
+}
+
+.cv-perf-switch {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  min-width: 48px;
+  min-height: 44px;
+  padding: 8px 0;
+  border: none;
+  background: transparent;
+  cursor: pointer;
+}
+
+.cv-perf-switch:focus-visible {
+  outline: 2px solid var(--cv-color-accent-turquesa);
+  outline-offset: 2px;
+  border-radius: var(--cv-radius-pill);
+}
+
+.cv-perf-switch__track {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  width: 48px;
+  height: 28px;
+  padding: 3px;
+  border-radius: var(--cv-radius-pill);
+  border: 1px solid var(--cv-color-border-faja);
+  background-color: rgba(51, 65, 85, 0.72);
+  transition:
+    background-color 160ms var(--cv-transition-easing),
+    border-color 160ms var(--cv-transition-easing);
+}
+
+.cv-perf-switch__thumb {
+  width: 20px;
+  height: 20px;
+  border-radius: 50%;
+  background-color: var(--cv-color-text-bone);
+  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.4);
+  transform: translateX(0);
+  transition: transform 160ms var(--cv-transition-easing);
+}
+
+.cv-perf-switch--active .cv-perf-switch__track {
+  background-color: var(--cv-color-accent-turquesa);
+  border-color: var(--cv-color-accent-turquesa);
+}
+
+.cv-perf-switch--active .cv-perf-switch__thumb {
+  transform: translateX(20px);
+}
+
 /* Experience Screen HUD (Screen 4) */
 .cv-screen--experience {
   background-color: transparent !important;
@@ -1002,8 +1102,43 @@ body {
   z-index: 250;
 }
 
-.cv-settings-modal-backdrop[hidden] {
+.cv-settings-modal-backdrop[hidden],
+.cv-perf-confirm-backdrop[hidden] {
   display: none !important;
+}
+
+.cv-perf-confirm-backdrop {
+  position: fixed;
+  inset: 0;
+  display: flex;
+  justify-content: center;
+  align-items: center;
+  padding: 20px;
+  pointer-events: auto;
+  z-index: 260;
+}
+
+.cv-perf-confirm-card {
+  max-width: 390px;
+  gap: 14px;
+}
+
+.cv-perf-confirm-card .cv-title {
+  font-size: 22px;
+}
+
+.cv-perf-confirm-text {
+  margin: 0;
+  font-size: 15px;
+  line-height: 1.45;
+  color: var(--md-sys-color-on-surface-variant);
+}
+
+.cv-perf-confirm-actions {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  margin-top: 4px;
 }
 
 .cv-settings-modal-card {

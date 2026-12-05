@@ -150,4 +150,23 @@ describe("Grounded cultural stand plinths, stepped pedestals & monumental portal
     const pedestals = roomEl.querySelectorAll(".cv-model-pedestal");
     expect(pedestals.length).toBeGreaterThanOrEqual(1);
   });
+
+  it("omits shadow attributes on architectural primitives when Performance Mode disables shadows", async () => {
+    const { PERFORMANCE_MODE } = await import("../../src/experience/constants");
+    const {
+      getSharedPerformancePreferencesStore,
+    } = await import("../../src/experience/performance-preferences-store");
+    const store = getSharedPerformancePreferencesStore();
+    store.setMode(PERFORMANCE_MODE.PERFORMANCE);
+    try {
+      const scene = document.createElement("a-scene");
+      const roomEl = ExhibitRoomBuilder.mountRoom(scene, RoomId.WIXARIKA, "vr");
+      const plinthBox = roomEl.querySelector(".cv-stand-plinth-base");
+      const pedestalShaft = roomEl.querySelector(".cv-pedestal-shaft");
+      expect(plinthBox?.getAttribute("shadow")).toBeNull();
+      expect(pedestalShaft?.getAttribute("shadow")).toBeNull();
+    } finally {
+      store.reset();
+    }
+  });
 });

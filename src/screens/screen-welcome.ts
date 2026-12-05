@@ -1,15 +1,27 @@
 import { ScreenId, NavigationAction } from "../navigation/index";
 import type { ScreenView, NavigationDispatcher } from "./base-screen";
 import { UI_CLASSES, UI_TEXT, CULTURAL_ASSETS } from "./constants";
+import { createPerformanceSwitchRow } from "./performance-switch";
 import { getSharedVideoController } from "../experience/shared-video-controller";
+import {
+  getSharedPerformancePreferencesStore,
+  type PerformancePreferencesStore,
+} from "../experience/performance-preferences-store";
 
 export class WelcomeScreenView implements ScreenView {
   public readonly id = ScreenId.WELCOME;
   private container: HTMLElement | null = null;
   private readonly dispatch: NavigationDispatcher;
+  private readonly performancePreferencesStore: PerformancePreferencesStore;
+  private syncPerformanceSwitch: (() => void) | null = null;
 
-  constructor(dispatch: NavigationDispatcher) {
+  constructor(
+    dispatch: NavigationDispatcher,
+    performancePreferencesStore?: PerformancePreferencesStore,
+  ) {
     this.dispatch = dispatch;
+    this.performancePreferencesStore =
+      performancePreferencesStore ?? getSharedPerformancePreferencesStore();
   }
 
   public mount(parent: HTMLElement): void {
@@ -106,7 +118,14 @@ export class WelcomeScreenView implements ScreenView {
     });
 
     buttonStack.append(vrButton, touchButton);
-    card.append(title, description, buttonStack);
+
+    const perfSwitch = createPerformanceSwitchRow({
+      idPrefix: "cv-welcome-perf",
+      store: this.performancePreferencesStore,
+    });
+    this.syncPerformanceSwitch = perfSwitch.sync;
+
+    card.append(title, description, buttonStack, perfSwitch.rowEl);
     element.appendChild(card);
 
     parent.appendChild(element);
@@ -114,6 +133,7 @@ export class WelcomeScreenView implements ScreenView {
   }
 
   public unmount(): void {
+    this.syncPerformanceSwitch = null;
     if (this.container) {
       this.container.remove();
       this.container = null;
@@ -121,6 +141,7 @@ export class WelcomeScreenView implements ScreenView {
   }
 
   public show(): void {
+    this.syncPerformanceSwitch?.();
     if (this.container) {
       this.container.classList.add(UI_CLASSES.SCREEN_ACTIVE);
       this.container.classList.remove(UI_CLASSES.SCREEN_HIDDEN);

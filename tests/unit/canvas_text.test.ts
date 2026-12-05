@@ -395,4 +395,77 @@ describe("Canvas Text Renderer & cv-canvas-text Component", () => {
     expect(resizedEvents.length).toBe(1);
     expect(resizedEvents[0]!.contentHeightPx).toBe(mockCanvas.height);
   });
+
+  it("applies Performance Mode anisotropy = 1 and 0.5x canvas scale in cv-canvas-text", async () => {
+    const { PERFORMANCE_MODE, PERFORMANCE_RENDERER_TOKENS } = await import(
+      "../../src/experience/constants"
+    );
+    const { PerformancePreferencesStore } = await import(
+      "../../src/experience/performance-preferences-store"
+    );
+    const map = new Map<string, string>();
+    const perfStore = new PerformancePreferencesStore({
+      getItem: (k) => map.get(k) ?? null,
+      setItem: (k, v) => map.set(k, v),
+      removeItem: (k) => map.delete(k),
+    });
+    perfStore.setMode(PERFORMANCE_MODE.PERFORMANCE);
+
+    const { ctx } = createMockContext2D();
+    const mockCanvas = {
+      width: 0,
+      height: 0,
+      getContext: vi.fn(() => ({ ...ctx, scale: vi.fn(), save: vi.fn(), restore: vi.fn() })),
+    } as unknown as HTMLCanvasElement;
+    const createdTextures: DisposableCanvasTextureLike[] = [];
+    const def = createCanvasTextComponentDefinition({
+      createCanvas: () => mockCanvas,
+      createTexture: () => {
+        const tex: DisposableCanvasTextureLike = {
+          needsUpdate: false,
+          anisotropy: 4,
+          dispose: vi.fn(),
+        };
+        createdTextures.push(tex);
+        return tex;
+      },
+      performancePreferencesStore: perfStore,
+    });
+
+    const el = createCanvasTextPlane({
+      width: 1.4,
+      height: 0.25,
+      value: "Cultura Wixárika",
+      canvasWidth: 1024,
+      canvasHeight: 192,
+    });
+    const instance = Object.create(def);
+    instance.el = el;
+    instance.data = {
+      mode: "label",
+      value: "Cultura Wixárika",
+      color: "#EDE8DF",
+      align: "center",
+      baseline: "middle",
+      fontSizePx: 42,
+      fontWeight: "600",
+      canvasWidth: 1024,
+      canvasHeight: 192,
+      maxLines: 2,
+      backgroundColor: "",
+      paddingX: 24,
+      paddingY: 16,
+      creatorName: "",
+      description: "",
+      titleRightReservePx: 0,
+      autoHeight: false,
+    };
+
+    instance.init();
+    expect(mockCanvas.width).toBe(512);
+    expect(mockCanvas.height).toBe(96);
+    expect(createdTextures[0]!.anisotropy).toBe(
+      PERFORMANCE_RENDERER_TOKENS.TEXTURE_ANISOTROPY,
+    );
+  });
 });

@@ -286,4 +286,29 @@ describe("Procedural Canvas Textures & Room Environment Presets", () => {
     expect(stats.texturesDisposed).toBe(1);
     expect(landscapeSet.groundGrain!.dispose).toHaveBeenCalledTimes(1);
   });
+
+  it("clamps anisotropy to 1 and halves procedural canvas size in Performance Mode", async () => {
+    const { PERFORMANCE_MODE, PERFORMANCE_RENDERER_TOKENS } = await import(
+      "../../src/experience/constants"
+    );
+    const { deps } = createMockTextureDeps();
+    const tex = createProceduralTexture(
+      PROCEDURAL_TEXTURE_KIND.STONE_BASALT,
+      "#D99B26",
+      {
+        ...deps,
+        performanceMode: PERFORMANCE_MODE.PERFORMANCE,
+      },
+    );
+    expect(tex).not.toBeNull();
+    expect(tex!.anisotropy).toBe(PERFORMANCE_RENDERER_TOKENS.TEXTURE_ANISOTROPY);
+    expect(tex!.image).toEqual({
+      width:
+        PROCEDURAL_TEXTURE_TOKENS.TILE_SIZE_PX *
+        PERFORMANCE_RENDERER_TOKENS.CANVAS_SCALE_FACTOR,
+      height:
+        PROCEDURAL_TEXTURE_TOKENS.TILE_SIZE_PX *
+        PERFORMANCE_RENDERER_TOKENS.CANVAS_SCALE_FACTOR,
+    });
+  });
 });

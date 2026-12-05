@@ -1013,4 +1013,60 @@ describe("Gaze-Fuse Radial Progress Reticle (cv-gaze-reticle)", () => {
     instance.remove();
     scene.remove();
   });
+
+  it("caches wake/media-hide DOM queries across ticks and skips redundant containerEl setAttribute writes", () => {
+    const scene = document.createElement("a-scene");
+    const wakeEl = document.createElement("a-plane");
+    wakeEl.setAttribute("data-reticle-wake", "true");
+    (wakeEl as unknown as { object3D?: unknown }).object3D = {};
+    scene.appendChild(wakeEl);
+
+    const querySpy = vi.spyOn(scene, "querySelectorAll");
+    const cursorEl = document.createElement("a-cursor") as GazeReticleEntity;
+    cursorEl.sceneEl = scene;
+    cursorEl.components = {
+      raycaster: {
+        intersections: [{ distance: 1.43 }],
+        raycaster: { intersectObjects: () => [] },
+      },
+    };
+    scene.appendChild(cursorEl);
+
+    let now = 1000;
+    const def = createGazeReticleComponentDefinition({
+      nowMs: () => now,
+    });
+    const instance = Object.create(def) as GazeReticleComponentInstance;
+    instance.el = cursorEl;
+    instance.data = {
+      fuseTimeout: INSPECTION_TIMINGS.FUSE_TIMEOUT_MS,
+      accentColor: RETICLE_TOKENS.DEFAULT_ACCENT_COLOR,
+    };
+    instance.init();
+
+    const containerSetAttrSpy = vi.spyOn(instance.containerEl!, "setAttribute");
+
+    // First tick with clickable hit distance 1.43 -> updates transform and caches wake query
+    instance.tick();
+    expect(querySpy).toHaveBeenCalledTimes(1);
+    expect(containerSetAttrSpy).toHaveBeenCalledWith("position", "0 0 -1.41");
+    expect(containerSetAttrSpy).toHaveBeenCalledWith("scale", "1.41 1.41 1.41");
+
+    containerSetAttrSpy.mockClear();
+    now = 1016;
+    // Second tick at identical hit distance -> skips position/scale setAttribute and reuses cached wake nodes
+    instance.tick();
+    expect(querySpy).toHaveBeenCalledTimes(1);
+    expect(containerSetAttrSpy).not.toHaveBeenCalledWith(
+      "position",
+      expect.any(String),
+    );
+    expect(containerSetAttrSpy).not.toHaveBeenCalledWith(
+      "scale",
+      expect.any(String),
+    );
+
+    instance.remove();
+    scene.remove();
+  });
 });

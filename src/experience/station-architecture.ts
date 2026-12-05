@@ -1,5 +1,6 @@
 import { PORTAL_COLORS, PORTAL_DIMENSIONS, STATION_ARCHITECTURE_TOKENS } from "./constants";
 import { registerLambertShaderAndSurface } from "./components/lambert-shader";
+import { getSharedPerformancePreferencesStore } from "./performance-preferences-store";
 import {
   PROCEDURAL_TEXTURE_KIND,
   type ProceduralTextureKind,
@@ -30,7 +31,9 @@ function createLambertBox(opts: {
   const surfaceColor = opts.textureKind ? "#e2e8f0" : opts.color;
   box.setAttribute("color", opts.color);
   box.setAttribute("material", `shader: lambert; color: ${surfaceColor}`);
-  box.setAttribute("shadow", "cast: true; receive: true");
+  if (getSharedPerformancePreferencesStore().getResolvedProfile().shadowsEnabled) {
+    box.setAttribute("shadow", "cast: true; receive: true");
+  }
   if (opts.textureKind) {
     box.setAttribute(
       "cv-procedural-surface",
@@ -61,7 +64,9 @@ function createLambertCylinder(opts: {
   const surfaceColor = opts.textureKind ? "#e2e8f0" : opts.color;
   cyl.setAttribute("color", opts.color);
   cyl.setAttribute("material", `shader: lambert; color: ${surfaceColor}`);
-  cyl.setAttribute("shadow", "cast: true; receive: true");
+  if (getSharedPerformancePreferencesStore().getResolvedProfile().shadowsEnabled) {
+    cyl.setAttribute("shadow", "cast: true; receive: true");
+  }
   if (opts.textureKind) {
     cyl.setAttribute(
       "cv-procedural-surface",
