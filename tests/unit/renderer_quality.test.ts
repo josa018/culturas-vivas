@@ -113,7 +113,7 @@ describe("Renderer Quality & Anti-Aliasing", () => {
     );
   });
 
-  it("scales DPR, XR framebuffer, and toneMapping dynamically when PerformancePreferencesStore switches to PERFORMANCE mode", () => {
+  it("preserves Normal-parity 2D pixel ratio (clamped to DPR <= 2) while scaling XR framebuffer and toneMapping in PERFORMANCE mode", () => {
     const map = new Map<string, string>();
     const perfStore = new PerformancePreferencesStore({
       getItem: (k) => map.get(k) ?? null,
@@ -121,9 +121,19 @@ describe("Renderer Quality & Anti-Aliasing", () => {
       removeItem: (k) => map.delete(k),
     });
 
+    expect(PERFORMANCE_RENDERER_TOKENS.MAX_PIXEL_RATIO).toBe(2);
     expect(
       computeClampedPixelRatio(3, true, PERFORMANCE_MODE.PERFORMANCE),
-    ).toBe(PERFORMANCE_RENDERER_TOKENS.MAX_PIXEL_RATIO);
+    ).toBe(2);
+    expect(
+      computeClampedPixelRatio(1.5, true, PERFORMANCE_MODE.PERFORMANCE),
+    ).toBe(1.5);
+    expect(
+      computeClampedPixelRatio(1, false, PERFORMANCE_MODE.PERFORMANCE),
+    ).toBe(1);
+    expect(
+      computeClampedPixelRatio(Number.NaN, true, PERFORMANCE_MODE.PERFORMANCE),
+    ).toBe(1);
     expect(
       computeXrFramebufferScaleFactor(3, true, PERFORMANCE_MODE.PERFORMANCE),
     ).toBe(PERFORMANCE_RENDERER_TOKENS.XR_FRAMEBUFFER_SCALE);
@@ -165,7 +175,7 @@ describe("Renderer Quality & Anti-Aliasing", () => {
     expect(shadowMap.enabled).toBe(true);
 
     perfStore.setMode(PERFORMANCE_MODE.PERFORMANCE);
-    expect(setPixelRatio).toHaveBeenLastCalledWith(1);
+    expect(setPixelRatio).toHaveBeenLastCalledWith(2);
     expect(renderer.toneMapping).toBe(0);
     expect(shadowMap.enabled).toBe(false);
 

@@ -75,6 +75,8 @@ describe("PerformancePreferencesStore", () => {
     expect(listener).toHaveBeenCalledTimes(2);
 
     const perfProfile = store.getResolvedProfile();
+    expect(perfProfile.maxMobilePixelRatio).toBe(2);
+    expect(perfProfile.maxDesktopPixelRatio).toBe(2);
     expect(perfProfile).toEqual({
       mode: PERFORMANCE_MODE.PERFORMANCE,
       maxMobilePixelRatio: PERFORMANCE_RENDERER_TOKENS.MAX_PIXEL_RATIO,

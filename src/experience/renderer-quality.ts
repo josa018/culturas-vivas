@@ -17,15 +17,15 @@ export function computeClampedPixelRatio(
   isMobile: boolean,
   performanceMode: PerformanceMode = PERFORMANCE_MODE.NORMAL,
 ): number {
-  if (performanceMode === PERFORMANCE_MODE.PERFORMANCE) {
-    return PERFORMANCE_RENDERER_TOKENS.MAX_PIXEL_RATIO;
-  }
   if (!Number.isFinite(devicePixelRatio) || devicePixelRatio <= 0) {
     return RENDERER_QUALITY_TOKENS.MIN_PIXEL_RATIO;
   }
-  const maxDpr = isMobile
-    ? RENDERER_QUALITY_TOKENS.MOBILE_MAX_PIXEL_RATIO
-    : RENDERER_QUALITY_TOKENS.DESKTOP_MAX_PIXEL_RATIO;
+  const maxDpr =
+    performanceMode === PERFORMANCE_MODE.PERFORMANCE
+      ? PERFORMANCE_RENDERER_TOKENS.MAX_PIXEL_RATIO
+      : isMobile
+        ? RENDERER_QUALITY_TOKENS.MOBILE_MAX_PIXEL_RATIO
+        : RENDERER_QUALITY_TOKENS.DESKTOP_MAX_PIXEL_RATIO;
   return Math.max(
     RENDERER_QUALITY_TOKENS.MIN_PIXEL_RATIO,
     Math.min(devicePixelRatio, maxDpr),
