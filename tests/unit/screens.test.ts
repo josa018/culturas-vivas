@@ -846,6 +846,22 @@ describe("Screen Views & Interactions", () => {
       "Reduce detalles visuales para una mejor experiencia en dispositivos menos potentes",
     );
 
+    // Switch row sits below title/subtitle and above the mode buttons
+    const welcomeCardChildren = Array.from(
+      welcomeEl.querySelector(".cv-welcome-card")!.children,
+    );
+    const descIdx = welcomeCardChildren.findIndex((c) =>
+      c.classList.contains("cv-description"),
+    );
+    const perfIdx = welcomeCardChildren.findIndex((c) =>
+      c.classList.contains(UI_CLASSES.PERF_SWITCH_ROW),
+    );
+    const stackIdx = welcomeCardChildren.findIndex((c) =>
+      c.classList.contains("cv-button-stack"),
+    );
+    expect(perfIdx).toBeGreaterThan(descIdx);
+    expect(perfIdx).toBeLessThan(stackIdx);
+
     // Toggling switch activates PERFORMANCE mode before entering VR or 2D Touch
     welcomeSwitch.click();
     expect(perfStore.getPreferences().mode).toBe(PERFORMANCE_MODE.PERFORMANCE);

@@ -1286,8 +1286,6 @@ function updateSoundButtonVisual(
     {
       onLabel: VR_HUD_DICTIONARY.SOUND_ON_LABEL,
       offLabel: VR_HUD_DICTIONARY.SOUND_OFF_LABEL,
-      onIcon: "sound_on",
-      offIcon: "sound_off",
       activeBorderColor: VR_HUD_COLORS.ACCENT_CEMPASUCHIL,
     },
     instance.ownedTextures ?? [],
@@ -1307,10 +1305,6 @@ function updatePerformanceButtonVisual(
       activeBorderColor: VR_HUD_COLORS.ACCENT_TURQUESA_BRIGHT,
       activeSurfaceColor: VR_HUD_COLORS.TAB_RETICLE_ACTIVE_SURFACE,
       activeHoverColor: VR_HUD_COLORS.TAB_RETICLE_ACTIVE_HOVER_SURFACE,
-      labelWidth: VR_HUD_TYPOGRAPHY.COMPACT_BTN_LABEL_WIDTH_M,
-      labelHeight: VR_HUD_TYPOGRAPHY.COMPACT_BTN_LABEL_HEIGHT_M,
-      fontSizePx: VR_HUD_TYPOGRAPHY.COMPACT_BTN_FONT_PX,
-      canvasWidth: VR_HUD_TYPOGRAPHY.COMPACT_BTN_CANVAS_WIDTH,
     },
     instance.ownedTextures ?? [],
   );
@@ -1500,7 +1494,6 @@ export function createVrHologramHudComponentDefinition(
       const soundToggleBtn = createHudButtonEntity({
         id: VR_HUD_ELEMENT_IDS.SOUND_TOGGLE_BTN,
         action: "toggle-sound",
-        iconId: initialSoundOn ? "sound_on" : "sound_off",
         label: initialSoundOn
           ? VR_HUD_DICTIONARY.SOUND_ON_LABEL
           : VR_HUD_DICTIONARY.SOUND_OFF_LABEL,
@@ -1618,65 +1611,13 @@ export function createVrHologramHudComponentDefinition(
       const initialPerfOn =
         resolvePerformancePrefs().getPreferences().mode ===
         PERFORMANCE_MODE.PERFORMANCE;
-      const perfLabelTf = computeCurvedHudElementTransform(
-        VR_HUD_GEOMETRY.PERF_LABEL_X_M,
-        VR_HUD_GEOMETRY.RETICLE_PERFORMANCE_Y_M,
-      );
-      const perfRowLabelGroup = document.createElement("a-entity");
-      perfRowLabelGroup.setAttribute("id", VR_HUD_ELEMENT_IDS.PERFORMANCE_ROW_LABEL);
-      perfRowLabelGroup.setAttribute("position", perfLabelTf.position);
-      perfRowLabelGroup.setAttribute("rotation", perfLabelTf.rotation);
-
-      const perfIconEl = document.createElement("a-plane");
-      perfIconEl.setAttribute("class", "cv-hud-btn-icon");
-      perfIconEl.setAttribute("width", "0.082");
-      perfIconEl.setAttribute("height", "0.082");
-      perfIconEl.setAttribute("position", "-0.175 0 0.006");
-      perfIconEl.setAttribute(
-        "material",
-        `shader: flat; transparent: true; color: ${VR_HUD_COLORS.ACCENT_TURQUESA_BRIGHT}`,
-      );
-      const perfIconTex = createCanvasTextureFromDrawer(96, 96, (ctx) =>
-        renderHudIconGlyph(
-          ctx,
-          "performance",
-          VR_HUD_COLORS.ACCENT_TURQUESA_BRIGHT,
-          96,
-        ),
-      );
-      bindProceduralTexture(perfIconEl, perfIconTex, this.ownedTextures ?? []);
-
-      const perfLabelTextEl = createAspectMatchedTextPlane({
-        value: VR_HUD_DICTIONARY.PERFORMANCE_ROW_LABEL,
-        color: VR_HUD_COLORS.TEXT_BONE,
-        width: VR_HUD_TYPOGRAPHY.PERF_ROW_LABEL_WIDTH_M,
-        height: VR_HUD_TYPOGRAPHY.PERF_ROW_LABEL_HEIGHT_M,
-        fontSizePx: VR_HUD_TYPOGRAPHY.PERF_ROW_LABEL_FONT_PX,
-        fontWeight: "600",
-        canvasWidth: VR_HUD_TYPOGRAPHY.PERF_ROW_LABEL_CANVAS_WIDTH,
-        align: "left",
-        position: "0.06 0 0.009",
-      });
-      perfRowLabelGroup.append(perfIconEl, perfLabelTextEl);
-
-      const perfBtnTf = computeCurvedHudElementTransform(
-        VR_HUD_GEOMETRY.PERF_BTN_X_M,
-        VR_HUD_GEOMETRY.RETICLE_PERFORMANCE_Y_M,
-      );
       const perfToggleBtn = createHudButtonEntity({
         id: VR_HUD_ELEMENT_IDS.PERFORMANCE_TOGGLE_BTN,
         action: "toggle-performance",
         label: initialPerfOn
           ? VR_HUD_DICTIONARY.PERFORMANCE_ON_LABEL
           : VR_HUD_DICTIONARY.PERFORMANCE_OFF_LABEL,
-        position: perfBtnTf.position,
-        rotation: perfBtnTf.rotation,
-        width: VR_HUD_GEOMETRY.PERF_BTN_WIDTH_M,
-        height: VR_HUD_GEOMETRY.PERF_BTN_HEIGHT_M,
-        labelWidth: VR_HUD_TYPOGRAPHY.COMPACT_BTN_LABEL_WIDTH_M,
-        labelHeight: VR_HUD_TYPOGRAPHY.COMPACT_BTN_LABEL_HEIGHT_M,
-        labelFontSizePx: VR_HUD_TYPOGRAPHY.COMPACT_BTN_FONT_PX,
-        labelCanvasWidth: VR_HUD_TYPOGRAPHY.COMPACT_BTN_CANVAS_WIDTH,
+        position: `0 ${VR_HUD_GEOMETRY.RETICLE_PERFORMANCE_Y_M} ${VR_HUD_GEOMETRY.UI_RADIAL_CLEARANCE_M}`,
         backgroundColor: VR_HUD_COLORS.BUTTON_SURFACE,
         borderColor: VR_HUD_COLORS.ACCENT_TURQUESA_BRIGHT,
         ownedTextures: this.ownedTextures ?? [],
@@ -1741,7 +1682,6 @@ export function createVrHologramHudComponentDefinition(
       });
 
       reticleGroupEl.append(
-        perfRowLabelGroup,
         perfToggleBtn,
         fuseSlider.groupEl,
         sizeSlider.groupEl,

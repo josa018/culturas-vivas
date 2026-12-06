@@ -1209,7 +1209,12 @@ describe("VR Tap Trigger Pure Helpers & Component", () => {
     }
     expect(
       el.querySelector(`#${VR_HUD_ELEMENT_IDS.SOUND_TOGGLE_BTN} .cv-hud-btn-icon`),
-    ).not.toBeNull();
+    ).toBeNull();
+    expect(
+      el.querySelector(
+        `#${VR_HUD_ELEMENT_IDS.PERFORMANCE_TOGGLE_BTN} .cv-hud-btn-icon`,
+      ),
+    ).toBeNull();
 
     const dismissBtn = el.querySelector(`#${VR_HUD_ELEMENT_IDS.DISMISS_BTN}`);
     expect(dismissBtn?.getAttribute("geometry")).toContain("segments: 48");
@@ -1647,10 +1652,10 @@ describe("VR Tap Trigger Pure Helpers & Component", () => {
       "false",
     ]);
     expect(fuseGroup.querySelector("[cv-canvas-text]")?.getAttribute("value")).toBe(
-      "Fijación: 2.0 s",
+      "Fijación de retícula: 2.0 s",
     );
     expect(sizeGroup.querySelector("[cv-canvas-text]")?.getAttribute("value")).toBe(
-      "Tamaño: 100%",
+      "Tamaño de retícula: 100%",
     );
 
     const events: unknown[] = [];
@@ -1683,10 +1688,10 @@ describe("VR Tap Trigger Pure Helpers & Component", () => {
       "false",
     ]);
     expect(fuseGroup.querySelector("[cv-canvas-text]")?.getAttribute("value")).toBe(
-      "Fijación: 2.5 s",
+      "Fijación de retícula: 2.5 s",
     );
     expect(sizeGroup.querySelector("[cv-canvas-text]")?.getAttribute("value")).toBe(
-      "Tamaño: 85%",
+      "Tamaño de retícula: 85%",
     );
     expect(events).toHaveLength(3);
     expect(instance.isOpen).toBe(true);
@@ -2005,9 +2010,6 @@ describe("HUD Stepped Bar Slider & 1:1 Text Aspect Helpers (Task 2.1)", () => {
     const reticleTab = el.querySelector(`#${ids.TAB_RETICLE_BTN}`)!;
     const audioTab = el.querySelector(`#${ids.TAB_AUDIO_BTN}`)!;
     const reticleGroup = el.querySelector(`#${ids.RETICLE_GROUP}`)!;
-    const perfLabelGroup = reticleGroup.querySelector(
-      `#${ids.PERFORMANCE_ROW_LABEL}`,
-    ) as HTMLElement | null;
     const perfBtn = reticleGroup.querySelector(
       `#${ids.PERFORMANCE_TOGGLE_BTN}`,
     ) as HTMLElement | null;
@@ -2021,20 +2023,18 @@ describe("HUD Stepped Bar Slider & 1:1 Text Aspect Helpers (Task 2.1)", () => {
       `#${ids.PERF_CANCEL_BTN}`,
     ) as HTMLElement | null;
 
-    expect(perfLabelGroup).not.toBeNull();
-    expect(perfLabelGroup?.querySelector(".cv-hud-btn-icon")).not.toBeNull();
-    expect(
-      perfLabelGroup?.querySelector("[cv-canvas-text]")?.getAttribute("value"),
-    ).toBe(dict.PERFORMANCE_ROW_LABEL);
-
+    expect(reticleGroup.querySelector("#cv-vr-hud-performance-label")).toBeNull();
     expect(perfBtn).not.toBeNull();
+    expect(perfBtn?.getAttribute("geometry")).toContain(
+      `width: ${VR_HUD_GEOMETRY.BUTTON_WIDTH_M}`,
+    );
     expect(perfBtn?.getAttribute("material")).toContain("shader: lambert");
     expect(perfBtn?.getAttribute("material")).toContain("emissive:");
     expect(perfBtn?.getAttribute("material")).not.toContain("transparent: true");
     expect(perfBtn?.getAttribute("data-selected")).toBe("false");
     expect(perfBtn?.querySelector(".cv-hud-btn-icon")).toBeNull();
-    expect(dict.PERFORMANCE_OFF_LABEL).toBe("Desactivado");
-    expect(dict.PERFORMANCE_ON_LABEL).toBe("Activado");
+    expect(dict.PERFORMANCE_OFF_LABEL).toBe("Modo ligero: Desactivado");
+    expect(dict.PERFORMANCE_ON_LABEL).toBe("Modo ligero: Activado");
     expect(
       perfBtn?.querySelector("[cv-canvas-text]")?.getAttribute("value"),
     ).toBe(dict.PERFORMANCE_OFF_LABEL);

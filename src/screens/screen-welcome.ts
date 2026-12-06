@@ -125,7 +125,7 @@ export class WelcomeScreenView implements ScreenView {
     });
     this.syncPerformanceSwitch = perfSwitch.sync;
 
-    card.append(title, description, buttonStack, perfSwitch.rowEl);
+    card.append(title, description, perfSwitch.rowEl, buttonStack);
     element.appendChild(card);
 
     parent.appendChild(element);
