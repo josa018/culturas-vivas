@@ -147,9 +147,6 @@ export class AdminController {
           onLogout: () => {
             this.authStore.logout();
           },
-          onReturnToTour: () => {
-            this.returnToTour();
-          },
         });
         this.dashboardView.mount(this.rootContainer);
       }

@@ -51,10 +51,8 @@ function createThemeIconSvg(theme: AdminTheme): SVGSVGElement {
 
 export interface AdminHeaderOptions {
   readonly username: string;
-  readonly role: string;
   readonly themeStore?: AdminThemeStore;
   readonly onLogout: () => void;
-  readonly onReturnToTour?: () => void;
 }
 
 export class AdminHeaderWidget {
@@ -92,11 +90,9 @@ export class AdminHeaderWidget {
 
     titleGroup.append(appTitle, appSubtitle);
 
-    const roleLabels = ADMIN_UI_TEXT.ROLE_LABELS as Record<string, string>;
-    const localizedRole = roleLabels[this.options.role] ?? this.options.role;
     const userBadge = document.createElement("span");
     userBadge.className = ADMIN_UI_CLASSES.HEADER_USER_BADGE;
-    userBadge.textContent = `${this.options.username} · ${localizedRole}`;
+    userBadge.textContent = this.options.username;
 
     brand.append(titleGroup, userBadge);
 
@@ -120,19 +116,6 @@ export class AdminHeaderWidget {
         this.syncThemeButton(nextTheme);
       });
       actions.appendChild(themeBtn);
-    }
-
-    if (this.options.onReturnToTour) {
-      const exitBtn = document.createElement("button");
-      exitBtn.type = "button";
-      exitBtn.className = ADMIN_UI_CLASSES.BUTTON_EXIT;
-      exitBtn.setAttribute("data-action", "return-to-tour");
-      exitBtn.textContent = ADMIN_UI_TEXT.HEADER_EXIT_BTN;
-      exitBtn.addEventListener("click", (event) => {
-        event.stopPropagation();
-        this.options.onReturnToTour?.();
-      });
-      actions.appendChild(exitBtn);
     }
 
     const logoutBtn = document.createElement("button");
@@ -174,9 +157,8 @@ export class AdminHeaderWidget {
         ? ADMIN_UI_TEXT.THEME_TOGGLE_TO_LIGHT
         : ADMIN_UI_TEXT.THEME_TOGGLE_TO_DARK;
     this.themeToggleBtn.setAttribute("aria-pressed", String(theme === "light"));
+    this.themeToggleBtn.setAttribute("aria-label", label);
     this.themeToggleBtn.setAttribute("title", label);
-    const labelSpan = document.createElement("span");
-    labelSpan.textContent = label;
-    this.themeToggleBtn.replaceChildren(createThemeIconSvg(theme), labelSpan);
+    this.themeToggleBtn.replaceChildren(createThemeIconSvg(theme));
   }
 }

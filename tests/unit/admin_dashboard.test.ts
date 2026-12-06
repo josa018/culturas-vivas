@@ -448,12 +448,19 @@ describe("Admin UI Widgets & AdminController", () => {
     });
     expect(chart.update).toHaveBeenCalled();
 
+    const totalBadge = el.querySelector(
+      `.${ADMIN_UI_CLASSES.CHART_TOTAL_BADGE}`,
+    ) as HTMLElement;
+    expect(totalBadge).not.toBeNull();
+    expect(totalBadge.textContent).toBe("Total: 32 visitas");
+
     const peakBadge = el.querySelector(
       `.${ADMIN_UI_CLASSES.CHART_PEAK_BADGE}`,
     ) as HTMLElement;
-    expect(peakBadge.textContent).toContain("9");
+    expect(peakBadge.textContent).toBe("Máximo: 9 visitas");
+    expect(peakBadge.textContent).not.toMatch(/[()]/);
 
-    // Clicking week timeframe requests ?range=week and updates X-axis legend
+    // Clicking week timeframe requests ?range=week and updates X-axis legend + total + peak
     fetcher.statsResult = {
       activeSessions: 2,
       range: "week",
@@ -478,7 +485,9 @@ describe("Admin UI Widgets & AdminController", () => {
       expect(weekBtn.getAttribute("aria-pressed")).toBe("true");
       expect(chart.data.labels).toHaveLength(7);
       expect(chart.options.scales.x.title?.text).toBe("Día");
-      expect(peakBadge.textContent).toContain("8");
+      expect(totalBadge.textContent).toBe("Total: 29 visitas");
+      expect(peakBadge.textContent).toBe("Máximo: 8 visitas");
+      expect(peakBadge.textContent).not.toMatch(/[()]/);
     });
 
     chartWidget.unmount();
@@ -717,7 +726,7 @@ describe("Admin UI Widgets & AdminController", () => {
     modal.unmount();
   });
 
-  it("AdminHeaderWidget renders operator identity badge, theme toggle, optional return-to-tour button, and logout callback", async () => {
+  it("AdminHeaderWidget renders username-only badge, icon-only theme toggle, no return-to-tour button, and logout callback", async () => {
     const { AdminThemeStore } = await import("../../src/admin/admin-theme-store");
     const parent = document.createElement("div");
     document.body.appendChild(parent);
@@ -726,16 +735,11 @@ describe("Admin UI Widgets & AdminController", () => {
       prefersDark: () => false,
     });
     let loggedOut = false;
-    let returnedToTour = false;
     const header = new AdminHeaderWidget({
       username: "alfredo",
-      role: "librarian",
       themeStore,
       onLogout: () => {
         loggedOut = true;
-      },
-      onReturnToTour: () => {
-        returnedToTour = true;
       },
     });
 
@@ -745,21 +749,27 @@ describe("Admin UI Widgets & AdminController", () => {
       `.${ADMIN_UI_CLASSES.HEADER_USER_BADGE}`,
     ) as HTMLElement;
     expect(badgeEl).not.toBeNull();
-    expect(badgeEl.textContent).toContain("alfredo");
-    expect(badgeEl.textContent).toContain("Bibliotecario");
+    expect(badgeEl.textContent).toBe("alfredo");
+    expect(badgeEl.textContent).not.toMatch(/Administrador|Bibliotecario/i);
 
     const themeBtn = headerEl.querySelector(
       '[data-action="toggle-admin-theme"]',
     ) as HTMLButtonElement;
     expect(themeBtn).not.toBeNull();
+    expect(themeBtn.querySelector("svg")).not.toBeNull();
+    expect(themeBtn.textContent?.trim()).toBe("");
+    expect(themeBtn.getAttribute("aria-label")).toBe(
+      ADMIN_UI_TEXT.THEME_TOGGLE_TO_DARK,
+    );
     expect(themeStore.getTheme()).toBe("light");
     themeBtn.click();
     expect(themeStore.getTheme()).toBe("dark");
+    expect(themeBtn.getAttribute("aria-label")).toBe(
+      ADMIN_UI_TEXT.THEME_TOGGLE_TO_LIGHT,
+    );
 
-    const exitBtn = headerEl.querySelector(".cv-admin-btn-exit") as HTMLElement;
-    expect(exitBtn).not.toBeNull();
-    exitBtn.click();
-    expect(returnedToTour).toBe(true);
+    expect(headerEl.querySelector(".cv-admin-btn-exit")).toBeNull();
+    expect(headerEl.querySelector('[data-action="return-to-tour"]')).toBeNull();
 
     const logoutBtn = headerEl.querySelector(".cv-admin-btn-logout") as HTMLElement;
     expect(logoutBtn).not.toBeNull();
@@ -1531,17 +1541,14 @@ describe("Admin UI Widgets & AdminController", () => {
       `.${ADMIN_UI_CLASSES.TELEMETRY_STACK}`,
     );
     expect(telemetryStack).not.toBeNull();
-    expect(telemetryStack?.children).toHaveLength(3);
+    expect(telemetryStack?.children).toHaveLength(2);
     expect(
       telemetryStack?.children[0]?.contains(
         dashboardView.getLiveVisitorsWidget()?.getElement() ?? null,
       ),
     ).toBe(true);
     expect(
-      telemetryStack?.children[1]?.classList.contains(ADMIN_UI_CLASSES.KPI_STRIP),
-    ).toBe(true);
-    expect(
-      telemetryStack?.children[2]?.contains(
+      telemetryStack?.children[1]?.contains(
         dashboardView.getChartWidget()?.getElement() ?? null,
       ),
     ).toBe(true);
@@ -2556,13 +2563,17 @@ describe("Admin UI Widgets & AdminController", () => {
     widget.unmount();
   });
 
-  it("AdminDashboardView Telemetry tab renders the 3-metric KPI summary strip from AdminDashboardStore", async () => {
+  it("AdminDashboardView omits standalone KPI strip, shows period total inside AttendanceChartWidget without parenthetical labels, and keeps login return link", async () => {
     const parent = document.createElement("div");
     document.body.appendChild(parent);
 
     const fetcher = new StubAdminFetcher();
+    fetcher.loginResult = {
+      token: "signed.jwt.token",
+      user: { username: "maria_curadora", role: "librarian" },
+    };
     const authStore = new AdminAuthStore(new InMemoryStorage(), fetcher);
-    await authStore.login({ username: "librarian", password: "pw" });
+    await authStore.login({ username: "maria_curadora", password: "pw" });
 
     const dashboardStore = new AdminDashboardStore({
       getToken: () => authStore.getState().token,
@@ -2578,20 +2589,28 @@ describe("Admin UI Widgets & AdminController", () => {
     });
     view.mount(parent);
 
-    const kpiStrip = parent.querySelector(
-      `.${ADMIN_UI_CLASSES.KPI_STRIP}`,
-    ) as HTMLElement;
-    expect(kpiStrip).not.toBeNull();
-    const cards = kpiStrip.querySelectorAll(`.${ADMIN_UI_CLASSES.KPI_CARD}`);
-    expect(cards.length).toBe(3);
+    // No standalone KPI cards (rating/surveys already on SurveysTableWidget; period total moved into chart card)
+    expect(parent.querySelector(".cv-admin-kpi-strip")).toBeNull();
+    expect(parent.querySelector(".cv-admin-kpi-card")).toBeNull();
 
-    // StubAdminFetcher hourly values: 23 * 1 + 9 = 32 visits; averageRating = 3.7; 3 surveys
-    expect(kpiStrip.textContent).toContain(ADMIN_UI_TEXT.KPI_VISITS_PERIOD_LABEL);
-    expect(kpiStrip.textContent).toContain("32");
-    expect(kpiStrip.textContent).toContain(ADMIN_UI_TEXT.KPI_AVG_RATING_LABEL);
-    expect(kpiStrip.textContent).toContain("3.7");
-    expect(kpiStrip.textContent).toContain(ADMIN_UI_TEXT.KPI_TOTAL_SURVEYS_LABEL);
-    expect(kpiStrip.textContent).toContain("3");
+    const chartEl = view.getChartWidget()?.getElement() as HTMLElement;
+    expect(chartEl).not.toBeNull();
+    const totalBadge = chartEl.querySelector(
+      '[data-chart-metric="period-total"]',
+    ) as HTMLElement;
+    expect(totalBadge).not.toBeNull();
+    // StubAdminFetcher hourly values: 23 * 1 + 9 = 32 visits
+    expect(totalBadge.textContent).toBe("Total: 32 visitas");
+
+    for (const prefix of Object.values(ADMIN_UI_TEXT.PEAK_PREFIX_BY_RANGE)) {
+      expect(prefix).not.toMatch(/[()]/);
+    }
+
+    const headerEl = parent.querySelector(`.${ADMIN_UI_CLASSES.HEADER}`)!;
+    expect(headerEl.querySelector('[data-action="return-to-tour"]')).toBeNull();
+    expect(headerEl.querySelector(".cv-admin-user-badge")?.textContent).toBe(
+      "maria_curadora",
+    );
 
     view.unmount();
   });

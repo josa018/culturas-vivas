@@ -87,7 +87,6 @@ export interface AdminDashboardViewOptions {
   readonly audioStore?: AdminAudioStore;
   readonly usersStore?: AdminUsersStore;
   readonly onLogout: () => void;
-  readonly onReturnToTour?: () => void;
 }
 
 export class AdminDashboardView {
@@ -109,11 +108,7 @@ export class AdminDashboardView {
   private usersPanelEl: HTMLElement | null = null;
   private activeTab: AdminDashboardTab = "telemetry";
   private unsubscribeStatsToast: (() => void) | null = null;
-  private unsubscribeKpi: (() => void) | null = null;
   private unsubscribeTheme: (() => void) | null = null;
-  private kpiVisitsValueEl: HTMLElement | null = null;
-  private kpiAvgRatingValueEl: HTMLElement | null = null;
-  private kpiTotalSurveysValueEl: HTMLElement | null = null;
   private syncStatsToastFn:
     | ((error: string | null, success: string | null) => void)
     | null = null;
@@ -124,7 +119,6 @@ export class AdminDashboardView {
   private readonly audioStore: AdminAudioStore;
   private readonly usersStore: AdminUsersStore;
   private readonly onLogout: () => void;
-  private readonly onReturnToTour?: () => void;
 
   constructor(options: AdminDashboardViewOptions) {
     this.authStore = options.authStore;
@@ -149,7 +143,6 @@ export class AdminDashboardView {
         onUnauthorized: () => this.authStore.logout(),
       });
     this.onLogout = options.onLogout;
-    this.onReturnToTour = options.onReturnToTour;
   }
 
   public mount(parent: HTMLElement): void {
@@ -170,10 +163,8 @@ export class AdminDashboardView {
     const user = this.authStore.getState().user;
     this.headerWidget = new AdminHeaderWidget({
       username: user?.username ?? ADMIN_UI_TEXT.DEFAULT_HEADER_USERNAME,
-      role: user?.role ?? ADMIN_UI_TEXT.DEFAULT_HEADER_ROLE,
       themeStore: this.themeStore,
       onLogout: this.onLogout,
-      onReturnToTour: this.onReturnToTour,
     });
     this.headerWidget.mount(topBar);
 
@@ -232,13 +223,6 @@ export class AdminDashboardView {
 
       this.liveVisitorsWidget = new LiveVisitorsWidget(this.dashboardStore);
       this.liveVisitorsWidget.mount(leftStack);
-
-      const kpiStrip = this.createKpiStrip();
-      leftStack.appendChild(kpiStrip);
-      this.syncKpiStrip();
-      this.unsubscribeKpi = this.dashboardStore.subscribe(() => {
-        this.syncKpiStrip();
-      });
 
       this.chartWidget = new AttendanceChartWidget(
         this.dashboardStore,
@@ -416,13 +400,8 @@ export class AdminDashboardView {
   public unmount(): void {
     this.unsubscribeStatsToast?.();
     this.unsubscribeStatsToast = null;
-    this.unsubscribeKpi?.();
-    this.unsubscribeKpi = null;
     this.unsubscribeTheme?.();
     this.unsubscribeTheme = null;
-    this.kpiVisitsValueEl = null;
-    this.kpiAvgRatingValueEl = null;
-    this.kpiTotalSurveysValueEl = null;
     this.syncStatsToastFn = null;
     if (this.headerWidget) {
       this.headerWidget.unmount();
@@ -496,73 +475,5 @@ export class AdminDashboardView {
 
   public getMediaWidget(): MediaManagerWidget | null {
     return this.mediaWidget;
-  }
-
-  private createKpiStrip(): HTMLElement {
-    const strip = document.createElement("section");
-    strip.className = ADMIN_UI_CLASSES.KPI_STRIP;
-    strip.setAttribute("aria-label", ADMIN_UI_TEXT.TAB_TELEMETRY);
-
-    const buildCard = (
-      label: string,
-      metricKey: string,
-    ): { card: HTMLElement; valueEl: HTMLElement } => {
-      const card = document.createElement("article");
-      card.className = ADMIN_UI_CLASSES.KPI_CARD;
-      card.setAttribute("data-kpi-metric", metricKey);
-
-      const valueEl = document.createElement("strong");
-      valueEl.className = ADMIN_UI_CLASSES.KPI_VALUE;
-      valueEl.textContent = "0";
-
-      const labelEl = document.createElement("span");
-      labelEl.className = ADMIN_UI_CLASSES.KPI_LABEL;
-      labelEl.textContent = label;
-
-      card.append(valueEl, labelEl);
-      return { card, valueEl };
-    };
-
-    const visits = buildCard(
-      ADMIN_UI_TEXT.KPI_VISITS_PERIOD_LABEL,
-      "period-visits",
-    );
-    const avg = buildCard(ADMIN_UI_TEXT.KPI_AVG_RATING_LABEL, "avg-rating");
-    const surveys = buildCard(
-      ADMIN_UI_TEXT.KPI_TOTAL_SURVEYS_LABEL,
-      "total-surveys",
-    );
-
-    this.kpiVisitsValueEl = visits.valueEl;
-    this.kpiAvgRatingValueEl = avg.valueEl;
-    this.kpiTotalSurveysValueEl = surveys.valueEl;
-
-    strip.append(visits.card, avg.card, surveys.card);
-    return strip;
-  }
-
-  private syncKpiStrip(): void {
-    const state = this.dashboardStore.getState();
-    if (this.kpiVisitsValueEl) {
-      const totalVisits = state.hourlyAttendance.values.reduce(
-        (sum, count) => sum + count,
-        0,
-      );
-      this.kpiVisitsValueEl.textContent = String(totalVisits);
-    }
-    if (this.kpiAvgRatingValueEl) {
-      this.kpiAvgRatingValueEl.textContent =
-        state.averageRating > 0
-          ? `${state.averageRating.toFixed(1)} / 5`
-          : ADMIN_UI_TEXT.SURVEY_AVG_EMPTY;
-    }
-    if (this.kpiTotalSurveysValueEl) {
-      const totalSurveys = Math.max(
-        state.totalSurveys,
-        state.surveysPagination.totalItems,
-        state.surveys.length,
-      );
-      this.kpiTotalSurveysValueEl.textContent = String(totalSurveys);
-    }
   }
 }

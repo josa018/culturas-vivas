@@ -44,6 +44,7 @@ export class AttendanceChartWidget {
   private titleElement: HTMLElement | null = null;
   private subtitleElement: HTMLElement | null = null;
   private rangeButtons = new Map<ChartTimeRange, HTMLButtonElement>();
+  private totalElement: HTMLElement | null = null;
   private peakElement: HTMLElement | null = null;
   private chartInstance: Chart | null = null;
   private unsubscribe: (() => void) | null = null;
@@ -106,11 +107,20 @@ export class AttendanceChartWidget {
       rangeGroup.appendChild(btn);
     }
 
+    const badgesGroup = document.createElement("div");
+    badgesGroup.className = ADMIN_UI_CLASSES.CHART_BADGES_GROUP;
+
+    const totalBadge = document.createElement("span");
+    totalBadge.className = ADMIN_UI_CLASSES.CHART_TOTAL_BADGE;
+    totalBadge.setAttribute("data-chart-metric", "period-total");
+    this.totalElement = totalBadge;
+
     const peakBadge = document.createElement("span");
     peakBadge.className = ADMIN_UI_CLASSES.CHART_PEAK_BADGE;
     this.peakElement = peakBadge;
 
-    headerMeta.append(rangeGroup, peakBadge);
+    badgesGroup.append(totalBadge, peakBadge);
+    headerMeta.append(rangeGroup, badgesGroup);
     header.append(titleGroup, headerMeta);
 
     // Body: Chart Container + Canvas
@@ -168,6 +178,7 @@ export class AttendanceChartWidget {
     this.titleElement = null;
     this.subtitleElement = null;
     this.rangeButtons.clear();
+    this.totalElement = null;
     this.peakElement = null;
   }
 
@@ -192,6 +203,14 @@ export class AttendanceChartWidget {
       const isSelected = state.selectedRange === range;
       btn.classList.toggle(ADMIN_UI_CLASSES.CHART_RANGE_BTN_ACTIVE, isSelected);
       btn.setAttribute("aria-pressed", String(isSelected));
+    }
+
+    if (this.totalElement) {
+      const totalVisits = state.hourlyAttendance.values.reduce(
+        (sum, count) => sum + count,
+        0,
+      );
+      this.totalElement.textContent = `${ADMIN_UI_TEXT.CHART_TOTAL_PREFIX}${totalVisits}${ADMIN_UI_TEXT.PEAK_LABEL_SUFFIX}`;
     }
 
     if (this.peakElement) {
