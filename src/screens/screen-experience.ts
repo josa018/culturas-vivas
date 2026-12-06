@@ -1,8 +1,9 @@
 import { ScreenId, NavigationAction } from "../navigation/index";
 import { ViewMode } from "../navigation/types";
 import type { ScreenView, NavigationDispatcher } from "./base-screen";
-import { UI_CLASSES, UI_TEXT } from "./constants";
+import { CULTURAL_ASSETS, UI_CLASSES, UI_TEXT } from "./constants";
 import { createPerformanceSwitchRow } from "./performance-switch";
+import { LandscapeOrientationController } from "./landscape-orientation-controller";
 import { ExhibitRoomBuilder } from "../experience/room-builder";
 import { RoomTransitionStateMachine } from "../experience/room-transition-state-machine";
 import { RoomId, RoomTransitionState } from "../experience/types";
@@ -156,9 +157,12 @@ export class ExperienceScreenView implements ScreenView {
   private settingsMasterBtnEl: HTMLButtonElement | null = null;
   private perfConfirmModalEl: HTMLElement | null = null;
   private perfConfirmTitleEl: HTMLElement | null = null;
+  private portraitGuardEl: HTMLElement | null = null;
   private pendingPerfMode: PerformanceMode | null = null;
   private unsubscribeAudioPrefs: (() => void) | null = null;
   private unsubscribePerfPrefs: (() => void) | null = null;
+  private unsubscribeOrientation: (() => void) | null = null;
+  private readonly orientationController: LandscapeOrientationController;
   private perfTransitionEpoch = 0;
 
   constructor(
@@ -172,6 +176,7 @@ export class ExperienceScreenView implements ScreenView {
     videoController?: ExperienceVideoControllerPort,
     reticlePreferencesStore?: ReticlePreferencesStore,
     performancePreferencesStore?: PerformancePreferencesStore,
+    orientationController?: LandscapeOrientationController,
   ) {
     this.dispatch = dispatch;
     this.viewMode = viewMode;
@@ -187,6 +192,8 @@ export class ExperienceScreenView implements ScreenView {
       performancePreferencesStore ?? getSharedPerformancePreferencesStore();
     this.audioEngine = audioEngine ?? getSharedAudioEngine();
     this.videoController = videoController ?? getSharedVideoController();
+    this.orientationController =
+      orientationController ?? new LandscapeOrientationController();
   }
 
   public getTransitionStateMachine(): RoomTransitionStateMachine {
@@ -200,6 +207,11 @@ export class ExperienceScreenView implements ScreenView {
       typeof document !== "undefined" &&
       this.container?.classList.contains(UI_CLASSES.SCREEN_ACTIVE)
     ) {
+      if (this.viewMode === ViewMode.TOUCH_2D) {
+        void this.orientationController.activate2D();
+      } else {
+        void this.orientationController.deactivate();
+      }
       const scene = document.querySelector<AFrameSceneElement>("a-scene");
       if (scene) {
         this.synchronizeSpatialHud(scene);
@@ -289,16 +301,79 @@ export class ExperienceScreenView implements ScreenView {
 
     const settingsModal = this.buildSettingsModal();
     const perfConfirmModal = this.buildPerfConfirmModal();
-    hudOverlay.append(topBar, settingsModal, perfConfirmModal);
+    const portraitGuard = this.buildPortraitGuard();
+    hudOverlay.append(topBar, settingsModal, perfConfirmModal, portraitGuard);
 
     parent.appendChild(hudOverlay);
     this.container = hudOverlay;
     this.topBarEl = topBar;
+    this.portraitGuardEl = portraitGuard;
+    this.unsubscribeOrientation = this.orientationController.subscribe(
+      (snapshot, previousGuardVisible) => {
+        if (this.portraitGuardEl) {
+          this.portraitGuardEl.hidden = !snapshot.shouldShowPortraitGuard;
+        }
+        if (
+          previousGuardVisible &&
+          !snapshot.shouldShowPortraitGuard &&
+          snapshot.active &&
+          typeof document !== "undefined"
+        ) {
+          const scene = document.querySelector<AFrameSceneElement>("a-scene");
+          if (scene && typeof scene.resize === "function") {
+            scene.resize();
+          }
+        }
+      },
+    );
     this.synchronizeDomHud();
     this.setupSceneListeners();
   }
 
+  private buildPortraitGuard(): HTMLElement {
+    const backdrop = document.createElement("div");
+    backdrop.className = UI_CLASSES.PORTRAIT_GUARD_BACKDROP;
+    backdrop.setAttribute("data-portrait-guard", "true");
+    backdrop.setAttribute("role", "alertdialog");
+    backdrop.setAttribute("aria-modal", "true");
+    backdrop.hidden = true;
+
+    const card = document.createElement("div");
+    card.className = `${UI_CLASSES.NIERIKA_DIALOG} ${UI_CLASSES.PORTRAIT_GUARD_CARD}`;
+
+    const icon = document.createElement("img");
+    icon.className = UI_CLASSES.PORTRAIT_GUARD_ICON;
+    icon.src = CULTURAL_ASSETS.PORTRAIT_ROTATE_ICON;
+    icon.alt = UI_TEXT.PORTRAIT_GUARD_ICON_ALT;
+
+    const title = document.createElement("h2");
+    title.className = `cv-title ${UI_CLASSES.PORTRAIT_GUARD_TITLE}`;
+    title.textContent = UI_TEXT.PORTRAIT_GUARD_TITLE;
+
+    const desc = document.createElement("p");
+    desc.className = `cv-description ${UI_CLASSES.PORTRAIT_GUARD_DESC}`;
+    desc.textContent = UI_TEXT.PORTRAIT_GUARD_DESC;
+
+    const exitBtn = document.createElement("button");
+    exitBtn.type = "button";
+    exitBtn.className = `${UI_CLASSES.BUTTON_OUTLINE} ${UI_CLASSES.PORTRAIT_GUARD_EXIT_BTN}`;
+    exitBtn.setAttribute("data-action", "portrait-guard-exit");
+    exitBtn.textContent = UI_TEXT.PORTRAIT_GUARD_EXIT_BTN;
+    exitBtn.addEventListener("click", (event) => {
+      event.stopPropagation();
+      this.dispatch(NavigationAction.REQUEST_EXIT);
+    });
+
+    card.append(icon, title, desc, exitBtn);
+    backdrop.appendChild(card);
+    return backdrop;
+  }
+
   public unmount(): void {
+    this.unsubscribeOrientation?.();
+    this.unsubscribeOrientation = null;
+    void this.orientationController.deactivate();
+    this.portraitGuardEl = null;
     this.teardownSceneListeners();
     this.teardownSettingsModal();
     this.hasVisitedLobby = false;
@@ -321,6 +396,11 @@ export class ExperienceScreenView implements ScreenView {
       ExhibitRoomBuilder.getActiveRoomId() ?? DEFAULT_ROOM_ID;
     this.synchronizeRoomPresentation(activeRoomId);
     this.synchronizeDomHud();
+    if (this.viewMode === ViewMode.TOUCH_2D) {
+      void this.orientationController.activate2D();
+    } else {
+      void this.orientationController.deactivate();
+    }
     this.setupSceneListeners();
     this.toggleSceneLifecycle(true);
     if (this.audioEngine === getSharedAudioEngine()) {
@@ -340,6 +420,7 @@ export class ExperienceScreenView implements ScreenView {
 
   public retainBackground(): void {
     this.closeSettingsModal();
+    void this.orientationController.deactivate();
     this.audioEngine.deactivateExperience();
     this.videoController.pauseIfPlaying();
     if (this.container) {
@@ -374,6 +455,7 @@ export class ExperienceScreenView implements ScreenView {
       return;
     }
     this.closeSettingsModal();
+    void this.orientationController.deactivate();
     this.audioEngine.deactivateExperience();
     if (this.container) {
       this.container.classList.remove(UI_CLASSES.SCREEN_ACTIVE);
@@ -396,6 +478,7 @@ export class ExperienceScreenView implements ScreenView {
     this.perfTransitionEpoch += 1;
     this.hasActiveExperienceSession = false;
     this.closeSettingsModal();
+    void this.orientationController.deactivate();
     this.audioEngine.deactivateExperience();
     this.videoController.stopAndRelease();
     this.audioPreferencesStore.reset();

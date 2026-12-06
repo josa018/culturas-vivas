@@ -595,4 +595,10 @@ describe("Task 4.1: Client Permissions, AdminUsersStore, & UsersManagerWidget", 
       vi.useRealTimers();
     }
   });
+
+  it("ADMIN_UI_TEXT.USERS_SECTION_TITLE uses corrected Spanish grammar", () => {
+    expect(ADMIN_UI_TEXT.USERS_SECTION_TITLE).toBe(
+      "Usuarios del panel de administración",
+    );
+  });
 });

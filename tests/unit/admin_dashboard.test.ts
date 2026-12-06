@@ -717,30 +717,89 @@ describe("Admin UI Widgets & AdminController", () => {
     modal.unmount();
   });
 
-  it("AdminHeaderWidget omits return-to-tour button and triggers logout callback", () => {
+  it("AdminHeaderWidget renders operator identity badge, theme toggle, optional return-to-tour button, and logout callback", async () => {
+    const { AdminThemeStore } = await import("../../src/admin/admin-theme-store");
     const parent = document.createElement("div");
     document.body.appendChild(parent);
 
+    const themeStore = new AdminThemeStore(new InMemoryStorage(), {
+      prefersDark: () => false,
+    });
     let loggedOut = false;
+    let returnedToTour = false;
     const header = new AdminHeaderWidget({
       username: "alfredo",
       role: "librarian",
+      themeStore,
       onLogout: () => {
         loggedOut = true;
       },
-      onReturnToTour: () => {},
+      onReturnToTour: () => {
+        returnedToTour = true;
+      },
     });
 
     header.mount(parent);
     const headerEl = header.getElement()!;
-    expect(headerEl.querySelector(".cv-admin-btn-exit")).toBeNull();
-    const actions = headerEl.children[1];
-    const logoutBtn = actions.querySelector(".cv-admin-btn-logout") as HTMLElement;
+    const badgeEl = headerEl.querySelector(
+      `.${ADMIN_UI_CLASSES.HEADER_USER_BADGE}`,
+    ) as HTMLElement;
+    expect(badgeEl).not.toBeNull();
+    expect(badgeEl.textContent).toContain("alfredo");
+    expect(badgeEl.textContent).toContain("Bibliotecario");
+
+    const themeBtn = headerEl.querySelector(
+      '[data-action="toggle-admin-theme"]',
+    ) as HTMLButtonElement;
+    expect(themeBtn).not.toBeNull();
+    expect(themeStore.getTheme()).toBe("light");
+    themeBtn.click();
+    expect(themeStore.getTheme()).toBe("dark");
+
+    const exitBtn = headerEl.querySelector(".cv-admin-btn-exit") as HTMLElement;
+    expect(exitBtn).not.toBeNull();
+    exitBtn.click();
+    expect(returnedToTour).toBe(true);
+
+    const logoutBtn = headerEl.querySelector(".cv-admin-btn-logout") as HTMLElement;
     expect(logoutBtn).not.toBeNull();
     logoutBtn.click();
 
     expect(loggedOut).toBe(true);
     header.unmount();
+  });
+
+  it("AdminThemeStore resolves system preference, persists manual toggle, falls back to dark, and AdminLoginModalView renders institutional branding", async () => {
+    const { AdminThemeStore } = await import("../../src/admin/admin-theme-store");
+    const { ADMIN_THEME_CONSTANTS } = await import("../../src/admin/constants");
+
+    const storage = new InMemoryStorage();
+    const storeA = new AdminThemeStore(storage, { prefersDark: () => false });
+    expect(storeA.getTheme()).toBe("light");
+    storeA.toggleTheme();
+    expect(storeA.getTheme()).toBe("dark");
+    expect(storage.getItem(ADMIN_THEME_CONSTANTS.STORAGE_KEY)).toBe("dark");
+
+    const reloadedA = new AdminThemeStore(storage, { prefersDark: () => false });
+    expect(reloadedA.getTheme()).toBe("dark");
+
+    const storeB = new AdminThemeStore(new InMemoryStorage(), {
+      prefersDark: () => null,
+    });
+    expect(storeB.getTheme()).toBe("dark");
+
+    const parent = document.createElement("div");
+    document.body.appendChild(parent);
+    const authStore = new AdminAuthStore(new InMemoryStorage(), new StubAdminFetcher());
+    const modal = new AdminLoginModalView({ authStore, themeStore: storeA });
+    modal.mount(parent);
+    const modalEl = modal.getElement()!;
+    expect(modalEl.getAttribute("data-admin-theme")).toBe("dark");
+    expect(modalEl.querySelector("img")).not.toBeNull();
+    expect(modalEl.textContent).toContain("Solón Argüello");
+    storeA.toggleTheme();
+    expect(modalEl.getAttribute("data-admin-theme")).toBe("light");
+    modal.unmount();
   });
 
   it("AdminController suppresses 3D canvas and toggles polling across login/logout/destroy", async () => {
@@ -1472,14 +1531,17 @@ describe("Admin UI Widgets & AdminController", () => {
       `.${ADMIN_UI_CLASSES.TELEMETRY_STACK}`,
     );
     expect(telemetryStack).not.toBeNull();
-    expect(telemetryStack?.children).toHaveLength(2);
+    expect(telemetryStack?.children).toHaveLength(3);
     expect(
       telemetryStack?.children[0]?.contains(
         dashboardView.getLiveVisitorsWidget()?.getElement() ?? null,
       ),
     ).toBe(true);
     expect(
-      telemetryStack?.children[1]?.contains(
+      telemetryStack?.children[1]?.classList.contains(ADMIN_UI_CLASSES.KPI_STRIP),
+    ).toBe(true);
+    expect(
+      telemetryStack?.children[2]?.contains(
         dashboardView.getChartWidget()?.getElement() ?? null,
       ),
     ).toBe(true);
@@ -2405,5 +2467,132 @@ describe("Admin UI Widgets & AdminController", () => {
     expect(mediaStore.getState().error).toBeNull();
 
     widget.unmount();
+  });
+
+  it("AttendanceChartWidget uses mineral ADMIN_CHART_THEME_TOKENS and updates Chart.js colors when AdminThemeStore toggles", async () => {
+    const { AdminThemeStore } = await import("../../src/admin/admin-theme-store");
+    const { ADMIN_CHART_THEME_TOKENS } = await import("../../src/admin/constants");
+
+    const parent = document.createElement("div");
+    document.body.appendChild(parent);
+
+    const fetcher = new StubAdminFetcher();
+    const dashboardStore = new AdminDashboardStore({
+      getToken: () => "jwt",
+      fetcher,
+      onUnauthorized: vi.fn(),
+    });
+    const themeStore = new AdminThemeStore(new InMemoryStorage(), {
+      prefersDark: () => false,
+    });
+
+    const widget = new AttendanceChartWidget(dashboardStore, themeStore);
+    widget.mount(parent);
+
+    const chart = widget.getChartInstance() as unknown as {
+      data: {
+        datasets: Array<{
+          backgroundColor?: string;
+          hoverBackgroundColor?: string;
+        }>;
+      };
+      options: {
+        plugins?: {
+          tooltip?: {
+            backgroundColor?: string;
+            titleColor?: string;
+            bodyColor?: string;
+          };
+        };
+        scales?: {
+          x?: { title?: { color?: string }; ticks?: { color?: string } };
+          y?: {
+            grid?: { color?: string };
+            title?: { color?: string };
+            ticks?: { color?: string };
+          };
+        };
+      };
+      update: ReturnType<typeof vi.fn>;
+    };
+
+    expect(chart).not.toBeNull();
+    expect(chart.data.datasets[0].backgroundColor).toBe(
+      ADMIN_CHART_THEME_TOKENS.light.BAR_BG_COLOR,
+    );
+    expect(chart.data.datasets[0].hoverBackgroundColor).toBe(
+      ADMIN_CHART_THEME_TOKENS.light.BAR_HOVER_COLOR,
+    );
+    expect(JSON.stringify(chart.data)).not.toMatch(/d0bcff|208,\s*188,\s*255/i);
+    expect(chart.options.scales?.y?.grid?.color).toBe(
+      ADMIN_CHART_THEME_TOKENS.light.GRID_COLOR,
+    );
+    expect(chart.options.scales?.y?.ticks?.color).toBe(
+      ADMIN_CHART_THEME_TOKENS.light.TICK_COLOR,
+    );
+    expect(chart.options.plugins?.tooltip?.backgroundColor).toBe(
+      ADMIN_CHART_THEME_TOKENS.light.TOOLTIP_BG,
+    );
+
+    themeStore.toggleTheme();
+    expect(themeStore.getTheme()).toBe("dark");
+    expect(chart.data.datasets[0].backgroundColor).toBe(
+      ADMIN_CHART_THEME_TOKENS.dark.BAR_BG_COLOR,
+    );
+    expect(chart.data.datasets[0].hoverBackgroundColor).toBe(
+      ADMIN_CHART_THEME_TOKENS.dark.BAR_HOVER_COLOR,
+    );
+    expect(chart.options.scales?.y?.grid?.color).toBe(
+      ADMIN_CHART_THEME_TOKENS.dark.GRID_COLOR,
+    );
+    expect(chart.options.scales?.x?.title?.color).toBe(
+      ADMIN_CHART_THEME_TOKENS.dark.AXIS_TITLE_COLOR,
+    );
+    expect(chart.options.plugins?.tooltip?.backgroundColor).toBe(
+      ADMIN_CHART_THEME_TOKENS.dark.TOOLTIP_BG,
+    );
+    expect(chart.update).toHaveBeenCalled();
+
+    widget.unmount();
+  });
+
+  it("AdminDashboardView Telemetry tab renders the 3-metric KPI summary strip from AdminDashboardStore", async () => {
+    const parent = document.createElement("div");
+    document.body.appendChild(parent);
+
+    const fetcher = new StubAdminFetcher();
+    const authStore = new AdminAuthStore(new InMemoryStorage(), fetcher);
+    await authStore.login({ username: "librarian", password: "pw" });
+
+    const dashboardStore = new AdminDashboardStore({
+      getToken: () => authStore.getState().token,
+      fetcher,
+      onUnauthorized: vi.fn(),
+    });
+    await dashboardStore.fetchStats();
+
+    const view = new AdminDashboardView({
+      authStore,
+      dashboardStore,
+      onLogout: vi.fn(),
+    });
+    view.mount(parent);
+
+    const kpiStrip = parent.querySelector(
+      `.${ADMIN_UI_CLASSES.KPI_STRIP}`,
+    ) as HTMLElement;
+    expect(kpiStrip).not.toBeNull();
+    const cards = kpiStrip.querySelectorAll(`.${ADMIN_UI_CLASSES.KPI_CARD}`);
+    expect(cards.length).toBe(3);
+
+    // StubAdminFetcher hourly values: 23 * 1 + 9 = 32 visits; averageRating = 3.7; 3 surveys
+    expect(kpiStrip.textContent).toContain(ADMIN_UI_TEXT.KPI_VISITS_PERIOD_LABEL);
+    expect(kpiStrip.textContent).toContain("32");
+    expect(kpiStrip.textContent).toContain(ADMIN_UI_TEXT.KPI_AVG_RATING_LABEL);
+    expect(kpiStrip.textContent).toContain("3.7");
+    expect(kpiStrip.textContent).toContain(ADMIN_UI_TEXT.KPI_TOTAL_SURVEYS_LABEL);
+    expect(kpiStrip.textContent).toContain("3");
+
+    view.unmount();
   });
 });

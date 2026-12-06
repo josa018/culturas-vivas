@@ -1,0 +1,17 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 280 120" width="280" height="120" fill="none">
+  <!-- VR Visor Tray Outline -->
+  <rect x="26" y="18" width="228" height="84" rx="16" fill="#141923" stroke="#E5A933" stroke-width="2.2" />
+  <!-- Left & Right Lens Guides -->
+  <circle cx="96" cy="60" r="24" fill="#0B0F17" stroke="rgba(243,238,228,0.22)" stroke-width="1.6" />
+  <circle cx="184" cy="60" r="24" fill="#0B0F17" stroke="rgba(243,238,228,0.22)" stroke-width="1.6" />
+  <!-- Horizontal Smartphone Positioned Inside Visor -->
+  <rect x="52" y="28" width="176" height="64" rx="10" fill="rgba(29,168,157,0.10)" stroke="#1DA89D" stroke-width="2" stroke-dasharray="6 4" />
+  <!-- Bottom Center White Alignment Line -->
+  <line x1="140" y1="62" x2="140" y2="92" stroke="#F3EEE4" stroke-width="3.5" stroke-linecap="round" />
+  <circle cx="140" cy="62" r="4" fill="#E5A933" />
+  <!-- Nose Bridge Cutout -->
+  <path d="M126 102 L140 88 L154 102" fill="#0B0F17" stroke="#E5A933" stroke-width="2.2" stroke-linejoin="round" />
+  <!-- Alignment Callout Arrows -->
+  <path d="M120 96 L132 96" stroke="#1DA89D" stroke-width="2" stroke-linecap="round" />
+  <path d="M148 96 L160 96" stroke="#1DA89D" stroke-width="2" stroke-linecap="round" />
+</svg>

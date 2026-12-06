@@ -141,15 +141,27 @@ describe("Full Flow Traversal Benchmark (DoD < 15s)", () => {
     expect(submitSurveyBtn).toBeTruthy();
     submitSurveyBtn.click();
 
+    const finishSurveyBtn = surveyEl.querySelector(
+      '[data-action="survey-finish"]',
+    ) as HTMLElement;
+    expect(finishSurveyBtn).toBeTruthy();
+    finishSurveyBtn.click();
+
     // Returned to Welcome Screen
     expect(welcomeEl.classList.contains("cv-screen--active")).toBe(true);
 
-    // Traversal 2: 2D Mode Path
+    // Traversal 2: 2D Mode Path (via 2D preparation tutorial)
     const touch2dBtn = welcomeEl.querySelector(
       '[data-action="2d"]',
     ) as HTMLElement;
     expect(touch2dBtn).toBeTruthy();
     touch2dBtn.click();
+    expect(tutorialEl.classList.contains("cv-screen--active")).toBe(true);
+    const start2dBtn = tutorialEl.querySelector(
+      '[data-action="confirm-insertion"]',
+    ) as HTMLElement;
+    expect(start2dBtn).toBeTruthy();
+    start2dBtn.click();
     expect(experienceEl.classList.contains("cv-screen--active")).toBe(true);
     expect(mockScene.style.display).toBe("block");
     const roomGroup2D = mockScene.querySelector(

@@ -8,6 +8,27 @@ import {
   type PerformancePreferencesStore,
 } from "../experience/performance-preferences-store";
 
+const SVG_NS = "http://www.w3.org/2000/svg";
+
+function createChevronRightSvg(): SVGSVGElement {
+  const svg = document.createElementNS(SVG_NS, "svg");
+  svg.setAttribute("viewBox", "0 0 24 24");
+  svg.setAttribute("width", "20");
+  svg.setAttribute("height", "20");
+  svg.setAttribute("fill", "none");
+  svg.setAttribute("stroke", "currentColor");
+  svg.setAttribute("stroke-width", "2");
+  svg.setAttribute("stroke-linecap", "round");
+  svg.setAttribute("stroke-linejoin", "round");
+  svg.setAttribute("aria-hidden", "true");
+  svg.setAttribute("class", "cv-mode-card__chevron");
+
+  const path = document.createElementNS(SVG_NS, "path");
+  path.setAttribute("d", "M9 6l6 6-6 6");
+  svg.appendChild(path);
+  return svg;
+}
+
 export class WelcomeScreenView implements ScreenView {
   public readonly id = ScreenId.WELCOME;
   private container: HTMLElement | null = null;
@@ -63,20 +84,25 @@ export class WelcomeScreenView implements ScreenView {
     const vrInfo = document.createElement("div");
     vrInfo.className = "cv-mode-card__info";
 
-    const vrBadge = document.createElement("span");
-    vrBadge.className = "cv-mode-card__badge";
-    vrBadge.textContent = UI_TEXT.WELCOME_VR_BADGE;
+    const vrTitleRow = document.createElement("div");
+    vrTitleRow.className = "cv-mode-card__title-row";
 
     const vrTitle = document.createElement("span");
     vrTitle.className = "cv-mode-card__title";
     vrTitle.textContent = UI_TEXT.WELCOME_BTN_VR;
 
+    const vrBadge = document.createElement("span");
+    vrBadge.className = "cv-mode-card__badge";
+    vrBadge.textContent = UI_TEXT.WELCOME_VR_BADGE;
+
+    vrTitleRow.append(vrTitle, vrBadge);
+
     const vrDesc = document.createElement("span");
     vrDesc.className = "cv-mode-card__desc";
     vrDesc.textContent = UI_TEXT.WELCOME_VR_DESC;
 
-    vrInfo.append(vrBadge, vrTitle, vrDesc);
-    vrButton.append(vrIconBox, vrInfo);
+    vrInfo.append(vrTitleRow, vrDesc);
+    vrButton.append(vrIconBox, vrInfo, createChevronRightSvg());
 
     vrButton.addEventListener("click", (event) => {
       event.stopPropagation();
@@ -109,7 +135,7 @@ export class WelcomeScreenView implements ScreenView {
     touchDesc.textContent = UI_TEXT.WELCOME_TOUCH_DESC;
 
     touchInfo.append(touchTitle, touchDesc);
-    touchButton.append(touchIconBox, touchInfo);
+    touchButton.append(touchIconBox, touchInfo, createChevronRightSvg());
 
     touchButton.addEventListener("click", (event) => {
       event.stopPropagation();

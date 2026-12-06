@@ -1,6 +1,6 @@
-import { ScreenId, NavigationAction } from "../navigation/index";
+import { ScreenId, NavigationAction, ViewMode } from "../navigation/index";
 import type { ScreenView, NavigationDispatcher } from "./base-screen";
-import { UI_CLASSES, UI_TEXT } from "./constants";
+import { CULTURAL_ASSETS, UI_CLASSES, UI_TEXT } from "./constants";
 import {
   getSharedVideoController,
   type SharedVideoController,
@@ -60,6 +60,10 @@ export class TutorialScreenView implements ScreenView {
   >;
   private soundOffBtnEl: HTMLButtonElement | null = null;
   private soundOnBtnEl: HTMLButtonElement | null = null;
+  private titleEl: HTMLHeadingElement | null = null;
+  private illustrationImgEl: HTMLImageElement | null = null;
+  private stepsListEl: HTMLOListElement | null = null;
+  private viewMode: string = ViewMode.VR;
 
   constructor(
     dispatch: NavigationDispatcher,
@@ -82,7 +86,7 @@ export class TutorialScreenView implements ScreenView {
     element.setAttribute("data-screen-id", this.id);
 
     const card = document.createElement("div");
-    card.className = "cv-tutorial-card";
+    card.className = `${UI_CLASSES.NIERIKA_CARD} cv-tutorial-card`;
 
     const header = document.createElement("div");
     header.className = UI_CLASSES.TUTORIAL_HEADER;
@@ -100,37 +104,23 @@ export class TutorialScreenView implements ScreenView {
 
     const title = document.createElement("h2");
     title.className = "cv-title";
-    title.textContent = UI_TEXT.TUTORIAL_TITLE;
+    this.titleEl = title;
 
     header.append(backButton, title);
 
     const illustration = document.createElement("div");
     illustration.className = "cv-guide-illustration";
-    illustration.setAttribute("aria-hidden", "true");
 
-    const phone = document.createElement("div");
-    phone.className = "cv-phone-silhouette";
-
-    const notch = document.createElement("span");
-    notch.className = "cv-center-notch";
-    phone.appendChild(notch);
-    illustration.appendChild(phone);
+    const illustrationImg = document.createElement("img");
+    illustrationImg.className = "cv-guide-illustration__img";
+    illustrationImg.decoding = "async";
+    this.illustrationImgEl = illustrationImg;
+    illustration.appendChild(illustrationImg);
 
     const list = document.createElement("ol");
     list.className = "cv-instructions-list";
-
-    const steps = [
-      UI_TEXT.TUTORIAL_STEP_1,
-      UI_TEXT.TUTORIAL_STEP_2,
-      UI_TEXT.TUTORIAL_STEP_3,
-      UI_TEXT.TUTORIAL_STEP_4,
-    ];
-
-    for (const stepText of steps) {
-      const item = document.createElement("li");
-      item.textContent = stepText;
-      list.appendChild(item);
-    }
+    this.stepsListEl = list;
+    this.syncModeContent();
 
     const soundSection = document.createElement("div");
     soundSection.className = UI_CLASSES.TUTORIAL_SOUND_SECTION;
@@ -200,9 +190,17 @@ export class TutorialScreenView implements ScreenView {
     this.container = element;
   }
 
+  public setViewMode(viewMode: string): void {
+    this.viewMode = viewMode;
+    this.syncModeContent();
+  }
+
   public unmount(): void {
     this.soundOffBtnEl = null;
     this.soundOnBtnEl = null;
+    this.titleEl = null;
+    this.illustrationImgEl = null;
+    this.stepsListEl = null;
     if (this.container) {
       this.container.remove();
       this.container = null;
@@ -210,10 +208,48 @@ export class TutorialScreenView implements ScreenView {
   }
 
   public show(): void {
+    this.syncModeContent();
     this.syncSoundSelector();
     if (this.container) {
       this.container.classList.add(UI_CLASSES.SCREEN_ACTIVE);
       this.container.classList.remove(UI_CLASSES.SCREEN_HIDDEN);
+    }
+  }
+
+  private syncModeContent(): void {
+    const isTouch = this.viewMode === ViewMode.TOUCH_2D;
+    if (this.titleEl) {
+      this.titleEl.textContent = isTouch
+        ? UI_TEXT.TUTORIAL_2D_TITLE
+        : UI_TEXT.TUTORIAL_TITLE;
+    }
+    if (this.illustrationImgEl) {
+      this.illustrationImgEl.src = isTouch
+        ? CULTURAL_ASSETS.TUTORIAL_TOUCH_ICON
+        : CULTURAL_ASSETS.TUTORIAL_VR_ICON;
+      this.illustrationImgEl.alt = isTouch
+        ? UI_TEXT.TUTORIAL_ILLUSTRATION_2D_ALT
+        : UI_TEXT.TUTORIAL_ILLUSTRATION_VR_ALT;
+    }
+    if (this.stepsListEl) {
+      const steps = isTouch
+        ? [UI_TEXT.TUTORIAL_2D_STEP_1]
+        : [
+            UI_TEXT.TUTORIAL_STEP_1,
+            UI_TEXT.TUTORIAL_STEP_2,
+            UI_TEXT.TUTORIAL_STEP_3,
+            UI_TEXT.TUTORIAL_STEP_4,
+          ];
+      this.stepsListEl.classList.toggle(
+        "cv-instructions-list--single",
+        steps.length === 1,
+      );
+      this.stepsListEl.replaceChildren();
+      for (const stepText of steps) {
+        const item = document.createElement("li");
+        item.textContent = stepText;
+        this.stepsListEl.appendChild(item);
+      }
     }
   }
 

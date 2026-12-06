@@ -19,7 +19,7 @@ const TRANSITIONS: TransitionMap = {
   },
   [ScreenId.WELCOME]: {
     [NavigationAction.SELECT_VR]: ScreenId.TUTORIAL,
-    [NavigationAction.SELECT_2D]: ScreenId.EXPERIENCE_3D,
+    [NavigationAction.SELECT_2D]: ScreenId.TUTORIAL,
   },
   [ScreenId.TUTORIAL]: {
     [NavigationAction.CONFIRM_INSERTION]: ScreenId.EXPERIENCE_3D,

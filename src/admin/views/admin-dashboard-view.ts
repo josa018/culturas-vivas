@@ -1,6 +1,7 @@
 import { AdminAuthStore } from "../admin-auth-store";
 import { AdminAudioStore } from "../audio-store";
 import { AdminDashboardStore } from "../admin-dashboard-store";
+import { AdminThemeStore } from "../admin-theme-store";
 import { ADMIN_UI_CLASSES, ADMIN_UI_TEXT } from "../constants";
 import { AdminMediaStore } from "../media-store";
 import { AdminUsersStore } from "../users-store";
@@ -81,6 +82,7 @@ function createTabIconSvg(tab: AdminDashboardTab): SVGSVGElement {
 export interface AdminDashboardViewOptions {
   readonly authStore: AdminAuthStore;
   readonly dashboardStore: AdminDashboardStore;
+  readonly themeStore?: AdminThemeStore;
   readonly mediaStore?: AdminMediaStore;
   readonly audioStore?: AdminAudioStore;
   readonly usersStore?: AdminUsersStore;
@@ -107,11 +109,17 @@ export class AdminDashboardView {
   private usersPanelEl: HTMLElement | null = null;
   private activeTab: AdminDashboardTab = "telemetry";
   private unsubscribeStatsToast: (() => void) | null = null;
+  private unsubscribeKpi: (() => void) | null = null;
+  private unsubscribeTheme: (() => void) | null = null;
+  private kpiVisitsValueEl: HTMLElement | null = null;
+  private kpiAvgRatingValueEl: HTMLElement | null = null;
+  private kpiTotalSurveysValueEl: HTMLElement | null = null;
   private syncStatsToastFn:
     | ((error: string | null, success: string | null) => void)
     | null = null;
   private readonly authStore: AdminAuthStore;
   private readonly dashboardStore: AdminDashboardStore;
+  private readonly themeStore: AdminThemeStore;
   private readonly mediaStore: AdminMediaStore;
   private readonly audioStore: AdminAudioStore;
   private readonly usersStore: AdminUsersStore;
@@ -121,6 +129,7 @@ export class AdminDashboardView {
   constructor(options: AdminDashboardViewOptions) {
     this.authStore = options.authStore;
     this.dashboardStore = options.dashboardStore;
+    this.themeStore = options.themeStore ?? new AdminThemeStore();
     this.mediaStore =
       options.mediaStore ??
       new AdminMediaStore({
@@ -150,6 +159,10 @@ export class AdminDashboardView {
 
     const wrapper = document.createElement("main");
     wrapper.className = ADMIN_UI_CLASSES.DASHBOARD_CONTAINER;
+    wrapper.setAttribute("data-admin-theme", this.themeStore.getTheme());
+    this.unsubscribeTheme = this.themeStore.subscribe((nextTheme) => {
+      wrapper.setAttribute("data-admin-theme", nextTheme);
+    });
 
     const topBar = document.createElement("div");
     topBar.className = ADMIN_UI_CLASSES.TOP_BAR;
@@ -158,6 +171,7 @@ export class AdminDashboardView {
     this.headerWidget = new AdminHeaderWidget({
       username: user?.username ?? ADMIN_UI_TEXT.DEFAULT_HEADER_USERNAME,
       role: user?.role ?? ADMIN_UI_TEXT.DEFAULT_HEADER_ROLE,
+      themeStore: this.themeStore,
       onLogout: this.onLogout,
       onReturnToTour: this.onReturnToTour,
     });
@@ -219,7 +233,17 @@ export class AdminDashboardView {
       this.liveVisitorsWidget = new LiveVisitorsWidget(this.dashboardStore);
       this.liveVisitorsWidget.mount(leftStack);
 
-      this.chartWidget = new AttendanceChartWidget(this.dashboardStore);
+      const kpiStrip = this.createKpiStrip();
+      leftStack.appendChild(kpiStrip);
+      this.syncKpiStrip();
+      this.unsubscribeKpi = this.dashboardStore.subscribe(() => {
+        this.syncKpiStrip();
+      });
+
+      this.chartWidget = new AttendanceChartWidget(
+        this.dashboardStore,
+        this.themeStore,
+      );
       this.chartWidget.mount(leftStack);
 
       grid.appendChild(leftStack);
@@ -392,6 +416,13 @@ export class AdminDashboardView {
   public unmount(): void {
     this.unsubscribeStatsToast?.();
     this.unsubscribeStatsToast = null;
+    this.unsubscribeKpi?.();
+    this.unsubscribeKpi = null;
+    this.unsubscribeTheme?.();
+    this.unsubscribeTheme = null;
+    this.kpiVisitsValueEl = null;
+    this.kpiAvgRatingValueEl = null;
+    this.kpiTotalSurveysValueEl = null;
     this.syncStatsToastFn = null;
     if (this.headerWidget) {
       this.headerWidget.unmount();
@@ -465,5 +496,73 @@ export class AdminDashboardView {
 
   public getMediaWidget(): MediaManagerWidget | null {
     return this.mediaWidget;
+  }
+
+  private createKpiStrip(): HTMLElement {
+    const strip = document.createElement("section");
+    strip.className = ADMIN_UI_CLASSES.KPI_STRIP;
+    strip.setAttribute("aria-label", ADMIN_UI_TEXT.TAB_TELEMETRY);
+
+    const buildCard = (
+      label: string,
+      metricKey: string,
+    ): { card: HTMLElement; valueEl: HTMLElement } => {
+      const card = document.createElement("article");
+      card.className = ADMIN_UI_CLASSES.KPI_CARD;
+      card.setAttribute("data-kpi-metric", metricKey);
+
+      const valueEl = document.createElement("strong");
+      valueEl.className = ADMIN_UI_CLASSES.KPI_VALUE;
+      valueEl.textContent = "0";
+
+      const labelEl = document.createElement("span");
+      labelEl.className = ADMIN_UI_CLASSES.KPI_LABEL;
+      labelEl.textContent = label;
+
+      card.append(valueEl, labelEl);
+      return { card, valueEl };
+    };
+
+    const visits = buildCard(
+      ADMIN_UI_TEXT.KPI_VISITS_PERIOD_LABEL,
+      "period-visits",
+    );
+    const avg = buildCard(ADMIN_UI_TEXT.KPI_AVG_RATING_LABEL, "avg-rating");
+    const surveys = buildCard(
+      ADMIN_UI_TEXT.KPI_TOTAL_SURVEYS_LABEL,
+      "total-surveys",
+    );
+
+    this.kpiVisitsValueEl = visits.valueEl;
+    this.kpiAvgRatingValueEl = avg.valueEl;
+    this.kpiTotalSurveysValueEl = surveys.valueEl;
+
+    strip.append(visits.card, avg.card, surveys.card);
+    return strip;
+  }
+
+  private syncKpiStrip(): void {
+    const state = this.dashboardStore.getState();
+    if (this.kpiVisitsValueEl) {
+      const totalVisits = state.hourlyAttendance.values.reduce(
+        (sum, count) => sum + count,
+        0,
+      );
+      this.kpiVisitsValueEl.textContent = String(totalVisits);
+    }
+    if (this.kpiAvgRatingValueEl) {
+      this.kpiAvgRatingValueEl.textContent =
+        state.averageRating > 0
+          ? `${state.averageRating.toFixed(1)} / 5`
+          : ADMIN_UI_TEXT.SURVEY_AVG_EMPTY;
+    }
+    if (this.kpiTotalSurveysValueEl) {
+      const totalSurveys = Math.max(
+        state.totalSurveys,
+        state.surveysPagination.totalItems,
+        state.surveys.length,
+      );
+      this.kpiTotalSurveysValueEl.textContent = String(totalSurveys);
+    }
   }
 }
