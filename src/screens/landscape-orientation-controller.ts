@@ -1,6 +1,8 @@
 export interface ViewportOrientationState {
   readonly isPortrait: boolean;
   readonly isTouchViewport: boolean;
+  readonly width?: number;
+  readonly height?: number;
 }
 
 export interface LandscapeGuardSnapshot extends ViewportOrientationState {
@@ -116,10 +118,10 @@ function readBrowserViewportState(): ViewportOrientationState {
   const isTouchViewport =
     isCoarsePointer ||
     (width > 0 && Math.min(width, height) <= TOUCH_VIEWPORT_MAX_WIDTH_PX);
-  return { isPortrait, isTouchViewport };
+  return { isPortrait, isTouchViewport, width, height };
 }
 
-function createBrowserViewportSource(): ViewportOrientationSource {
+export function createBrowserViewportSource(): ViewportOrientationSource {
   return {
     getState: readBrowserViewportState,
     subscribe(listener: (state: ViewportOrientationState) => void): () => void {
@@ -131,9 +133,17 @@ function createBrowserViewportSource(): ViewportOrientationSource {
       };
       window.addEventListener("resize", handleChange);
       window.addEventListener("orientationchange", handleChange);
+      if (typeof document !== "undefined") {
+        document.addEventListener("fullscreenchange", handleChange);
+        document.addEventListener("webkitfullscreenchange", handleChange);
+      }
       return () => {
         window.removeEventListener("resize", handleChange);
         window.removeEventListener("orientationchange", handleChange);
+        if (typeof document !== "undefined") {
+          document.removeEventListener("fullscreenchange", handleChange);
+          document.removeEventListener("webkitfullscreenchange", handleChange);
+        }
       };
     },
   };

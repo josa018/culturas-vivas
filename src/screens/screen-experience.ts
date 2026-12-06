@@ -3,7 +3,11 @@ import { ViewMode } from "../navigation/types";
 import type { ScreenView, NavigationDispatcher } from "./base-screen";
 import { CULTURAL_ASSETS, UI_CLASSES, UI_TEXT } from "./constants";
 import { createPerformanceSwitchRow } from "./performance-switch";
-import { LandscapeOrientationController } from "./landscape-orientation-controller";
+import {
+  LandscapeOrientationController,
+  type LandscapeGuardSnapshot,
+} from "./landscape-orientation-controller";
+import { computeAdaptiveCameraFovDeg } from "../experience/camera-fov";
 import { ExhibitRoomBuilder } from "../experience/room-builder";
 import { RoomTransitionStateMachine } from "../experience/room-transition-state-machine";
 import { RoomId, RoomTransitionState } from "../experience/types";
@@ -113,8 +117,15 @@ interface AFrameSceneElement extends HTMLElement {
       updateCamera?: (camera: unknown) => void;
     };
   };
+  components?: Record<
+    string,
+    {
+      applyPixelRatio?: () => void;
+    }
+  >;
   camera?: {
     el?: HTMLElement;
+    fov?: number;
     matrixAutoUpdate?: boolean;
     rotation?: { y?: number };
     quaternion?: { x: number; y: number; z: number; w: number };
@@ -163,6 +174,7 @@ export class ExperienceScreenView implements ScreenView {
   private unsubscribePerfPrefs: (() => void) | null = null;
   private unsubscribeOrientation: (() => void) | null = null;
   private readonly orientationController: LandscapeOrientationController;
+  private lastSyncedViewportSize: { width: number; height: number } | null = null;
   private perfTransitionEpoch = 0;
 
   constructor(
@@ -207,13 +219,16 @@ export class ExperienceScreenView implements ScreenView {
       typeof document !== "undefined" &&
       this.container?.classList.contains(UI_CLASSES.SCREEN_ACTIVE)
     ) {
+      const scene = document.querySelector<AFrameSceneElement>("a-scene");
       if (this.viewMode === ViewMode.TOUCH_2D) {
+        this.recordSyncedViewportSize();
         void this.orientationController.activate2D();
       } else {
+        this.lastSyncedViewportSize = null;
         void this.orientationController.deactivate();
       }
-      const scene = document.querySelector<AFrameSceneElement>("a-scene");
       if (scene) {
+        this.synchronizeCameraFov(scene);
         this.synchronizeSpatialHud(scene);
       }
     }
@@ -313,15 +328,35 @@ export class ExperienceScreenView implements ScreenView {
         if (this.portraitGuardEl) {
           this.portraitGuardEl.hidden = !snapshot.shouldShowPortraitGuard;
         }
-        if (
-          previousGuardVisible &&
-          !snapshot.shouldShowPortraitGuard &&
-          snapshot.active &&
-          typeof document !== "undefined"
-        ) {
+        if (snapshot.active && typeof document !== "undefined") {
           const scene = document.querySelector<AFrameSceneElement>("a-scene");
-          if (scene && typeof scene.resize === "function") {
-            scene.resize();
+          if (scene) {
+            this.synchronizeCameraFov(scene, snapshot);
+            const hasDims =
+              typeof snapshot.width === "number" &&
+              typeof snapshot.height === "number" &&
+              snapshot.width > 0 &&
+              snapshot.height > 0;
+            const dimsChanged =
+              hasDims &&
+              (this.lastSyncedViewportSize === null ||
+                this.lastSyncedViewportSize.width !== snapshot.width ||
+                this.lastSyncedViewportSize.height !== snapshot.height);
+            if (
+              (previousGuardVisible && !snapshot.shouldShowPortraitGuard) ||
+              dimsChanged
+            ) {
+              if (hasDims) {
+                this.lastSyncedViewportSize = {
+                  width: snapshot.width!,
+                  height: snapshot.height!,
+                };
+              }
+              if (typeof scene.resize === "function") {
+                scene.resize();
+              }
+              this.applyRendererPixelRatio(scene);
+            }
           }
         }
       },
@@ -372,6 +407,7 @@ export class ExperienceScreenView implements ScreenView {
   public unmount(): void {
     this.unsubscribeOrientation?.();
     this.unsubscribeOrientation = null;
+    this.lastSyncedViewportSize = null;
     void this.orientationController.deactivate();
     this.portraitGuardEl = null;
     this.teardownSceneListeners();
@@ -397,8 +433,10 @@ export class ExperienceScreenView implements ScreenView {
     this.synchronizeRoomPresentation(activeRoomId);
     this.synchronizeDomHud();
     if (this.viewMode === ViewMode.TOUCH_2D) {
+      this.recordSyncedViewportSize();
       void this.orientationController.activate2D();
     } else {
+      this.lastSyncedViewportSize = null;
       void this.orientationController.deactivate();
     }
     this.setupSceneListeners();
@@ -412,6 +450,7 @@ export class ExperienceScreenView implements ScreenView {
     if (typeof document !== "undefined") {
       const scene = document.querySelector<AFrameSceneElement>("a-scene");
       if (scene) {
+        this.synchronizeCameraFov(scene);
         ensureSpatialAudioListener(scene);
         this.synchronizeSpatialHud(scene);
       }
@@ -420,6 +459,7 @@ export class ExperienceScreenView implements ScreenView {
 
   public retainBackground(): void {
     this.closeSettingsModal();
+    this.lastSyncedViewportSize = null;
     void this.orientationController.deactivate();
     this.audioEngine.deactivateExperience();
     this.videoController.pauseIfPlaying();
@@ -455,6 +495,7 @@ export class ExperienceScreenView implements ScreenView {
       return;
     }
     this.closeSettingsModal();
+    this.lastSyncedViewportSize = null;
     void this.orientationController.deactivate();
     this.audioEngine.deactivateExperience();
     if (this.container) {
@@ -478,6 +519,7 @@ export class ExperienceScreenView implements ScreenView {
     this.perfTransitionEpoch += 1;
     this.hasActiveExperienceSession = false;
     this.closeSettingsModal();
+    this.lastSyncedViewportSize = null;
     void this.orientationController.deactivate();
     this.audioEngine.deactivateExperience();
     this.videoController.stopAndRelease();
@@ -1930,14 +1972,79 @@ export class ExperienceScreenView implements ScreenView {
         scene.camera.updateProjectionMatrix();
       }
     }
+    this.synchronizeCameraFov(scene);
+  }
+
+  private readCurrentViewportDimensions(
+    snapshot?: LandscapeGuardSnapshot,
+  ): { width: number | undefined; height: number | undefined } {
+    const activeSnapshot = snapshot ?? this.orientationController.getSnapshot();
+    const width =
+      typeof activeSnapshot.width === "number" && activeSnapshot.width > 0
+        ? activeSnapshot.width
+        : typeof window !== "undefined"
+          ? window.innerWidth
+          : undefined;
+    const height =
+      typeof activeSnapshot.height === "number" && activeSnapshot.height > 0
+        ? activeSnapshot.height
+        : typeof window !== "undefined"
+          ? window.innerHeight
+          : undefined;
+    return { width, height };
+  }
+
+  private recordSyncedViewportSize(snapshot?: LandscapeGuardSnapshot): void {
+    const { width, height } = this.readCurrentViewportDimensions(snapshot);
+    if (
+      typeof width === "number" &&
+      typeof height === "number" &&
+      width > 0 &&
+      height > 0
+    ) {
+      this.lastSyncedViewportSize = { width, height };
+    }
+  }
+
+  private applyRendererPixelRatio(scene: AFrameSceneElement): void {
+    scene.components?.["cv-renderer-quality"]?.applyPixelRatio?.();
+  }
+
+  private synchronizeCameraFov(
+    scene: AFrameSceneElement,
+    snapshot?: LandscapeGuardSnapshot,
+  ): void {
+    const { width, height } = this.readCurrentViewportDimensions(snapshot);
+    const targetFov = computeAdaptiveCameraFovDeg({
+      viewMode: this.viewMode,
+      viewportWidth: width,
+      viewportHeight: height,
+    });
+    const cameraEl =
+      scene.querySelector("a-camera") || scene.querySelector("[camera]");
+    if (cameraEl && (this.viewMode !== ViewMode.VR || cameraEl.hasAttribute("fov"))) {
+      cameraEl.setAttribute("fov", String(targetFov));
+    }
+    if (
+      scene.camera &&
+      (this.viewMode !== ViewMode.VR || typeof scene.camera.fov === "number")
+    ) {
+      scene.camera.fov = targetFov;
+      if (typeof scene.camera.updateProjectionMatrix === "function") {
+        scene.camera.updateProjectionMatrix();
+      }
+    }
   }
 
   private synchronizeViewport(scene: AFrameSceneElement): void {
     this.sanitize2DViewport(scene);
     const triggerResize = () => {
+      this.synchronizeCameraFov(scene);
+      this.recordSyncedViewportSize();
       if (typeof scene.resize === "function") {
         scene.resize();
       }
+      this.applyRendererPixelRatio(scene);
       if (
         typeof window !== "undefined" &&
         typeof window.dispatchEvent === "function"

@@ -53,6 +53,8 @@ describe("PerformancePreferencesStore", () => {
       bumpMapsEnabled: true,
       textureAnisotropy: RENDERER_QUALITY_TOKENS.TEXTURE_ANISOTROPY,
       canvasScaleFactor: 1,
+      textCanvasScaleFactor: 1,
+      textTextureAnisotropy: RENDERER_QUALITY_TOKENS.TEXTURE_ANISOTROPY,
       floraDensityFactor: 1,
       particleScaleFactor: 1,
       faunaScaleFactor: 1,
@@ -86,6 +88,10 @@ describe("PerformancePreferencesStore", () => {
       bumpMapsEnabled: false,
       textureAnisotropy: PERFORMANCE_RENDERER_TOKENS.TEXTURE_ANISOTROPY,
       canvasScaleFactor: PERFORMANCE_RENDERER_TOKENS.CANVAS_SCALE_FACTOR,
+      textCanvasScaleFactor:
+        PERFORMANCE_RENDERER_TOKENS.TEXT_CANVAS_SCALE_FACTOR,
+      textTextureAnisotropy:
+        PERFORMANCE_RENDERER_TOKENS.TEXT_TEXTURE_ANISOTROPY,
       floraDensityFactor: PERFORMANCE_RENDERER_TOKENS.FLORA_DENSITY_FACTOR,
       particleScaleFactor: PERFORMANCE_RENDERER_TOKENS.PARTICLE_SCALE,
       faunaScaleFactor: PERFORMANCE_RENDERER_TOKENS.FAUNA_SCALE,

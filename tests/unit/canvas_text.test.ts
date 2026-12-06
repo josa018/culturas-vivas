@@ -396,10 +396,12 @@ describe("Canvas Text Renderer & cv-canvas-text Component", () => {
     expect(resizedEvents[0]!.contentHeightPx).toBe(mockCanvas.height);
   });
 
-  it("applies Performance Mode anisotropy = 1 and 0.5x canvas scale in cv-canvas-text", async () => {
-    const { PERFORMANCE_MODE, PERFORMANCE_RENDERER_TOKENS } = await import(
-      "../../src/experience/constants"
-    );
+  it("preserves full 1.0x text canvas dimensions and uses TEXT_TEXTURE_ANISOTROPY = 2 in Performance Mode", async () => {
+    const {
+      CANVAS_TEXT_DEFAULTS,
+      PERFORMANCE_MODE,
+      PERFORMANCE_RENDERER_TOKENS,
+    } = await import("../../src/experience/constants");
     const { PerformancePreferencesStore } = await import(
       "../../src/experience/performance-preferences-store"
     );
@@ -462,10 +464,48 @@ describe("Canvas Text Renderer & cv-canvas-text Component", () => {
     };
 
     instance.init();
-    expect(mockCanvas.width).toBe(512);
-    expect(mockCanvas.height).toBe(96);
+    expect(mockCanvas.width).toBe(1024);
+    expect(mockCanvas.height).toBe(192);
     expect(createdTextures[0]!.anisotropy).toBe(
-      PERFORMANCE_RENDERER_TOKENS.TEXTURE_ANISOTROPY,
+      PERFORMANCE_RENDERER_TOKENS.TEXT_TEXTURE_ANISOTROPY,
+    );
+
+    const billboardEl = createCanvasTextPlane({
+      mode: "billboard",
+      width: 1.56,
+      height: 0.68,
+      value: "Pieza Wixárika",
+      description: "Descripción cultural legible en modo ligero.",
+      canvasWidth: CANVAS_TEXT_DEFAULTS.BILLBOARD_CANVAS_WIDTH,
+      canvasHeight: CANVAS_TEXT_DEFAULTS.BILLBOARD_CANVAS_HEIGHT,
+      autoHeight: true,
+    });
+    const billboardInstance = Object.create(def);
+    billboardInstance.el = billboardEl;
+    billboardInstance.data = {
+      mode: "billboard",
+      value: "Pieza Wixárika",
+      creatorName: "",
+      description: "Descripción cultural legible en modo ligero.",
+      color: CANVAS_TEXT_DEFAULTS.BILLBOARD_TITLE_COLOR,
+      align: "center",
+      baseline: "middle",
+      fontSizePx: CANVAS_TEXT_DEFAULTS.BILLBOARD_TITLE_FONT_PX,
+      fontWeight: "700",
+      canvasWidth: CANVAS_TEXT_DEFAULTS.BILLBOARD_CANVAS_WIDTH,
+      canvasHeight: CANVAS_TEXT_DEFAULTS.BILLBOARD_CANVAS_HEIGHT,
+      maxLines: 4,
+      backgroundColor: CANVAS_TEXT_DEFAULTS.BILLBOARD_BG_COLOR,
+      paddingX: CANVAS_TEXT_DEFAULTS.BILLBOARD_PADDING_X_PX,
+      paddingY: CANVAS_TEXT_DEFAULTS.BILLBOARD_PADDING_Y_PX,
+      titleRightReservePx: 0,
+      autoHeight: true,
+    };
+
+    billboardInstance.init();
+    expect(mockCanvas.width).toBe(CANVAS_TEXT_DEFAULTS.BILLBOARD_CANVAS_WIDTH);
+    expect(createdTextures[1]!.anisotropy).toBe(
+      PERFORMANCE_RENDERER_TOKENS.TEXT_TEXTURE_ANISOTROPY,
     );
   });
 });

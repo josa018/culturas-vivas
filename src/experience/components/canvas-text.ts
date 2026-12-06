@@ -313,7 +313,7 @@ export function createCanvasTextComponentDefinition(
         deps.performancePreferencesStore ??
         getSharedPerformancePreferencesStore()
       ).getResolvedProfile();
-      const canvasScale = profile.canvasScaleFactor;
+      const canvasScale = profile.textCanvasScaleFactor;
 
       const width = Math.max(
         64,
@@ -454,7 +454,7 @@ export function createCanvasTextComponentDefinition(
           };
         }
       ).THREE;
-      texture.anisotropy = profile.textureAnisotropy;
+      texture.anisotropy = profile.textTextureAnisotropy;
       texture.generateMipmaps = true;
       if (typeof threeGlobal?.LinearMipmapLinearFilter === "number") {
         texture.minFilter = threeGlobal.LinearMipmapLinearFilter;

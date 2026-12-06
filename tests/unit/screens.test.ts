@@ -1270,4 +1270,174 @@ describe("Screen Views & Interactions", () => {
 
     exp.unmount();
   });
+
+  it("ExperienceScreenView applies adaptive 2D FOV on entry, resizes and re-applies DPR on orientation/fullscreen dimension changes, avoids extra resizes on steady viewports, and restores VR FOV", async () => {
+    const {
+      LandscapeOrientationController,
+      createBrowserViewportSource,
+    } = await import("../../src/screens/landscape-orientation-controller");
+
+    const updateProjectionMatrix = vi.fn();
+    const applyPixelRatio = vi.fn();
+    const scene = createMockScene() as MockSceneElement & {
+      camera?: { fov?: number; updateProjectionMatrix?: () => void };
+      components?: Record<string, { applyPixelRatio?: () => void }>;
+    };
+    scene.is = () => false;
+    scene.camera = { fov: 80, updateProjectionMatrix };
+    scene.components = {
+      "cv-renderer-quality": { applyPixelRatio },
+    };
+    const cameraEl = document.createElement("a-camera");
+    scene.appendChild(cameraEl);
+    document.body.appendChild(scene);
+
+    let currentViewport = {
+      isPortrait: true,
+      isTouchViewport: true,
+      width: 390,
+      height: 844,
+    };
+    const listeners = new Set<
+      (state: {
+        isPortrait: boolean;
+        isTouchViewport: boolean;
+        width?: number;
+        height?: number;
+      }) => void
+    >();
+
+    const controller = new LandscapeOrientationController({
+      fullscreen: {
+        requestFullscreen: async () => {},
+        exitFullscreen: async () => {},
+        isFullscreen: () => false,
+      },
+      orientation: {
+        lockLandscape: async () => {},
+        unlock: () => {},
+      },
+      viewport: {
+        getState: () => currentViewport,
+        subscribe: (listener) => {
+          listeners.add(listener);
+          return () => listeners.delete(listener);
+        },
+      },
+    });
+
+    const exp = new ExperienceScreenView(
+      dispatch,
+      "2d",
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      controller,
+    );
+    exp.mount(root);
+    exp.show();
+    await vi.runAllTimersAsync();
+
+    expect(cameraEl.getAttribute("fov")).toBe("80");
+    expect(scene.camera.fov).toBe(80);
+    expect(updateProjectionMatrix).toHaveBeenCalled();
+
+    // Orientation / fullscreen change to 19.5:9 landscape updates FOV to 50, resizes scene, and re-applies DPR
+    (scene.resize as ReturnType<typeof vi.fn>).mockClear();
+    applyPixelRatio.mockClear();
+    updateProjectionMatrix.mockClear();
+    currentViewport = {
+      isPortrait: false,
+      isTouchViewport: true,
+      width: 844,
+      height: 390,
+    };
+    for (const listener of listeners) {
+      listener(currentViewport);
+    }
+
+    expect(cameraEl.getAttribute("fov")).toBe("50");
+    expect(scene.camera.fov).toBe(50);
+    expect(updateProjectionMatrix).toHaveBeenCalled();
+    expect(scene.resize).toHaveBeenCalledTimes(1);
+    expect(applyPixelRatio).toHaveBeenCalledTimes(1);
+
+    // Switching to VR restores default 80 deg vertical FOV
+    exp.setViewMode("vr");
+    expect(cameraEl.getAttribute("fov")).toBe("80");
+    expect(scene.camera.fov).toBe(80);
+    exp.unmount();
+
+    // Steady-dimension 2D entry at 1280x720 sets FOV 57 and resizes exactly once
+    const steadyScene = createMockScene() as MockSceneElement & {
+      camera?: { fov?: number; updateProjectionMatrix?: () => void };
+    };
+    steadyScene.is = () => false;
+    steadyScene.camera = { fov: 80, updateProjectionMatrix: vi.fn() };
+    const steadyCamEl = document.createElement("a-camera");
+    steadyScene.appendChild(steadyCamEl);
+    document.body.innerHTML = "";
+    document.body.appendChild(root);
+    document.body.appendChild(steadyScene);
+
+    const steadyController = new LandscapeOrientationController({
+      fullscreen: {
+        requestFullscreen: async () => {},
+        exitFullscreen: async () => {},
+        isFullscreen: () => false,
+      },
+      orientation: {
+        lockLandscape: async () => {},
+        unlock: () => {},
+      },
+      viewport: {
+        getState: () => ({
+          isPortrait: false,
+          isTouchViewport: true,
+          width: 1280,
+          height: 720,
+        }),
+        subscribe: () => () => {},
+      },
+    });
+
+    const steadyExp = new ExperienceScreenView(
+      dispatch,
+      "2d",
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      steadyController,
+    );
+    steadyExp.mount(root);
+    steadyExp.show();
+    await vi.runAllTimersAsync();
+
+    expect(steadyCamEl.getAttribute("fov")).toBe("57");
+    expect(steadyScene.camera.fov).toBe(57);
+    expect(steadyScene.resize).toHaveBeenCalledTimes(1);
+    steadyExp.unmount();
+
+    // Browser viewport source subscribes to fullscreenchange and cleans up listeners
+    const browserSource = createBrowserViewportSource();
+    const browserListener = vi.fn();
+    const unsub = browserSource.subscribe(browserListener);
+    document.dispatchEvent(new Event("fullscreenchange"));
+    expect(browserListener).toHaveBeenCalledTimes(1);
+    expect(typeof browserSource.getState().width).toBe("number");
+    expect(typeof browserSource.getState().height).toBe("number");
+    unsub();
+    document.dispatchEvent(new Event("fullscreenchange"));
+    expect(browserListener).toHaveBeenCalledTimes(1);
+  });
 });
