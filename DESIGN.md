@@ -3,20 +3,20 @@ name: Culturas Vivas — Telar de Cintura y Urdimbre Nocturna
 description: Ceremonial obsidian and archival limestone design system for the Nayarit living-cultures WebXR virtual museum and curatorial workstation.
 colors:
   marigold-cempasuchil: "#E5A933"
-  marigold-cempasuchil-light: "#9E6B08"
+  marigold-cempasuchil-light: "#D97706"
   river-jade: "#1DA89D"
-  river-jade-light: "#0C746C"
+  river-jade-light: "#0F766E"
   cochineal-terracotta: "#D44A3A"
-  cochineal-terracotta-light: "#B53527"
+  cochineal-terracotta-light: "#DC2626"
   obsidian-loom: "#0B0F17"
   obsidian-card: "#141923"
   obsidian-elevated: "#1D2433"
   bone-parchment: "#F3EEE4"
   ash-linen: "#B8B1A5"
-  limestone-archival: "#F5F2EC"
+  limestone-archival: "#F8FAFC"
   limestone-card: "#FFFFFF"
-  ink-charcoal: "#1A1815"
-  ink-muted: "#5A544B"
+  ink-charcoal: "#0F172A"
+  ink-muted: "#475569"
 typography:
   display:
     fontFamily: "'Bricolage Grotesque', system-ui, -apple-system, sans-serif"
@@ -111,10 +111,10 @@ Visitor-facing screens operate exclusively in ceremonial warm obsidian dark mode
 A mineral-pigment palette inspired by Wixárika yarn paintings and hand-loomed Nayarit textiles, calibrated for WCAG AA/AAA contrast across both dark museum displays and bright library workstations.
 
 ### Primary
-- **Marigold Cempasúchil** (`#E5A933` dark / `#9E6B08` light): Primary call-to-action buttons, active mode emphasis, focused form borders, active tab indicators, and lit *Híkuri* survey flowers.
+- **Marigold Cempasúchil** (`#E5A933` dark / `#D97706` light): Primary call-to-action buttons, active mode emphasis, focused form borders, active tab indicators, and lit *Híkuri* survey flowers.
 
 ### Secondary
-- **River Jade** (`#1DA89D` dark / `#0C746C` light): Secondary interactive controls, attendance chart bars, download actions, audio toggles, and positive telemetry badges.
+- **River Jade** (`#1DA89D` dark / `#0F766E` light): Secondary interactive controls, attendance chart bars, download actions, audio toggles, and positive telemetry badges.
 
 ### Tertiary
 - **Cochineal Terracotta** (`#D44A3A` dark / `#B53527` light): Destructive actions, inline validation errors, offline status indicators, and irreversible confirmation prompts.

@@ -749,6 +749,8 @@ describe("Admin UI Widgets & AdminController", () => {
       `.${ADMIN_UI_CLASSES.HEADER_USER_BADGE}`,
     ) as HTMLElement;
     expect(badgeEl).not.toBeNull();
+    expect(badgeEl.tagName).toBe("SPAN");
+    expect(badgeEl.querySelector("svg")).not.toBeNull();
     expect(badgeEl.textContent).toBe("alfredo");
     expect(badgeEl.textContent).not.toMatch(/Administrador|Bibliotecario/i);
 
@@ -805,10 +807,29 @@ describe("Admin UI Widgets & AdminController", () => {
     modal.mount(parent);
     const modalEl = modal.getElement()!;
     expect(modalEl.getAttribute("data-admin-theme")).toBe("dark");
-    expect(modalEl.querySelector("img")).not.toBeNull();
+    const emblemImg = modalEl.querySelector("img") as HTMLImageElement;
+    expect(emblemImg).not.toBeNull();
+    expect(emblemImg.getAttribute("src")).toBe(
+      "/assets/branding/culturas-vivas-logo.svg",
+    );
     expect(modalEl.textContent).toContain("Solón Argüello");
-    storeA.toggleTheme();
+    const modalThemeBtn = modalEl.querySelector(
+      '[data-action="toggle-admin-theme"]',
+    ) as HTMLButtonElement;
+    expect(modalThemeBtn).not.toBeNull();
+    expect(modalThemeBtn.querySelector("svg")).not.toBeNull();
+    expect(modalThemeBtn.textContent?.trim()).toBe("");
+    modalThemeBtn.click();
+    expect(storeA.getTheme()).toBe("light");
     expect(modalEl.getAttribute("data-admin-theme")).toBe("light");
+    expect(emblemImg.getAttribute("src")).toBe(
+      "/assets/branding/culturas-vivas-logo-light.svg",
+    );
+    storeA.toggleTheme();
+    expect(modalEl.getAttribute("data-admin-theme")).toBe("dark");
+    expect(emblemImg.getAttribute("src")).toBe(
+      "/assets/branding/culturas-vivas-logo.svg",
+    );
     modal.unmount();
   });
 

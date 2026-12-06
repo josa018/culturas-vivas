@@ -1,5 +1,6 @@
 export const CULTURAL_ASSETS = {
   LOGO: "/assets/branding/culturas-vivas-logo.svg",
+  LOGO_LIGHT: "/assets/branding/culturas-vivas-logo-light.svg",
   TSIKURI_MANDALA: "/assets/branding/culturas-vivas-logo.svg",
   FAJA_BORDER_PATTERN: "/assets/branding/faja_wixarika_pattern.svg",
   TEXTILE_WARP_GRID: "/assets/backgrounds/textile-warp-grid.svg",
