@@ -1,4 +1,5 @@
 import { ViewMode } from "../../navigation/types";
+import { registerAFrameComponent } from "../aframe-runtime";
 import {
   DEFAULT_RETICLE_PREFERENCES,
   INSPECTION_TIMINGS,
@@ -640,7 +641,6 @@ export function createGazeReticleComponentDefinition(
     },
 
     tick: function (this: GazeReticleComponentInstance) {
-      syncRaycasterStereoLayer(this.el);
       const now = resolveNowMs();
       const activeViewMode = deps.getViewMode ? deps.getViewMode() : this.viewMode;
       const isInspecting =
@@ -825,25 +825,11 @@ export function createGazeReticleComponentDefinition(
 export function registerGazeReticleComponent(
   deps?: GazeReticleDependencies,
 ): void {
-  const globalAFrame = (
-    globalThis as unknown as {
-      AFRAME?: {
-        components?: Record<string, unknown>;
-        registerComponent: (name: string, def: unknown) => void;
-      };
-    }
-  ).AFRAME;
-
-  if (
-    globalAFrame &&
-    typeof globalAFrame.registerComponent === "function" &&
-    !globalAFrame.components?.["cv-gaze-reticle"]
-  ) {
-    globalAFrame.registerComponent(
-      "cv-gaze-reticle",
-      createGazeReticleComponentDefinition(deps),
-    );
-  }
+  registerAFrameComponent(
+    "cv-gaze-reticle",
+    createGazeReticleComponentDefinition(deps),
+    { skipIfRegistered: true },
+  );
 }
 
 if (typeof globalThis !== "undefined") {

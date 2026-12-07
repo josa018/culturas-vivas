@@ -166,6 +166,17 @@ export class MusicPlayer implements MusicPlayerPort {
     }
   }
 
+  public dispose(): void {
+    this.stopAll();
+    if (this.audioElement) {
+      this.audioElement.removeEventListener("ended", this.handleEnded);
+      this.audioElement.removeEventListener("error", this.handleError);
+      this.audioElement = null;
+    }
+    this.sourceNode = null;
+    this.busTarget = null;
+  }
+
   private async loadRoomPlaylist(roomId: RoomId): Promise<void> {
     const payload = await this.playlistClient.fetchRoomPlaylist(roomId);
     if (this.latestRequestedRoomId !== roomId) {

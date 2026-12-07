@@ -296,4 +296,40 @@ describe("AudioEngine Core Graph & Experience Lifecycle", () => {
     expect(mock.ctx.resume).toHaveBeenCalledTimes(2);
     expect(mock.ctx.state).toBe("running");
   });
+
+  it("initializes shared AudioEngine lazily without registering visibilitychange on import and clears unlockListeners on dispose()", async () => {
+    const addListenerSpy = vi.spyOn(document, "addEventListener");
+    try {
+      vi.resetModules();
+      const mod = await import("../../src/experience/audio/audio-engine");
+      const visibilityCallsOnImport = addListenerSpy.mock.calls.filter(
+        ([eventName]) => eventName === "visibilitychange",
+      );
+      expect(visibilityCallsOnImport).toHaveLength(0);
+
+      const shared = mod.getSharedAudioEngine();
+      const visibilityCallsAfterGet = addListenerSpy.mock.calls.filter(
+        ([eventName]) => eventName === "visibilitychange",
+      );
+      expect(visibilityCallsAfterGet).toHaveLength(1);
+      shared.dispose();
+      mod.setSharedAudioEngine(null);
+    } finally {
+      addListenerSpy.mockRestore();
+    }
+
+    const storage = new InMemoryStorage();
+    const prefs = new AudioPreferencesStore(storage);
+    const mock = createMockAudioContext("suspended");
+    const engine = new AudioEngine({
+      preferencesStore: prefs,
+      createAudioContext: () => mock.ctx,
+    });
+    const onUnlockSpy = vi.fn();
+    engine.onUnlock(onUnlockSpy);
+    engine.dispose();
+
+    await engine.unlockFromUserGesture();
+    expect(onUnlockSpy).not.toHaveBeenCalled();
+  });
 });

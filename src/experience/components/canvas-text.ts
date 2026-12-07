@@ -1,3 +1,4 @@
+import { registerAFrameComponent } from "../aframe-runtime";
 import {
   drawMeasuredBillboard,
   measureBillboardLayout,
@@ -477,21 +478,11 @@ export function createCanvasTextComponentDefinition(
 export function registerCanvasTextComponent(
   deps?: CanvasTextComponentDependencies,
 ): void {
-  const globalAFrame = (
-    globalThis as unknown as {
-      AFRAME?: {
-        components: Record<string, unknown>;
-        registerComponent: (name: string, def: unknown) => void;
-      };
-    }
-  ).AFRAME;
-
-  if (globalAFrame && !globalAFrame.components["cv-canvas-text"]) {
-    globalAFrame.registerComponent(
-      "cv-canvas-text",
-      createCanvasTextComponentDefinition(deps),
-    );
-  }
+  registerAFrameComponent(
+    "cv-canvas-text",
+    createCanvasTextComponentDefinition(deps),
+    { skipIfRegistered: true },
+  );
 }
 
 registerCanvasTextComponent();

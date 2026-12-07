@@ -82,6 +82,10 @@ export const UI_CLASSES = {
   PERF_SWITCH_ACTIVE: "cv-perf-switch--active",
   PERF_SWITCH_TRACK: "cv-perf-switch__track",
   PERF_SWITCH_THUMB: "cv-perf-switch__thumb",
+  HUD_TOPBAR: "cv-hud-topbar",
+  HUD_TOPBAR_HIDDEN: "cv-hud-topbar--hidden",
+  HUD_TOPBAR_ACTIONS: "cv-hud-topbar-actions",
+  HUD_EXIT_BTN: "cv-hud-exit-btn",
   HUD_SETTINGS_BTN: "cv-hud-settings-btn",
   SETTINGS_MODAL_BACKDROP: "cv-settings-modal-backdrop",
   SETTINGS_MODAL_CARD: "cv-settings-modal-card",
@@ -241,9 +245,11 @@ export const UI_TEXT = {
   WELCOME_HERO: "¡Bienvenido!",
   WELCOME_SUBTITLE: "Elige cómo deseas recorrer las salas culturales.",
   WELCOME_BTN_VR: "Visor VR",
+  WELCOME_ICON_ALT_VR: "Visor VR",
   WELCOME_VR_BADGE: "Recomendado",
   WELCOME_VR_DESC: "Colócate los lentes para explorar en 3D",
   WELCOME_TOUCH_TITLE: "Sin Visor",
+  WELCOME_ICON_ALT_TOUCH: "Modo Táctil",
   WELCOME_TOUCH_DESC: "Gira tu pantalla con el dedo o moviendo tu teléfono",
 
   TUTORIAL_TITLE: "Instrucciones",
@@ -326,6 +332,7 @@ export const UI_TEXT = {
 
   SURVEY_TITLE: "Encuesta de Satisfacción",
   SURVEY_QUESTION_RATING: "¿Cómo calificarías tu experiencia?",
+  SURVEY_ICON_ALT_FLOWER: "Híkuri",
   SURVEY_RATING_LABELS: {
     1: "Muy mala",
     2: "Regular",
@@ -366,4 +373,14 @@ export function buildDeveloperContactPresentation(
     ariaLabel: `${entry.name} - ${UI_TEXT.SPLASH_CONTACT_EMAIL_LABEL} (${entry.contact.address})`,
     isExternal: false,
   };
+}
+
+/**
+ * Formats the accessible Spanish aria-label for a survey rating option.
+ */
+export function formatSurveyRatingAriaLabel(
+  rating: number,
+  maxRating: number,
+): string {
+  return `${rating} de ${maxRating} flores sagradas`;
 }

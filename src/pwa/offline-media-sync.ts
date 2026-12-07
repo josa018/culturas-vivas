@@ -2,9 +2,11 @@ import {
   getSharedRoomPlaylistClient,
   type RoomPlaylistPayload,
 } from "../experience/audio/room-playlist-client";
-import { ExhibitMediaType } from "../experience/constants";
 import { getSharedMediaCatalogClient } from "../experience/media-catalog-client";
-import type { StandMediaItem } from "../experience/media-types";
+import {
+  isVideoMediaType,
+  type StandMediaItem,
+} from "../experience/media-types";
 import {
   CULTURAL_STAND_IDS,
   CULTURE_ROOM_IDS,
@@ -82,13 +84,6 @@ export interface OfflineMediaSyncDeps {
 }
 
 export type OfflineSyncListener = (snapshot: OfflineSyncSnapshot) => void;
-
-function isVideoMediaType(mediaType: string): boolean {
-  return (
-    mediaType === ExhibitMediaType.VIDEO_2D ||
-    mediaType === ExhibitMediaType.VIDEO_STEREO_SBS
-  );
-}
 
 function isQuotaExceededError(err: unknown): boolean {
   if (!err || typeof err !== "object") {

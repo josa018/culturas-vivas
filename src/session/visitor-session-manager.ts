@@ -10,6 +10,22 @@ export interface SessionNetworkFetcher {
   post<T = unknown>(url: string, body?: unknown): Promise<T>;
 }
 
+/**
+ * Typed HTTP error thrown by `createDefaultFetcher()` for non-2xx responses so
+ * callers inspect `error.status` directly without brittle message parsing.
+ */
+export class HttpStatusError extends Error {
+  public readonly status: number;
+  public readonly url: string;
+
+  constructor(status: number, url: string) {
+    super(`HTTP error ${status} from ${url}`);
+    this.name = "HttpStatusError";
+    this.status = status;
+    this.url = url;
+  }
+}
+
 export function createBrowserStorageAdapter(): SessionStorageAdapter {
   if (typeof window !== "undefined" && window.sessionStorage) {
     return {
@@ -39,7 +55,7 @@ export function createDefaultFetcher(): SessionNetworkFetcher {
       });
 
       if (!response.ok) {
-        throw new Error(`HTTP error ${response.status} from ${url}`);
+        throw new HttpStatusError(response.status, url);
       }
 
       return (await response.json()) as T;

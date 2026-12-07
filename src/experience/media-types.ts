@@ -58,7 +58,7 @@ export class EmptyRoomMediaProvider implements RoomMediaProvider {
 
 export const emptyRoomMediaProvider: RoomMediaProvider = new EmptyRoomMediaProvider();
 
-export function isVideoMediaType(mediaType: ExhibitMediaType): boolean {
+export function isVideoMediaType(mediaType: ExhibitMediaType | string): boolean {
   return (
     mediaType === ExhibitMediaType.VIDEO_2D ||
     mediaType === ExhibitMediaType.VIDEO_STEREO_SBS

@@ -1,4 +1,5 @@
 import { ViewMode } from "../../navigation/types";
+import { registerAFrameComponent } from "../aframe-runtime";
 import {
   computeRingTransform,
   RoomId,
@@ -130,24 +131,11 @@ export function createVrMenuPedestalComponentDefinition() {
 }
 
 export function registerVrMenuPedestalComponent(): void {
-  const globalAframe = (
-    globalThis as unknown as {
-      AFRAME?: {
-        components?: Record<string, unknown>;
-        registerComponent: (name: string, def: unknown) => void;
-      };
-    }
-  ).AFRAME;
-  if (
-    globalAframe &&
-    typeof globalAframe.registerComponent === "function" &&
-    !globalAframe.components?.["cv-vr-menu-pedestal"]
-  ) {
-    globalAframe.registerComponent(
-      "cv-vr-menu-pedestal",
-      createVrMenuPedestalComponentDefinition(),
-    );
-  }
+  registerAFrameComponent(
+    "cv-vr-menu-pedestal",
+    createVrMenuPedestalComponentDefinition(),
+    { skipIfRegistered: true },
+  );
 }
 
 /**

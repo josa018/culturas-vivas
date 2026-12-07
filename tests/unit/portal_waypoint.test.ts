@@ -391,4 +391,24 @@ describe("PortalWaypoint Component", () => {
       pulseChevron?.getAttribute("animation__portal_chevron_opacity"),
     ).toBeNull();
   });
+
+  it("detaches host click listener on remove() so subsequent clicks dispatch no portal activation", () => {
+    const el = document.createElement("a-entity");
+    const activated = vi.fn();
+    el.addEventListener(PORTAL_ACTIVATED_EVENT, activated);
+
+    const instance = createMockPortalInstance(el, {
+      id: "portal-cleanup",
+      targetRoomId: RoomId.WIXARIKA,
+      title: "Wixárika",
+    });
+
+    instance.init();
+    el.dispatchEvent(new Event("click"));
+    expect(activated).toHaveBeenCalledTimes(1);
+
+    instance.remove();
+    el.dispatchEvent(new Event("click"));
+    expect(activated).toHaveBeenCalledTimes(1);
+  });
 });

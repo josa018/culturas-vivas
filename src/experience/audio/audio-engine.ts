@@ -302,6 +302,7 @@ export class AudioEngine {
 
   public dispose(): void {
     this.deactivateExperience();
+    this.unlockListeners.clear();
     this.unsubscribePrefs?.();
     this.unsubscribePrefs = null;
     if (
@@ -418,12 +419,15 @@ export class AudioEngine {
   }
 }
 
-let sharedAudioEngine = new AudioEngine();
+let sharedAudioEngine: AudioEngine | null = null;
 
 export function getSharedAudioEngine(): AudioEngine {
+  if (!sharedAudioEngine) {
+    sharedAudioEngine = new AudioEngine();
+  }
   return sharedAudioEngine;
 }
 
 export function setSharedAudioEngine(engine: AudioEngine | null): void {
-  sharedAudioEngine = engine ?? new AudioEngine();
+  sharedAudioEngine = engine;
 }

@@ -1,8 +1,12 @@
 import {
-  GLB_FALLBACK_COLORS,
+  registerAFrameComponent,
+  resolveThreeRuntime,
+} from "../aframe-runtime";
+import {
   PERFORMANCE_BUDGET_TOKENS,
   ROOM_LAYOUT_TOKENS,
 } from "../constants";
+import { createFallbackSculptureEntity } from "../fallback-sculpture";
 import {
   computeModelNormalizationTransform,
   measureLocalObjectBounds,
@@ -75,11 +79,7 @@ function syncHitboxToNormalizedBounds(
   if (!hitboxEl) {
     return;
   }
-  const globalThree = globalThis as unknown as {
-    AFRAME?: { THREE?: { Box3?: Box3Constructor } };
-    THREE?: { Box3?: Box3Constructor };
-  };
-  const box3Ctor = globalThree.AFRAME?.THREE?.Box3 ?? globalThree.THREE?.Box3;
+  const box3Ctor = resolveThreeRuntime<{ Box3?: Box3Constructor }>()?.Box3;
   const bounds = measureLocalObjectBounds(rootObj, box3Ctor);
   if (!bounds) {
     return;
@@ -103,34 +103,7 @@ function syncHitboxToNormalizedBounds(
 }
 
 function createFallbackSculpture(): HTMLElement {
-  const group = document.createElement("a-entity");
-  group.setAttribute("class", "cv-glb-fallback clickable");
-  group.setAttribute("position", "0 0.1 0");
-
-  const sphere = document.createElement("a-sphere");
-  sphere.setAttribute("radius", "0.25");
-  sphere.setAttribute("position", "0 0.25 0");
-  sphere.setAttribute("color", GLB_FALLBACK_COLORS.PRIMARY);
-  sphere.setAttribute("material", "shader: lambert");
-
-  const cone = document.createElement("a-cone");
-  cone.setAttribute("radius-bottom", "0.28");
-  cone.setAttribute("radius-top", "0.1");
-  cone.setAttribute("height", "0.4");
-  cone.setAttribute("position", "0 -0.05 0");
-  cone.setAttribute("color", GLB_FALLBACK_COLORS.SECONDARY);
-  cone.setAttribute("material", "shader: lambert");
-
-  const ring = document.createElement("a-ring");
-  ring.setAttribute("radius-inner", "0.28");
-  ring.setAttribute("radius-outer", "0.34");
-  ring.setAttribute("position", "0 0.1 0");
-  ring.setAttribute("rotation", "90 0 0");
-  ring.setAttribute("color", GLB_FALLBACK_COLORS.RING);
-  ring.setAttribute("material", "shader: lambert; side: double");
-
-  group.append(sphere, cone, ring);
-  return group;
+  return createFallbackSculptureEntity();
 }
 
 export function normalizeLoadedMesh(
@@ -138,12 +111,8 @@ export function normalizeLoadedMesh(
   maxExtent: number,
   deps: NormalizeLoadedMeshDependencies = {},
 ): void {
-  const globalThree = globalThis as unknown as {
-    AFRAME?: { THREE?: { Box3?: Box3Constructor } };
-    THREE?: { Box3?: Box3Constructor };
-  };
   const box3Ctor =
-    deps.Box3 ?? globalThree.AFRAME?.THREE?.Box3 ?? globalThree.THREE?.Box3;
+    deps.Box3 ?? resolveThreeRuntime<{ Box3?: Box3Constructor }>()?.Box3;
 
   const bounds = measureLocalObjectBounds(rootObj, box3Ctor);
   if (!bounds) {
@@ -210,27 +179,23 @@ export function downgradeGlbMaterialsToLambert(
   if (!rootObj || typeof rootObj !== "object") {
     return;
   }
-  const globalThree = globalThis as unknown as {
-    AFRAME?: {
-      THREE?: {
-        MeshLambertMaterial?: new (params: Record<string, unknown>) => unknown;
-      };
-    };
-    THREE?: {
-      MeshLambertMaterial?: new (params: Record<string, unknown>) => unknown;
-    };
-  };
   const LambertCtor =
     threeOverride?.MeshLambertMaterial ??
-    globalThree.AFRAME?.THREE?.MeshLambertMaterial ??
-    globalThree.THREE?.MeshLambertMaterial;
+    resolveThreeRuntime<{
+      MeshLambertMaterial?: new (params: Record<string, unknown>) => unknown;
+    }>()?.MeshLambertMaterial;
   if (typeof LambertCtor !== "function") {
     return;
   }
 
+  const convertedMaterials = new Map<unknown, unknown>();
+
   const convertSingle = (mat: unknown): unknown => {
     if (!mat || typeof mat !== "object") {
       return mat;
+    }
+    if (convertedMaterials.has(mat)) {
+      return convertedMaterials.get(mat);
     }
     const pbr = mat as PbrMaterialLike;
     if (pbr.isMeshLambertMaterial) {
@@ -272,6 +237,7 @@ export function downgradeGlbMaterialsToLambert(
       }
     }
     pbr.dispose?.();
+    convertedMaterials.set(mat, lambert);
     return lambert;
   };
 
@@ -416,17 +382,10 @@ export function createGlbModelComponentDefinition(
 }
 
 export function registerGlbModelComponent(): void {
-  const globalAframe = (
-    globalThis as unknown as {
-      AFRAME?: { registerComponent: (name: string, def: unknown) => void };
-    }
-  ).AFRAME;
-  if (globalAframe && typeof globalAframe.registerComponent === "function") {
-    globalAframe.registerComponent(
-      "cv-glb-model",
-      createGlbModelComponentDefinition(),
-    );
-  }
+  registerAFrameComponent(
+    "cv-glb-model",
+    createGlbModelComponentDefinition(),
+  );
 }
 
 if (typeof globalThis !== "undefined") {

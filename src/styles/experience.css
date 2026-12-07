@@ -1,0 +1,341 @@
+/* Experience Screen HUD (Screen 4) */
+.cv-screen--experience {
+  background-color: transparent !important;
+  justify-content: flex-start;
+  pointer-events: none !important;
+  padding: 16px;
+}
+
+.cv-hud-topbar {
+  width: 100%;
+  display: flex;
+  justify-content: flex-end;
+  align-items: center;
+  pointer-events: auto;
+}
+
+.cv-hud-topbar--hidden {
+  display: none !important;
+  pointer-events: none !important;
+}
+
+.cv-hud-topbar-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.cv-hud-topbar .cv-btn {
+  font-size: 17px;
+}
+
+.cv-hud-exit-btn,
+.cv-hud-settings-btn {
+  width: auto !important;
+  min-height: 44px !important;
+  padding: 8px 18px !important;
+  font-size: 17px !important;
+  background-color: rgba(11, 15, 23, 0.88) !important;
+  border-color: var(--cv-color-border-faja);
+  backdrop-filter: blur(8px);
+}
+
+/* Portrait Orientation Guard Overlay for 2D Mobile Experience */
+.cv-portrait-guard {
+  position: fixed;
+  inset: 0;
+  z-index: 270;
+  display: flex;
+  justify-content: center;
+  align-items: center;
+  padding: 24px;
+  background-color: rgba(11, 15, 23, 0.96);
+  pointer-events: auto;
+}
+
+.cv-portrait-guard[hidden] {
+  display: none !important;
+}
+
+.cv-portrait-guard__card {
+  width: min(380px, 100%);
+  padding: 28px 24px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  text-align: center;
+  gap: 16px;
+}
+
+.cv-portrait-guard__icon {
+  width: 148px;
+  height: auto;
+  animation: cv-portrait-nudge 2.4s var(--cv-transition-easing) infinite;
+}
+
+@keyframes cv-portrait-nudge {
+  0%, 100% {
+    transform: rotate(0deg);
+  }
+  50% {
+    transform: rotate(-6deg);
+  }
+}
+
+.cv-portrait-guard__title {
+  font-size: 22px;
+}
+
+.cv-portrait-guard__desc {
+  font-size: 16px;
+}
+
+.cv-portrait-guard__exit-btn {
+  max-width: 220px;
+  margin-top: 4px;
+}
+
+.cv-settings-modal-backdrop {
+  position: fixed;
+  inset: 0;
+  display: flex;
+  justify-content: center;
+  align-items: center;
+  padding: 20px;
+  pointer-events: auto;
+  z-index: 250;
+}
+
+.cv-settings-modal-backdrop[hidden],
+.cv-perf-confirm-backdrop[hidden] {
+  display: none !important;
+}
+
+.cv-perf-confirm-backdrop {
+  position: fixed;
+  inset: 0;
+  display: flex;
+  justify-content: center;
+  align-items: center;
+  padding: 20px;
+  pointer-events: auto;
+  z-index: 260;
+}
+
+.cv-perf-confirm-card {
+  max-width: 390px;
+  gap: 14px;
+}
+
+.cv-perf-confirm-card .cv-title {
+  font-size: 22px;
+}
+
+.cv-perf-confirm-text {
+  margin: 0;
+  font-size: 15px;
+  line-height: 1.45;
+  color: var(--md-sys-color-on-surface-variant);
+}
+
+.cv-perf-confirm-actions {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  margin-top: 4px;
+}
+
+.cv-settings-modal-card {
+  max-width: 380px;
+  gap: 18px;
+}
+
+.cv-settings-modal-card .cv-title {
+  font-size: 26px;
+}
+
+.cv-settings-modal-card .cv-btn {
+  font-size: 17px;
+}
+
+.cv-settings-modal-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.cv-settings-modal-close {
+  width: auto !important;
+  min-width: 40px;
+  min-height: 40px !important;
+  padding: 6px 12px !important;
+}
+
+.cv-settings-sound-btn {
+  width: 100%;
+  justify-content: center;
+  font-weight: 600;
+}
+
+.cv-settings-sound-btn--active {
+  border-color: var(--cv-color-accent-cempasuchil);
+  background-color: rgba(217, 155, 38, 0.16);
+  color: var(--cv-color-accent-cempasuchil);
+}
+
+.cv-settings-volume-group {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.cv-settings-volume-header {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 8px;
+  font-size: 17px;
+  font-weight: 600;
+  color: var(--md-sys-color-on-surface);
+}
+
+.cv-settings-volume-value {
+  font-size: 16px;
+  font-variant-numeric: tabular-nums;
+  color: var(--cv-color-accent-turquesa);
+}
+
+.cv-volume-bars-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+}
+
+.cv-volume-step-btn {
+  width: 42px !important;
+  min-width: 42px;
+  min-height: 40px !important;
+  padding: 6px 0 !important;
+  font-size: 22px !important;
+  line-height: 1;
+}
+
+.cv-volume-bars {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  flex: 1;
+}
+
+.cv-volume-bar {
+  width: 18px;
+  height: 30px;
+  border-radius: 5px;
+  border: 1px solid var(--md-sys-color-outline-variant);
+  background-color: rgba(51, 65, 85, 0.72);
+  cursor: pointer;
+  transition:
+    background-color 120ms ease,
+    border-color 120ms ease,
+    transform 120ms ease;
+}
+
+.cv-volume-bar:active {
+  transform: scale(0.95);
+}
+
+.cv-volume-bar--active {
+  background-color: var(--cv-color-accent-cempasuchil);
+  border-color: var(--cv-color-accent-cempasuchil);
+}
+
+[data-volume-channel="effects"] .cv-volume-bar--active {
+  background-color: var(--cv-color-accent-turquesa);
+  border-color: var(--cv-color-accent-turquesa);
+}
+
+/* A-Frame WebXR Scene Styling */
+a-scene {
+  position: fixed !important;
+  inset: 0 !important;
+  width: 100% !important;
+  height: 100% !important;
+  height: 100dvh !important;
+  z-index: 10 !important;
+  opacity: 0;
+  visibility: hidden;
+  pointer-events: none;
+  touch-action: none;
+  user-select: none;
+  -webkit-user-select: none;
+  -webkit-touch-callout: none;
+  transition:
+    opacity var(--cv-transition-duration) var(--cv-transition-easing),
+    visibility var(--cv-transition-duration) var(--cv-transition-easing);
+}
+
+a-scene.cv-scene--active {
+  opacity: 1 !important;
+  visibility: visible !important;
+  pointer-events: auto !important;
+}
+
+/* Suppress default engine-injected VR/AR floating buttons */
+.a-enter-vr,
+.a-enter-ar {
+  display: none !important;
+}
+
+a-scene canvas.a-canvas {
+  width: 100% !important;
+  height: 100% !important;
+  touch-action: none;
+  user-select: none;
+  -webkit-user-select: none;
+  -webkit-touch-callout: none;
+}
+
+/* Minimal Cardboard VR Chrome Overlay (iOS / non-WebXR mobile stereo fallback) */
+.cv-cardboard-overlay {
+  position: fixed;
+  inset: 0;
+  z-index: 40;
+  pointer-events: none;
+}
+
+.cv-cardboard-overlay[hidden] {
+  display: none !important;
+}
+
+.cv-cardboard-divider {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: 50%;
+  width: 1px;
+  transform: translateX(-0.5px);
+  background: rgba(237, 232, 223, 0.35);
+  pointer-events: none;
+}
+
+.cv-cardboard-exit-btn {
+  position: absolute;
+  top: max(12px, env(safe-area-inset-top));
+  left: max(12px, env(safe-area-inset-left));
+  width: 40px;
+  height: 40px;
+  border-radius: 999px;
+  border: 1px solid rgba(237, 232, 223, 0.32);
+  background: rgba(11, 15, 23, 0.56);
+  color: var(--cv-color-text-bone);
+  font-size: 1.05rem;
+  line-height: 1;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  pointer-events: auto;
+  cursor: pointer;
+}

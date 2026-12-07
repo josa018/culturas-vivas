@@ -452,7 +452,7 @@ describe("Gaze-Fuse Radial Progress Reticle (cv-gaze-reticle)", () => {
     ).toBe("CINEMA_DIM");
   });
 
-  it("enables StereoTextureMapper.THREE_LAYER_LEFT on cursor raycaster during init, componentchanged, and tick", async () => {
+  it("enables StereoTextureMapper.THREE_LAYER_LEFT on cursor raycaster during init and componentchanged without per-frame tick mutation", async () => {
     const { StereoTextureMapper } = await import(
       "../../src/experience/stereo-mapper"
     );
@@ -488,7 +488,7 @@ describe("Gaze-Fuse Radial Progress Reticle (cv-gaze-reticle)", () => {
 
     enableLayer.mockClear();
     instance.tick();
-    expect(enableLayer).toHaveBeenCalledWith(StereoTextureMapper.THREE_LAYER_LEFT);
+    expect(enableLayer).not.toHaveBeenCalled();
 
     instance.remove();
   });
@@ -1068,5 +1068,45 @@ describe("Gaze-Fuse Radial Progress Reticle (cv-gaze-reticle)", () => {
 
     instance.remove();
     scene.remove();
+  });
+
+  it("syncs raycaster stereo layer during init() and componentchanged rather than mutating layers inside tick()", () => {
+    const enableSpy = vi.fn();
+    const cursorEl = document.createElement("a-cursor") as GazeReticleEntity;
+    cursorEl.components = {
+      raycaster: {
+        intersections: [],
+        raycaster: {
+          layers: { enable: enableSpy },
+          intersectObjects: () => [],
+        },
+      },
+    };
+
+    const def = createGazeReticleComponentDefinition({
+      nowMs: () => 1000,
+    });
+    const instance = Object.create(def) as GazeReticleComponentInstance;
+    instance.el = cursorEl;
+    instance.data = {
+      fuseTimeout: INSPECTION_TIMINGS.FUSE_TIMEOUT_MS,
+      accentColor: RETICLE_TOKENS.DEFAULT_ACCENT_COLOR,
+    };
+
+    instance.init();
+    expect(enableSpy).toHaveBeenCalledTimes(1);
+
+    enableSpy.mockClear();
+    for (let i = 0; i < 10; i += 1) {
+      instance.tick();
+    }
+    expect(enableSpy).not.toHaveBeenCalled();
+
+    cursorEl.dispatchEvent(
+      new CustomEvent("componentchanged", { detail: { name: "raycaster" } }),
+    );
+    expect(enableSpy).toHaveBeenCalledTimes(1);
+
+    instance.remove();
   });
 });

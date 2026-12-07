@@ -1,3 +1,4 @@
+import { registerAFrameComponent } from "../aframe-runtime";
 import type { StereoEye } from "../stereo-mapper";
 import { StereoEye as StereoEyeValues, StereoTextureMapper } from "../stereo-mapper";
 
@@ -209,17 +210,10 @@ export function createStereoMediaComponentDefinition() {
 }
 
 export function registerStereoMediaComponent(): void {
-  const globalAframe = (
-    globalThis as unknown as {
-      AFRAME?: { registerComponent: (name: string, def: unknown) => void };
-    }
-  ).AFRAME;
-  if (globalAframe && typeof globalAframe.registerComponent === "function") {
-    globalAframe.registerComponent(
-      "cv-stereo-media",
-      createStereoMediaComponentDefinition(),
-    );
-  }
+  registerAFrameComponent(
+    "cv-stereo-media",
+    createStereoMediaComponentDefinition(),
+  );
 }
 
 // Auto-register if AFRAME is already loaded in the environment

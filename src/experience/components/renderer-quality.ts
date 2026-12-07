@@ -1,4 +1,8 @@
 import {
+  registerAFrameComponent,
+  resolveThreeRuntime,
+} from "../aframe-runtime";
+import {
   getSharedPerformancePreferencesStore,
   type PerformancePreferencesStore,
 } from "../performance-preferences-store";
@@ -51,11 +55,7 @@ function resolveToneMappingConstants(
   if (override) {
     return override;
   }
-  const g = globalThis as unknown as {
-    AFRAME?: { THREE?: ToneMappingConstants };
-    THREE?: ToneMappingConstants;
-  };
-  return g.AFRAME?.THREE ?? g.THREE ?? {};
+  return resolveThreeRuntime<ToneMappingConstants>() ?? {};
 }
 
 /**
@@ -175,25 +175,11 @@ export function createRendererQualityComponentDefinition(
 export function registerRendererQualityComponent(
   deps?: RendererQualityDependencies,
 ): void {
-  const globalAFrame = (
-    globalThis as unknown as {
-      AFRAME?: {
-        components?: Record<string, unknown>;
-        registerComponent: (name: string, def: unknown) => void;
-      };
-    }
-  ).AFRAME;
-
-  if (
-    globalAFrame &&
-    typeof globalAFrame.registerComponent === "function" &&
-    !globalAFrame.components?.["cv-renderer-quality"]
-  ) {
-    globalAFrame.registerComponent(
-      "cv-renderer-quality",
-      createRendererQualityComponentDefinition(deps),
-    );
-  }
+  registerAFrameComponent(
+    "cv-renderer-quality",
+    createRendererQualityComponentDefinition(deps),
+    { skipIfRegistered: true },
+  );
 }
 
 if (typeof globalThis !== "undefined") {

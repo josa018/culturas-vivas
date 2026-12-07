@@ -78,7 +78,7 @@ export class WelcomeScreenView implements ScreenView {
     vrIconBox.className = "cv-mode-card__icon-box";
     const vrIcon = document.createElement("img");
     vrIcon.src = CULTURAL_ASSETS.MODE_VR_ICON;
-    vrIcon.alt = "Visor VR";
+    vrIcon.alt = UI_TEXT.WELCOME_ICON_ALT_VR;
     vrIconBox.appendChild(vrIcon);
 
     const vrInfo = document.createElement("div");
@@ -120,7 +120,7 @@ export class WelcomeScreenView implements ScreenView {
     touchIconBox.className = "cv-mode-card__icon-box";
     const touchIcon = document.createElement("img");
     touchIcon.src = CULTURAL_ASSETS.MODE_TOUCH_ICON;
-    touchIcon.alt = "Modo Táctil";
+    touchIcon.alt = UI_TEXT.WELCOME_ICON_ALT_TOUCH;
     touchIconBox.appendChild(touchIcon);
 
     const touchInfo = document.createElement("div");
