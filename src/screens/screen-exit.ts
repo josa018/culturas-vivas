@@ -2,21 +2,33 @@ import { ScreenId, NavigationAction } from "../navigation/index";
 import { ViewMode } from "../navigation/types";
 import type { ScreenView, NavigationDispatcher } from "./base-screen";
 import { UI_CLASSES, UI_TEXT } from "./constants";
+import { MOTION_PERMISSION_STATE } from "../experience/constants";
+import {
+  getSharedMotionPermissionController,
+  isMotionPermissionAllowed,
+  type MotionPermissionController,
+} from "../experience/motion-permission-controller";
 
 export class ExitModalScreenView implements ScreenView {
   public readonly id = ScreenId.EXIT_MODAL;
   private container: HTMLElement | null = null;
   private readonly dispatch: NavigationDispatcher;
+  private readonly motionPermissionController: MotionPermissionController;
   private viewMode: string = ViewMode.VR;
   private switchModeBtnEl: HTMLButtonElement | null = null;
   private switchModeLabelEl: HTMLSpanElement | null = null;
+  private motionAlertEl: HTMLElement | null = null;
+  private motionAlertTextEl: HTMLElement | null = null;
 
   constructor(
     dispatch: NavigationDispatcher,
     viewMode: string = ViewMode.VR,
+    motionPermissionController?: MotionPermissionController,
   ) {
     this.dispatch = dispatch;
     this.viewMode = viewMode;
+    this.motionPermissionController =
+      motionPermissionController ?? getSharedMotionPermissionController();
   }
 
   public setViewMode(viewMode: string): void {
@@ -58,8 +70,54 @@ export class ExitModalScreenView implements ScreenView {
     resumeLabel.textContent = UI_TEXT.EXIT_MODAL_BTN_RESUME;
     resumeBtn.appendChild(resumeLabel);
 
+    const motionAlert = document.createElement("div");
+    motionAlert.className = UI_CLASSES.MOTION_ALERT_BOX;
+    motionAlert.setAttribute("data-motion-permission-alert", "true");
+    motionAlert.setAttribute("role", "alert");
+    motionAlert.hidden = true;
+
+    const motionAlertText = document.createElement("p");
+    motionAlertText.className = UI_CLASSES.MOTION_ALERT_TEXT;
+    motionAlertText.textContent = UI_TEXT.MOTION_PERMISSION_DENIED_DESC;
+
+    const motionFallbackBtn = document.createElement("button");
+    motionFallbackBtn.type = "button";
+    motionFallbackBtn.className = `${UI_CLASSES.BUTTON_SECONDARY} ${UI_CLASSES.MOTION_ALERT_ACTION}`;
+    motionFallbackBtn.setAttribute("data-action", "motion-fallback-touch");
+    motionFallbackBtn.textContent = UI_TEXT.EXIT_MODAL_BTN_SWITCH_TOUCH;
+    motionFallbackBtn.addEventListener("click", (event) => {
+      event.stopPropagation();
+      this.hideMotionAlert();
+      this.dispatch(NavigationAction.SWITCH_TO_TOUCH);
+    });
+
+    motionAlert.append(motionAlertText, motionFallbackBtn);
+    this.motionAlertEl = motionAlert;
+    this.motionAlertTextEl = motionAlertText;
+
     resumeBtn.addEventListener("click", (event) => {
       event.stopPropagation();
+      this.hideMotionAlert();
+      if (
+        this.viewMode === ViewMode.VR &&
+        (this.motionPermissionController.requiresExplicitPermission() ||
+          !this.motionPermissionController.isSecureContext())
+      ) {
+        void this.motionPermissionController
+          .requestFromUserGesture()
+          .then((state) => {
+            if (isMotionPermissionAllowed(state)) {
+              this.dispatch(NavigationAction.RESUME_TOUR);
+            } else {
+              this.showMotionAlert(
+                state === MOTION_PERMISSION_STATE.INSECURE_CONTEXT
+                  ? UI_TEXT.MOTION_PERMISSION_INSECURE_DESC
+                  : UI_TEXT.MOTION_PERMISSION_DENIED_DESC,
+              );
+            }
+          });
+        return;
+      }
       this.dispatch(NavigationAction.RESUME_TOUR);
     });
 
@@ -98,7 +156,7 @@ export class ExitModalScreenView implements ScreenView {
     });
 
     buttonStack.append(resumeBtn, switchModeBtn, exitBtn);
-    card.append(title, subtitle, buttonStack);
+    card.append(title, subtitle, motionAlert, buttonStack);
     backdrop.appendChild(card);
 
     parent.appendChild(backdrop);
@@ -108,6 +166,8 @@ export class ExitModalScreenView implements ScreenView {
   public unmount(): void {
     this.switchModeBtnEl = null;
     this.switchModeLabelEl = null;
+    this.motionAlertEl = null;
+    this.motionAlertTextEl = null;
     if (this.container) {
       this.container.remove();
       this.container = null;
@@ -115,10 +175,26 @@ export class ExitModalScreenView implements ScreenView {
   }
 
   public show(): void {
+    this.hideMotionAlert();
     this.syncSwitchModeButton();
     if (this.container) {
       this.container.classList.add(UI_CLASSES.SCREEN_ACTIVE);
       this.container.classList.remove(UI_CLASSES.SCREEN_HIDDEN);
+    }
+  }
+
+  private showMotionAlert(message: string): void {
+    if (this.motionAlertTextEl) {
+      this.motionAlertTextEl.textContent = message;
+    }
+    if (this.motionAlertEl) {
+      this.motionAlertEl.hidden = false;
+    }
+  }
+
+  private hideMotionAlert(): void {
+    if (this.motionAlertEl) {
+      this.motionAlertEl.hidden = true;
     }
   }
 

@@ -13,6 +13,12 @@ import {
   AudioEngine,
   getSharedAudioEngine,
 } from "../experience/audio/audio-engine";
+import { MOTION_PERMISSION_STATE } from "../experience/constants";
+import {
+  getSharedMotionPermissionController,
+  isMotionPermissionAllowed,
+  type MotionPermissionController,
+} from "../experience/motion-permission-controller";
 
 export interface TutorialScreenOptions {
   readonly audioPreferencesStore?: AudioPreferencesStore;
@@ -21,6 +27,7 @@ export interface TutorialScreenOptions {
     SharedVideoController,
     "unlockFromUserGesture"
   >;
+  readonly motionPermissionController?: MotionPermissionController;
 }
 
 const SVG_NS = "http://www.w3.org/2000/svg";
@@ -58,11 +65,14 @@ export class TutorialScreenView implements ScreenView {
     SharedVideoController,
     "unlockFromUserGesture"
   >;
+  private readonly motionPermissionController: MotionPermissionController;
   private soundOffBtnEl: HTMLButtonElement | null = null;
   private soundOnBtnEl: HTMLButtonElement | null = null;
   private titleEl: HTMLHeadingElement | null = null;
   private illustrationImgEl: HTMLImageElement | null = null;
   private stepsListEl: HTMLOListElement | null = null;
+  private motionAlertEl: HTMLElement | null = null;
+  private motionAlertTextEl: HTMLElement | null = null;
   private viewMode: string = ViewMode.VR;
 
   constructor(
@@ -74,6 +84,9 @@ export class TutorialScreenView implements ScreenView {
       options.audioPreferencesStore ?? getSharedAudioPreferencesStore();
     this.audioEngine = options.audioEngine ?? getSharedAudioEngine();
     this.videoController = options.videoController ?? getSharedVideoController();
+    this.motionPermissionController =
+      options.motionPermissionController ??
+      getSharedMotionPermissionController();
   }
 
   public mount(parent: HTMLElement): void {
@@ -170,10 +183,59 @@ export class TutorialScreenView implements ScreenView {
     btnLabel.textContent = UI_TEXT.TUTORIAL_BTN_START;
     startButton.appendChild(btnLabel);
 
+    const motionAlert = document.createElement("div");
+    motionAlert.className = UI_CLASSES.MOTION_ALERT_BOX;
+    motionAlert.setAttribute("data-motion-permission-alert", "true");
+    motionAlert.setAttribute("role", "alert");
+    motionAlert.hidden = true;
+
+    const motionAlertText = document.createElement("p");
+    motionAlertText.className = UI_CLASSES.MOTION_ALERT_TEXT;
+    motionAlertText.textContent = UI_TEXT.MOTION_PERMISSION_DENIED_DESC;
+
+    const motionFallbackBtn = document.createElement("button");
+    motionFallbackBtn.type = "button";
+    motionFallbackBtn.className = `${UI_CLASSES.BUTTON_SECONDARY} ${UI_CLASSES.MOTION_ALERT_ACTION}`;
+    motionFallbackBtn.setAttribute("data-action", "motion-fallback-touch");
+    motionFallbackBtn.textContent = UI_TEXT.EXIT_MODAL_BTN_SWITCH_TOUCH;
+    motionFallbackBtn.addEventListener("click", (event) => {
+      event.stopPropagation();
+      this.hideMotionAlert();
+      this.dispatch(NavigationAction.SELECT_2D);
+      this.dispatch(NavigationAction.CONFIRM_INSERTION);
+    });
+
+    motionAlert.append(motionAlertText, motionFallbackBtn);
+    this.motionAlertEl = motionAlert;
+    this.motionAlertTextEl = motionAlertText;
+
     startButton.addEventListener("click", (event) => {
       event.stopPropagation();
+      this.hideMotionAlert();
       void this.audioEngine.unlockFromUserGesture();
       void this.videoController.unlockFromUserGesture();
+
+      if (
+        this.viewMode === ViewMode.VR &&
+        (this.motionPermissionController.requiresExplicitPermission() ||
+          !this.motionPermissionController.isSecureContext())
+      ) {
+        void this.motionPermissionController
+          .requestFromUserGesture()
+          .then((state) => {
+            if (isMotionPermissionAllowed(state)) {
+              this.dispatch(NavigationAction.CONFIRM_INSERTION);
+            } else {
+              this.showMotionAlert(
+                state === MOTION_PERMISSION_STATE.INSECURE_CONTEXT
+                  ? UI_TEXT.MOTION_PERMISSION_INSECURE_DESC
+                  : UI_TEXT.MOTION_PERMISSION_DENIED_DESC,
+              );
+            }
+          });
+        return;
+      }
+
       this.dispatch(NavigationAction.CONFIRM_INSERTION);
     });
 
@@ -182,6 +244,7 @@ export class TutorialScreenView implements ScreenView {
       illustration,
       list,
       soundSection,
+      motionAlert,
       startButton,
     );
     element.appendChild(card);
@@ -201,6 +264,8 @@ export class TutorialScreenView implements ScreenView {
     this.titleEl = null;
     this.illustrationImgEl = null;
     this.stepsListEl = null;
+    this.motionAlertEl = null;
+    this.motionAlertTextEl = null;
     if (this.container) {
       this.container.remove();
       this.container = null;
@@ -208,11 +273,27 @@ export class TutorialScreenView implements ScreenView {
   }
 
   public show(): void {
+    this.hideMotionAlert();
     this.syncModeContent();
     this.syncSoundSelector();
     if (this.container) {
       this.container.classList.add(UI_CLASSES.SCREEN_ACTIVE);
       this.container.classList.remove(UI_CLASSES.SCREEN_HIDDEN);
+    }
+  }
+
+  private showMotionAlert(message: string): void {
+    if (this.motionAlertTextEl) {
+      this.motionAlertTextEl.textContent = message;
+    }
+    if (this.motionAlertEl) {
+      this.motionAlertEl.hidden = false;
+    }
+  }
+
+  private hideMotionAlert(): void {
+    if (this.motionAlertEl) {
+      this.motionAlertEl.hidden = true;
     }
   }
 

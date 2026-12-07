@@ -14,12 +14,15 @@ interface VercelConfig {
 
 const TEST_CONFIG = {
   VERCEL_CONFIG_FILE: "vercel.json",
+  EXPECTED_AUDIT_LOGS_SOURCE: "/api/admin/audit-logs",
+  EXPECTED_AUDIT_LOGS_DESTINATION: "/api/admin/users?resource=audit-logs",
   EXPECTED_API_SOURCE: "/api/:path*",
   EXPECTED_API_DESTINATION: "/api/:path*",
   EXPECTED_SPA_SOURCE: "/((?!api/).*)",
   EXPECTED_SPA_DESTINATION: "/index.html",
   SPA_PATHS: ["/admin", "/admin/", "/", "/survey", "/tutorial"],
   API_PATHS: [
+    "/api/admin/audit-logs",
     "/api/admin/stats",
     "/api/session/start",
     "/api/session/ping",
@@ -37,15 +40,25 @@ describe("Vercel SPA Routing Configuration", () => {
     const parsed: VercelConfig = JSON.parse(rawContent);
 
     expect(Array.isArray(parsed.rewrites)).toBe(true);
-    expect((parsed.rewrites ?? []).length).toBeGreaterThanOrEqual(2);
+    expect((parsed.rewrites ?? []).length).toBeGreaterThanOrEqual(3);
 
-    const [apiRule, spaRule] = parsed.rewrites!;
+    const rewrites = parsed.rewrites!;
+    const auditLogsIndex = rewrites.findIndex(
+      (rule) => rule.source === TEST_CONFIG.EXPECTED_AUDIT_LOGS_SOURCE,
+    );
+    const apiRuleIndex = rewrites.findIndex(
+      (rule) => rule.source === TEST_CONFIG.EXPECTED_API_SOURCE,
+    );
+    const spaRule = rewrites[rewrites.length - 1]!;
 
-    // Verify Rule 1: API bypass
-    expect(apiRule.source).toBe(TEST_CONFIG.EXPECTED_API_SOURCE);
-    expect(apiRule.destination).toBe(TEST_CONFIG.EXPECTED_API_DESTINATION);
-
-    // Verify Rule 2: SPA fallback
+    expect(auditLogsIndex).toBeGreaterThanOrEqual(0);
+    expect(apiRuleIndex).toBeGreaterThan(auditLogsIndex);
+    expect(rewrites[auditLogsIndex]!.destination).toBe(
+      TEST_CONFIG.EXPECTED_AUDIT_LOGS_DESTINATION,
+    );
+    expect(rewrites[apiRuleIndex]!.destination).toBe(
+      TEST_CONFIG.EXPECTED_API_DESTINATION,
+    );
     expect(spaRule.source).toBe(TEST_CONFIG.EXPECTED_SPA_SOURCE);
     expect(spaRule.destination).toBe(TEST_CONFIG.EXPECTED_SPA_DESTINATION);
   });
@@ -53,7 +66,9 @@ describe("Vercel SPA Routing Configuration", () => {
   it("matches SPA and API routes against rewrite pattern regex", () => {
     const rawContent = fs.readFileSync(configPath, "utf-8");
     const parsed: VercelConfig = JSON.parse(rawContent);
-    const [, spaRule] = parsed.rewrites!;
+    const spaRule = parsed.rewrites!.find(
+      (rule) => rule.source === TEST_CONFIG.EXPECTED_SPA_SOURCE,
+    )!;
     const regex = new RegExp(`^${spaRule.source}$`);
 
     for (const spaPath of TEST_CONFIG.SPA_PATHS) {

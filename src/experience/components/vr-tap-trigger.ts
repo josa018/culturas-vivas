@@ -1,4 +1,5 @@
 import {
+  CARDBOARD_STEREO_TOKENS,
   STAND_MEDIA_WAKE_EVENT,
   VR_HUD_ELEMENT_IDS,
   VR_HUD_MAX_TAP_DRAG_PX,
@@ -66,6 +67,7 @@ export interface VrTapTriggerEntity extends HTMLElement {
         isPresenting?: boolean;
       };
     };
+    is?: (state: string) => boolean;
   };
 }
 
@@ -326,10 +328,12 @@ export function createVrTapTriggerComponentDefinition(
     ): TapEvaluationOutcome {
       const upEl = extractIntersectedEl(evt, this.cursorEl);
       const upPoint = extractPointFromCursorEvent(evt);
-      const isXrPresenting = Boolean(
-        resolveSceneEl(this.el)?.renderer?.xr?.isPresenting,
+      const sceneEl = resolveSceneEl(this.el);
+      const isVrPresenting = Boolean(
+        sceneEl?.renderer?.xr?.isPresenting ||
+          sceneEl?.is?.(CARDBOARD_STEREO_TOKENS.VR_MODE_STATE),
       );
-      const dragDistancePx = isXrPresenting
+      const dragDistancePx = isVrPresenting
         ? 0
         : computeDragDistancePx(this.downPoint, upPoint);
       const elapsedSinceLastTapMs = nowMs - this.lastActivationTimestampMs;

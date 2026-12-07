@@ -20,14 +20,36 @@ import {
   type PortalActivatedEventDetail,
 } from "../experience/components/portal-waypoint";
 import {
+  CARDBOARD_STEREO_TOKENS,
   DEFAULT_ROOM_ID,
   PERFORMANCE_MODE,
   PLAYER_RIG_TOKENS,
   RETICLE_TOKENS,
   ROOM_PORTAL_ACCENTS,
   VR_HUD_ELEMENT_IDS,
+  VR_PRESENTATION_MODE,
   type PerformanceMode,
+  type VrPresentationMode,
 } from "../experience/constants";
+import {
+  CardboardStereoSession,
+  type CardboardStereoSceneLike,
+} from "../experience/cardboard-stereo-session";
+import {
+  IosOrientationSync,
+  type MagicWindowControlsLike,
+} from "../experience/ios-orientation-sync";
+import { getSharedOfflineMediaSyncController } from "../pwa/offline-media-sync";
+import {
+  createOfflinePrepPanel,
+  type OfflinePrepControllerPort,
+  type OfflinePrepPanelHandle,
+} from "../pwa/offline-prep-widget";
+import { isMobileUserAgent } from "../experience/renderer-quality";
+import {
+  detectVrPresentationMode,
+  resolveVrPresentationMode,
+} from "../experience/vr-presentation-resolver";
 import {
   LOBBY_ENTRY_YAW_RAD,
   computeInitialLobbyVrRigYawRad,
@@ -134,6 +156,10 @@ interface AFrameSceneElement extends HTMLElement {
   };
 }
 
+export type VrPresentationResolverFn = () =>
+  | VrPresentationMode
+  | Promise<VrPresentationMode>;
+
 export class ExperienceScreenView implements ScreenView {
   public readonly id = ScreenId.EXPERIENCE_3D;
   private container: HTMLElement | null = null;
@@ -169,11 +195,19 @@ export class ExperienceScreenView implements ScreenView {
   private perfConfirmModalEl: HTMLElement | null = null;
   private perfConfirmTitleEl: HTMLElement | null = null;
   private portraitGuardEl: HTMLElement | null = null;
+  private portraitGuardTitleEl: HTMLElement | null = null;
+  private portraitGuardDescEl: HTMLElement | null = null;
+  private cardboardOverlayEl: HTMLElement | null = null;
   private pendingPerfMode: PerformanceMode | null = null;
   private unsubscribeAudioPrefs: (() => void) | null = null;
   private unsubscribePerfPrefs: (() => void) | null = null;
   private unsubscribeOrientation: (() => void) | null = null;
   private readonly orientationController: LandscapeOrientationController;
+  private readonly vrPresentationResolver?: VrPresentationResolverFn;
+  private readonly cardboardStereoSession: CardboardStereoSession;
+  private iosOrientationSync: IosOrientationSync | null = null;
+  private readonly offlineMediaSyncController: OfflinePrepControllerPort;
+  private offlinePrepPanelHandle: OfflinePrepPanelHandle | null = null;
   private lastSyncedViewportSize: { width: number; height: number } | null = null;
   private perfTransitionEpoch = 0;
 
@@ -189,6 +223,10 @@ export class ExperienceScreenView implements ScreenView {
     reticlePreferencesStore?: ReticlePreferencesStore,
     performancePreferencesStore?: PerformancePreferencesStore,
     orientationController?: LandscapeOrientationController,
+    vrPresentationResolver?: VrPresentationResolverFn,
+    cardboardStereoSession?: CardboardStereoSession,
+    iosOrientationSync?: IosOrientationSync,
+    offlineMediaSyncController?: OfflinePrepControllerPort,
   ) {
     this.dispatch = dispatch;
     this.viewMode = viewMode;
@@ -206,6 +244,12 @@ export class ExperienceScreenView implements ScreenView {
     this.videoController = videoController ?? getSharedVideoController();
     this.orientationController =
       orientationController ?? new LandscapeOrientationController();
+    this.vrPresentationResolver = vrPresentationResolver;
+    this.cardboardStereoSession =
+      cardboardStereoSession ?? new CardboardStereoSession();
+    this.iosOrientationSync = iosOrientationSync ?? null;
+    this.offlineMediaSyncController =
+      offlineMediaSyncController ?? getSharedOfflineMediaSyncController();
   }
 
   public getTransitionStateMachine(): RoomTransitionStateMachine {
@@ -317,17 +361,26 @@ export class ExperienceScreenView implements ScreenView {
     const settingsModal = this.buildSettingsModal();
     const perfConfirmModal = this.buildPerfConfirmModal();
     const portraitGuard = this.buildPortraitGuard();
-    hudOverlay.append(topBar, settingsModal, perfConfirmModal, portraitGuard);
+    const cardboardOverlay = this.buildCardboardOverlay();
+    hudOverlay.append(
+      topBar,
+      settingsModal,
+      perfConfirmModal,
+      portraitGuard,
+      cardboardOverlay,
+    );
 
     parent.appendChild(hudOverlay);
     this.container = hudOverlay;
     this.topBarEl = topBar;
     this.portraitGuardEl = portraitGuard;
+    this.cardboardOverlayEl = cardboardOverlay;
     this.unsubscribeOrientation = this.orientationController.subscribe(
       (snapshot, previousGuardVisible) => {
         if (this.portraitGuardEl) {
           this.portraitGuardEl.hidden = !snapshot.shouldShowPortraitGuard;
         }
+        this.syncCardboardOverlayVisibility(snapshot);
         if (snapshot.active && typeof document !== "undefined") {
           const scene = document.querySelector<AFrameSceneElement>("a-scene");
           if (scene) {
@@ -351,6 +404,18 @@ export class ExperienceScreenView implements ScreenView {
                   width: snapshot.width!,
                   height: snapshot.height!,
                 };
+              }
+              if (
+                previousGuardVisible &&
+                !snapshot.shouldShowPortraitGuard &&
+                this.cardboardStereoSession.isActive() &&
+                typeof window !== "undefined" &&
+                typeof window.scrollTo === "function"
+              ) {
+                window.scrollTo(
+                  0,
+                  CARDBOARD_STEREO_TOKENS.SAFARI_SCROLL_NUDGE_Y_PX,
+                );
               }
               if (typeof scene.resize === "function") {
                 scene.resize();
@@ -384,10 +449,12 @@ export class ExperienceScreenView implements ScreenView {
     const title = document.createElement("h2");
     title.className = `cv-title ${UI_CLASSES.PORTRAIT_GUARD_TITLE}`;
     title.textContent = UI_TEXT.PORTRAIT_GUARD_TITLE;
+    this.portraitGuardTitleEl = title;
 
     const desc = document.createElement("p");
     desc.className = `cv-description ${UI_CLASSES.PORTRAIT_GUARD_DESC}`;
     desc.textContent = UI_TEXT.PORTRAIT_GUARD_DESC;
+    this.portraitGuardDescEl = desc;
 
     const exitBtn = document.createElement("button");
     exitBtn.type = "button";
@@ -404,12 +471,75 @@ export class ExperienceScreenView implements ScreenView {
     return backdrop;
   }
 
+  private buildCardboardOverlay(): HTMLElement {
+    const overlay = document.createElement("div");
+    overlay.className = UI_CLASSES.CARDBOARD_OVERLAY;
+    overlay.setAttribute("data-cardboard-overlay", "true");
+    overlay.hidden = true;
+
+    const divider = document.createElement("div");
+    divider.className = UI_CLASSES.CARDBOARD_DIVIDER;
+    divider.setAttribute("aria-hidden", "true");
+
+    const exitBtn = document.createElement("button");
+    exitBtn.type = "button";
+    exitBtn.className = UI_CLASSES.CARDBOARD_EXIT_BTN;
+    exitBtn.setAttribute("data-action", "cardboard-exit-vr");
+    exitBtn.setAttribute("aria-label", UI_TEXT.CARDBOARD_EXIT_ARIA);
+    exitBtn.textContent = UI_TEXT.SETTINGS_MODAL_CLOSE_GLYPH;
+    exitBtn.addEventListener("click", (event) => {
+      event.stopPropagation();
+      this.isProgrammaticExit = false;
+      this.iosOrientationSync?.stop();
+      if (this.cardboardOverlayEl) {
+        this.cardboardOverlayEl.hidden = true;
+      }
+      if (!this.cardboardStereoSession.exit()) {
+        this.dispatch(NavigationAction.REQUEST_EXIT);
+      }
+    });
+
+    overlay.append(divider, exitBtn);
+    return overlay;
+  }
+
+  private syncPortraitGuardCopy(): void {
+    const isVr = this.viewMode === ViewMode.VR;
+    if (this.portraitGuardTitleEl) {
+      this.portraitGuardTitleEl.textContent = isVr
+        ? UI_TEXT.PORTRAIT_GUARD_VR_TITLE
+        : UI_TEXT.PORTRAIT_GUARD_TITLE;
+    }
+    if (this.portraitGuardDescEl) {
+      this.portraitGuardDescEl.textContent = isVr
+        ? UI_TEXT.PORTRAIT_GUARD_VR_DESC
+        : UI_TEXT.PORTRAIT_GUARD_DESC;
+    }
+  }
+
+  private syncCardboardOverlayVisibility(
+    snapshot?: LandscapeGuardSnapshot,
+  ): void {
+    if (!this.cardboardOverlayEl) {
+      return;
+    }
+    const activeSnapshot = snapshot ?? this.orientationController.getSnapshot();
+    const shouldShow =
+      this.cardboardStereoSession.isActive() &&
+      !activeSnapshot.shouldShowPortraitGuard;
+    this.cardboardOverlayEl.hidden = !shouldShow;
+  }
+
   public unmount(): void {
+    this.iosOrientationSync?.stop();
     this.unsubscribeOrientation?.();
     this.unsubscribeOrientation = null;
     this.lastSyncedViewportSize = null;
     void this.orientationController.deactivate();
     this.portraitGuardEl = null;
+    this.portraitGuardTitleEl = null;
+    this.portraitGuardDescEl = null;
+    this.cardboardOverlayEl = null;
     this.teardownSceneListeners();
     this.teardownSettingsModal();
     this.hasVisitedLobby = false;
@@ -432,6 +562,7 @@ export class ExperienceScreenView implements ScreenView {
       ExhibitRoomBuilder.getActiveRoomId() ?? DEFAULT_ROOM_ID;
     this.synchronizeRoomPresentation(activeRoomId);
     this.synchronizeDomHud();
+    this.syncPortraitGuardCopy();
     if (this.viewMode === ViewMode.TOUCH_2D) {
       this.recordSyncedViewportSize();
       void this.orientationController.activate2D();
@@ -745,23 +876,7 @@ export class ExperienceScreenView implements ScreenView {
         scene.play();
       }
       if (this.viewMode === "vr") {
-        if (typeof scene.enterVR === "function") {
-          try {
-            const result = scene.enterVR();
-            if (
-              result &&
-              typeof (result as Promise<void>).catch === "function"
-            ) {
-              (result as Promise<void>).catch((err: unknown) => {
-                console.warn("[ExperienceScreenView] enterVR rejected:", err);
-                this.handleEnterVrFallbackOrientation(scene);
-              });
-            }
-          } catch (err: unknown) {
-            console.warn("[ExperienceScreenView] enterVR error:", err);
-            this.handleEnterVrFallbackOrientation(scene);
-          }
-        }
+        this.activateVrPresentation(scene);
       } else {
         this.safeProgrammaticExitVR(scene, () => {
           this.sanitize2DViewport(scene);
@@ -782,10 +897,163 @@ export class ExperienceScreenView implements ScreenView {
     }
   }
 
+  private activateVrPresentation(scene: AFrameSceneElement): void {
+    if (this.vrPresentationResolver) {
+      const resolved = this.vrPresentationResolver();
+      if (typeof resolved === "string") {
+        this.applyResolvedVrMode(scene, resolved);
+      } else {
+        void resolved.then((mode) => {
+          if (
+            !this.hasActiveExperienceSession ||
+            this.viewMode !== ViewMode.VR
+          ) {
+            return;
+          }
+          this.applyResolvedVrMode(scene, mode);
+        });
+      }
+      return;
+    }
+
+    const hasXr =
+      typeof navigator !== "undefined" &&
+      Boolean((navigator as Navigator & { xr?: unknown }).xr);
+    const ua = typeof navigator !== "undefined" ? (navigator.userAgent ?? "") : "";
+    const isTouchMac =
+      typeof navigator !== "undefined" &&
+      typeof navigator.maxTouchPoints === "number" &&
+      navigator.maxTouchPoints > 1 &&
+      /Macintosh/i.test(ua);
+    const isMobile = isMobileUserAgent(ua) || isTouchMac;
+
+    if (!hasXr && isMobile) {
+      const mode = resolveVrPresentationMode({
+        hasNavigatorXr: false,
+        supportsImmersiveVr: false,
+        isMobile: true,
+        isSecureContext:
+          typeof window === "undefined" || window.isSecureContext !== false,
+      });
+      this.applyResolvedVrMode(scene, mode);
+      return;
+    }
+
+    this.invokeNativeEnterVR(scene, isMobile);
+  }
+
+  private applyResolvedVrMode(
+    scene: AFrameSceneElement,
+    mode: VrPresentationMode,
+  ): void {
+    if (mode === VR_PRESENTATION_MODE.CARDBOARD_STEREO) {
+      this.enterCardboardStereo(scene);
+      return;
+    }
+    if (mode === VR_PRESENTATION_MODE.UNSUPPORTED_INSECURE) {
+      this.handleEnterVrFallbackOrientation(scene);
+      return;
+    }
+    this.invokeNativeEnterVR(scene, false);
+  }
+
+  private enterCardboardStereo(scene: AFrameSceneElement): void {
+    const entered = this.cardboardStereoSession.enter(
+      scene as unknown as CardboardStereoSceneLike,
+    );
+    if (!entered) {
+      this.handleEnterVrFallbackOrientation(scene);
+      return;
+    }
+    this.syncPortraitGuardCopy();
+    this.orientationController.activateVrFallback();
+    this.syncCardboardOverlayVisibility();
+    this.startIosOrientationSync(scene);
+  }
+
+  private startIosOrientationSync(scene: AFrameSceneElement): void {
+    if (!this.iosOrientationSync) {
+      this.iosOrientationSync = new IosOrientationSync({
+        getMagicWindowControls: () => {
+          const cameraEl =
+            scene.querySelector("a-camera") || scene.querySelector("[camera]");
+          const lookControls = (
+            cameraEl as unknown as {
+              components?: Record<
+                string,
+                { magicWindowControls?: MagicWindowControlsLike }
+              >;
+            } | null
+          )?.components?.["look-controls"];
+          return lookControls?.magicWindowControls ?? null;
+        },
+        resizeScene: () => {
+          scene.resize?.();
+        },
+      });
+    }
+    this.iosOrientationSync.start();
+  }
+
+  private invokeNativeEnterVR(
+    scene: AFrameSceneElement,
+    allowMobileCardboardFallback: boolean,
+  ): void {
+    if (typeof scene.enterVR !== "function") {
+      return;
+    }
+    try {
+      const result = scene.enterVR();
+      if (result && typeof (result as Promise<void>).catch === "function") {
+        (result as Promise<void>).catch((err: unknown) => {
+          console.warn("[ExperienceScreenView] enterVR rejected:", err);
+          if (allowMobileCardboardFallback) {
+            void detectVrPresentationMode().then((mode) => {
+              if (
+                this.hasActiveExperienceSession &&
+                this.viewMode === ViewMode.VR &&
+                mode === VR_PRESENTATION_MODE.CARDBOARD_STEREO
+              ) {
+                this.enterCardboardStereo(scene);
+              } else {
+                this.handleEnterVrFallbackOrientation(scene);
+              }
+            });
+            return;
+          }
+          this.handleEnterVrFallbackOrientation(scene);
+        });
+      }
+    } catch (err: unknown) {
+      console.warn("[ExperienceScreenView] enterVR error:", err);
+      if (allowMobileCardboardFallback) {
+        this.enterCardboardStereo(scene);
+        return;
+      }
+      this.handleEnterVrFallbackOrientation(scene);
+    }
+  }
+
   private safeProgrammaticExitVR(
     scene: AFrameSceneElement,
     onComplete?: () => void,
   ): void {
+    this.iosOrientationSync?.stop();
+    if (this.cardboardOverlayEl) {
+      this.cardboardOverlayEl.hidden = true;
+    }
+    if (this.cardboardStereoSession.isActive()) {
+      this.isProgrammaticExit = true;
+      try {
+        this.cardboardStereoSession.exit();
+      } finally {
+        this.isProgrammaticExit = false;
+      }
+      if (onComplete) {
+        onComplete();
+      }
+      return;
+    }
     if (
       typeof scene.exitVR !== "function" ||
       (typeof scene.is === "function" && !scene.is("vr-mode"))
@@ -1192,12 +1460,18 @@ export class ExperienceScreenView implements ScreenView {
       },
     });
 
+    const offlinePrepPanel = createOfflinePrepPanel(
+      this.offlineMediaSyncController,
+    );
+    this.offlinePrepPanelHandle = offlinePrepPanel;
+
     card.append(
       header,
       masterBtn,
       musicGroup.groupEl,
       effectsGroup.groupEl,
       perfRow.rowEl,
+      offlinePrepPanel.panelEl,
     );
     backdrop.appendChild(card);
 
@@ -1468,6 +1742,8 @@ export class ExperienceScreenView implements ScreenView {
     this.unsubscribeAudioPrefs = null;
     this.unsubscribePerfPrefs?.();
     this.unsubscribePerfPrefs = null;
+    this.offlinePrepPanelHandle?.dispose();
+    this.offlinePrepPanelHandle = null;
     this.settingsBtnEl = null;
     this.settingsModalEl = null;
     this.perfConfirmModalEl = null;

@@ -1651,10 +1651,15 @@ a-scene {
   inset: 0 !important;
   width: 100% !important;
   height: 100% !important;
+  height: 100dvh !important;
   z-index: 10 !important;
   opacity: 0;
   visibility: hidden;
   pointer-events: none;
+  touch-action: none;
+  user-select: none;
+  -webkit-user-select: none;
+  -webkit-touch-callout: none;
   transition:
     opacity var(--cv-transition-duration) var(--cv-transition-easing),
     visibility var(--cv-transition-duration) var(--cv-transition-easing);
@@ -1675,6 +1680,79 @@ a-scene.cv-scene--active {
 a-scene canvas.a-canvas {
   width: 100% !important;
   height: 100% !important;
+  touch-action: none;
+  user-select: none;
+  -webkit-user-select: none;
+  -webkit-touch-callout: none;
+}
+
+/* Minimal Cardboard VR Chrome Overlay (iOS / non-WebXR mobile stereo fallback) */
+.cv-cardboard-overlay {
+  position: fixed;
+  inset: 0;
+  z-index: 40;
+  pointer-events: none;
+}
+
+.cv-cardboard-overlay[hidden] {
+  display: none !important;
+}
+
+.cv-cardboard-divider {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: 50%;
+  width: 1px;
+  transform: translateX(-0.5px);
+  background: rgba(237, 232, 223, 0.35);
+  pointer-events: none;
+}
+
+.cv-cardboard-exit-btn {
+  position: absolute;
+  top: max(12px, env(safe-area-inset-top));
+  left: max(12px, env(safe-area-inset-left));
+  width: 40px;
+  height: 40px;
+  border-radius: 999px;
+  border: 1px solid rgba(237, 232, 223, 0.32);
+  background: rgba(11, 15, 23, 0.56);
+  color: var(--cv-color-text-bone);
+  font-size: 1.05rem;
+  line-height: 1;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  pointer-events: auto;
+  cursor: pointer;
+}
+
+/* Inline iOS Motion Sensor Permission Alert */
+.cv-motion-alert {
+  display: flex;
+  flex-direction: column;
+  gap: 0.65rem;
+  padding: 0.85rem 1rem;
+  border-radius: var(--cv-radius-md);
+  border: 1px solid rgba(217, 119, 6, 0.45);
+  background: rgba(217, 119, 6, 0.12);
+  color: var(--cv-color-text-bone);
+  text-align: center;
+}
+
+.cv-motion-alert[hidden] {
+  display: none !important;
+}
+
+.cv-motion-alert__text {
+  margin: 0;
+  font-size: 0.92rem;
+  line-height: 1.45;
+}
+
+.cv-motion-alert__action {
+  align-self: center;
 }
 
 /* ==========================================================================
@@ -4371,4 +4449,59 @@ a-scene canvas.a-canvas {
     flex: 1 1 180px;
     width: auto;
   }
+}
+
+/* Offline Library Preparation Panel (2D Ajustes modal) */
+.cv-offline-prep {
+  margin-top: 14px;
+  padding-top: 14px;
+  border-top: 1px solid rgba(255, 255, 255, 0.14);
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.cv-offline-prep__title {
+  margin: 0;
+  font-size: 0.95rem;
+  font-weight: 600;
+  color: var(--md-sys-color-on-surface, #f8fafc);
+}
+
+.cv-offline-prep__desc {
+  margin: 0;
+  font-size: 0.82rem;
+  line-height: 1.4;
+  color: rgba(248, 250, 252, 0.78);
+}
+
+.cv-offline-prep__progress-track {
+  width: 100%;
+  height: 6px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.14);
+  overflow: hidden;
+}
+
+.cv-offline-prep__progress-bar {
+  width: 0%;
+  height: 100%;
+  background: var(--md-sys-color-primary, #f59e0b);
+  transition: width 180ms ease;
+}
+
+.cv-offline-prep__status {
+  margin: 0;
+  font-size: 0.8rem;
+  color: rgba(248, 250, 252, 0.9);
+}
+
+.cv-offline-prep__actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.cv-offline-prep__actions button[hidden] {
+  display: none;
 }

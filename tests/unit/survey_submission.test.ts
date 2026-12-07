@@ -5,6 +5,7 @@ import type {
   SessionStorageAdapter,
 } from "../../src/session/visitor-session-manager";
 import { SURVEY_CONSTANTS } from "../../src/survey/constants";
+import { SurveyOfflineQueue } from "../../src/survey/survey-offline-queue";
 import { SurveySubmissionService } from "../../src/survey/survey-submission-service";
 
 class InMemorySessionStorage implements SessionStorageAdapter {
@@ -133,5 +134,72 @@ describe("SurveySubmissionService", () => {
       status: "failed",
       httpStatus: undefined,
     });
+  });
+
+  it("queues network-unreachable submissions offline and replays cleanly on flushPending()", async () => {
+    const storage = new InMemorySessionStorage();
+    const queueStorage = new InMemorySessionStorage();
+    const offlineQueue = new SurveyOfflineQueue(queueStorage);
+    const sessionId = "11111111-1111-4111-8111-111111111111";
+    storage.setItem(SESSION_CONSTANTS.STORAGE_KEY, sessionId);
+
+    const fetcher = new StubSurveyFetcher();
+    fetcher.errorToThrow = new TypeError("Failed to fetch");
+    const service = new SurveySubmissionService(storage, fetcher, offlineQueue);
+
+    const offlineResult = await service.submit({
+      rating: 5,
+      feedback: "Excelente museo",
+    });
+    expect(offlineResult).toEqual({ status: "queued_offline" });
+    expect(offlineQueue.getCount()).toBe(1);
+
+    // 400 Bad Request must NOT enqueue
+    fetcher.errorToThrow = new Error("HTTP error 400 from /api/survey/submit");
+    const badReqResult = await service.submit({ rating: 4 });
+    expect(badReqResult).toEqual({ status: "failed", httpStatus: 400 });
+    expect(offlineQueue.getCount()).toBe(1);
+
+    // Reconnected: flushPending posts once and removes entry
+    fetcher.errorToThrow = null;
+    fetcher.calls.length = 0;
+    await service.flushPending();
+    expect(fetcher.calls).toEqual([
+      {
+        url: "/api/survey/submit",
+        body: {
+          sessionId,
+          rating: 5,
+          feedback: "Excelente museo",
+        },
+      },
+    ]);
+    expect(offlineQueue.getCount()).toBe(0);
+  });
+
+  it("prunes terminal 409 conflicts during flushPending() while retaining transient 503 errors", async () => {
+    const storage = new InMemorySessionStorage();
+    const queueStorage = new InMemorySessionStorage();
+    const offlineQueue = new SurveyOfflineQueue(queueStorage);
+    const firstId = "11111111-1111-4111-8111-111111111111";
+    const secondId = "22222222-2222-4222-8222-222222222222";
+    offlineQueue.enqueue({ sessionId: firstId, rating: 5 });
+    offlineQueue.enqueue({ sessionId: secondId, rating: 4 });
+
+    let callCount = 0;
+    const fetcher: SessionNetworkFetcher = {
+      async post() {
+        callCount += 1;
+        if (callCount === 1) {
+          throw new Error("HTTP error 409 from /api/survey/submit");
+        }
+        throw new Error("HTTP error 503 from /api/survey/submit");
+      },
+    };
+
+    const service = new SurveySubmissionService(storage, fetcher, offlineQueue);
+    await service.flushPending();
+
+    expect(offlineQueue.list()).toEqual([{ sessionId: secondId, rating: 4 }]);
   });
 });
