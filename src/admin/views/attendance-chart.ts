@@ -8,7 +8,13 @@ import {
 } from "chart.js";
 import { AdminDashboardStore } from "../admin-dashboard-store";
 import type { ChartTimeRange, DashboardState } from "../admin-dashboard-store";
-import { ADMIN_UI_CLASSES, ADMIN_UI_TEXT } from "../constants";
+import type { AdminTheme, AdminThemeStore } from "../admin-theme-store";
+import {
+  ADMIN_CHART_THEME_TOKENS,
+  ADMIN_THEME_CONSTANTS,
+  ADMIN_UI_CLASSES,
+  ADMIN_UI_TEXT,
+} from "../constants";
 
 const CHART_RANGE_ORDER: readonly ChartTimeRange[] = [
   "day",
@@ -20,22 +26,14 @@ const CHART_RANGE_ORDER: readonly ChartTimeRange[] = [
 // Strict tree-shaking registration
 Chart.register(BarController, BarElement, CategoryScale, LinearScale, Tooltip);
 
-const CHART_THEME_TOKENS = {
-  BAR_BG_COLOR: "rgba(208, 188, 255, 0.85)",
-  BAR_HOVER_COLOR: "#d0bcff",
+const CHART_LAYOUT_TOKENS = {
   BAR_BORDER_RADIUS: 6,
   MAX_BAR_THICKNESS: 34,
-  GRID_COLOR: "rgba(67, 71, 78, 0.25)",
-  TICK_COLOR: "#8d9199",
   TICK_FONT_SIZE: 12,
   TICK_FONT_FAMILY: "inherit",
-  AXIS_TITLE_COLOR: "#c8c5d0",
   AXIS_TITLE_FONT_SIZE: 12,
   AXIS_TITLE_FONT_WEIGHT: 600,
   AXIS_TITLE_PADDING: 6,
-  TOOLTIP_BG: "#282a2f",
-  TOOLTIP_TITLE_COLOR: "#e6e1e5",
-  TOOLTIP_BODY_COLOR: "#7ddcde",
   TOOLTIP_PADDING: 10,
   TOOLTIP_CORNER_RADIUS: 8,
 } as const;
@@ -46,13 +44,17 @@ export class AttendanceChartWidget {
   private titleElement: HTMLElement | null = null;
   private subtitleElement: HTMLElement | null = null;
   private rangeButtons = new Map<ChartTimeRange, HTMLButtonElement>();
+  private totalElement: HTMLElement | null = null;
   private peakElement: HTMLElement | null = null;
   private chartInstance: Chart | null = null;
   private unsubscribe: (() => void) | null = null;
+  private unsubscribeTheme: (() => void) | null = null;
   private readonly store: AdminDashboardStore;
+  private readonly themeStore?: AdminThemeStore;
 
-  constructor(store: AdminDashboardStore) {
+  constructor(store: AdminDashboardStore, themeStore?: AdminThemeStore) {
     this.store = store;
+    this.themeStore = themeStore;
   }
 
   public mount(parent: HTMLElement): void {
@@ -105,11 +107,20 @@ export class AttendanceChartWidget {
       rangeGroup.appendChild(btn);
     }
 
+    const badgesGroup = document.createElement("div");
+    badgesGroup.className = ADMIN_UI_CLASSES.CHART_BADGES_GROUP;
+
+    const totalBadge = document.createElement("span");
+    totalBadge.className = ADMIN_UI_CLASSES.CHART_TOTAL_BADGE;
+    totalBadge.setAttribute("data-chart-metric", "period-total");
+    this.totalElement = totalBadge;
+
     const peakBadge = document.createElement("span");
     peakBadge.className = ADMIN_UI_CLASSES.CHART_PEAK_BADGE;
     this.peakElement = peakBadge;
 
-    headerMeta.append(rangeGroup, peakBadge);
+    badgesGroup.append(totalBadge, peakBadge);
+    headerMeta.append(rangeGroup, badgesGroup);
     header.append(titleGroup, headerMeta);
 
     // Body: Chart Container + Canvas
@@ -138,12 +149,22 @@ export class AttendanceChartWidget {
         state.selectedRange,
       );
     });
+
+    if (this.themeStore) {
+      this.unsubscribeTheme = this.themeStore.subscribe((nextTheme) => {
+        this.applyThemeTokens(nextTheme);
+      });
+    }
   }
 
   public unmount(): void {
     if (this.unsubscribe) {
       this.unsubscribe();
       this.unsubscribe = null;
+    }
+    if (this.unsubscribeTheme) {
+      this.unsubscribeTheme();
+      this.unsubscribeTheme = null;
     }
     if (this.chartInstance) {
       this.chartInstance.destroy();
@@ -157,6 +178,7 @@ export class AttendanceChartWidget {
     this.titleElement = null;
     this.subtitleElement = null;
     this.rangeButtons.clear();
+    this.totalElement = null;
     this.peakElement = null;
   }
 
@@ -183,6 +205,14 @@ export class AttendanceChartWidget {
       btn.setAttribute("aria-pressed", String(isSelected));
     }
 
+    if (this.totalElement) {
+      const totalVisits = state.hourlyAttendance.values.reduce(
+        (sum, count) => sum + count,
+        0,
+      );
+      this.totalElement.textContent = `${ADMIN_UI_TEXT.CHART_TOTAL_PREFIX}${totalVisits}${ADMIN_UI_TEXT.PEAK_LABEL_SUFFIX}`;
+    }
+
     if (this.peakElement) {
       const peak = Math.max(
         state.dailyPeak,
@@ -206,6 +236,7 @@ export class AttendanceChartWidget {
 
     const state = this.store.getState();
     const dataset = state.hourlyAttendance;
+    const palette = ADMIN_CHART_THEME_TOKENS[this.getActiveTheme()];
 
     this.chartInstance = new Chart(this.canvasElement, {
       type: "bar",
@@ -215,10 +246,10 @@ export class AttendanceChartWidget {
           {
             label: ADMIN_UI_TEXT.CHART_DATASET_LABEL,
             data: [...dataset.values],
-            backgroundColor: CHART_THEME_TOKENS.BAR_BG_COLOR,
-            hoverBackgroundColor: CHART_THEME_TOKENS.BAR_HOVER_COLOR,
-            borderRadius: CHART_THEME_TOKENS.BAR_BORDER_RADIUS,
-            maxBarThickness: CHART_THEME_TOKENS.MAX_BAR_THICKNESS,
+            backgroundColor: palette.BAR_BG_COLOR,
+            hoverBackgroundColor: palette.BAR_HOVER_COLOR,
+            borderRadius: CHART_LAYOUT_TOKENS.BAR_BORDER_RADIUS,
+            maxBarThickness: CHART_LAYOUT_TOKENS.MAX_BAR_THICKNESS,
           },
         ],
       },
@@ -227,12 +258,12 @@ export class AttendanceChartWidget {
         maintainAspectRatio: false,
         plugins: {
           tooltip: {
-            backgroundColor: CHART_THEME_TOKENS.TOOLTIP_BG,
-            titleColor: CHART_THEME_TOKENS.TOOLTIP_TITLE_COLOR,
-            bodyColor: CHART_THEME_TOKENS.TOOLTIP_BODY_COLOR,
+            backgroundColor: palette.TOOLTIP_BG,
+            titleColor: palette.TOOLTIP_TITLE_COLOR,
+            bodyColor: palette.TOOLTIP_BODY_COLOR,
             displayColors: false,
-            padding: CHART_THEME_TOKENS.TOOLTIP_PADDING,
-            cornerRadius: CHART_THEME_TOKENS.TOOLTIP_CORNER_RADIUS,
+            padding: CHART_LAYOUT_TOKENS.TOOLTIP_PADDING,
+            cornerRadius: CHART_LAYOUT_TOKENS.TOOLTIP_CORNER_RADIUS,
           },
         },
         scales: {
@@ -243,50 +274,106 @@ export class AttendanceChartWidget {
             title: {
               display: true,
               text: ADMIN_UI_TEXT.CHART_AXIS_X_BY_RANGE[state.selectedRange],
-              color: CHART_THEME_TOKENS.AXIS_TITLE_COLOR,
-              padding: { top: CHART_THEME_TOKENS.AXIS_TITLE_PADDING },
+              color: palette.AXIS_TITLE_COLOR,
+              padding: { top: CHART_LAYOUT_TOKENS.AXIS_TITLE_PADDING },
               font: {
-                family: CHART_THEME_TOKENS.TICK_FONT_FAMILY,
-                size: CHART_THEME_TOKENS.AXIS_TITLE_FONT_SIZE,
-                weight: CHART_THEME_TOKENS.AXIS_TITLE_FONT_WEIGHT,
+                family: CHART_LAYOUT_TOKENS.TICK_FONT_FAMILY,
+                size: CHART_LAYOUT_TOKENS.AXIS_TITLE_FONT_SIZE,
+                weight: CHART_LAYOUT_TOKENS.AXIS_TITLE_FONT_WEIGHT,
               },
             },
             ticks: {
-              color: CHART_THEME_TOKENS.TICK_COLOR,
+              color: palette.TICK_COLOR,
               font: {
-                family: CHART_THEME_TOKENS.TICK_FONT_FAMILY,
-                size: CHART_THEME_TOKENS.TICK_FONT_SIZE,
+                family: CHART_LAYOUT_TOKENS.TICK_FONT_FAMILY,
+                size: CHART_LAYOUT_TOKENS.TICK_FONT_SIZE,
               },
             },
           },
           y: {
             beginAtZero: true,
             grid: {
-              color: CHART_THEME_TOKENS.GRID_COLOR,
+              color: palette.GRID_COLOR,
             },
             title: {
               display: true,
               text: ADMIN_UI_TEXT.CHART_AXIS_Y_LABEL,
-              color: CHART_THEME_TOKENS.AXIS_TITLE_COLOR,
-              padding: { bottom: CHART_THEME_TOKENS.AXIS_TITLE_PADDING },
+              color: palette.AXIS_TITLE_COLOR,
+              padding: { bottom: CHART_LAYOUT_TOKENS.AXIS_TITLE_PADDING },
               font: {
-                family: CHART_THEME_TOKENS.TICK_FONT_FAMILY,
-                size: CHART_THEME_TOKENS.AXIS_TITLE_FONT_SIZE,
-                weight: CHART_THEME_TOKENS.AXIS_TITLE_FONT_WEIGHT,
+                family: CHART_LAYOUT_TOKENS.TICK_FONT_FAMILY,
+                size: CHART_LAYOUT_TOKENS.AXIS_TITLE_FONT_SIZE,
+                weight: CHART_LAYOUT_TOKENS.AXIS_TITLE_FONT_WEIGHT,
               },
             },
             ticks: {
-              color: CHART_THEME_TOKENS.TICK_COLOR,
+              color: palette.TICK_COLOR,
               precision: 0,
               font: {
-                family: CHART_THEME_TOKENS.TICK_FONT_FAMILY,
-                size: CHART_THEME_TOKENS.TICK_FONT_SIZE,
+                family: CHART_LAYOUT_TOKENS.TICK_FONT_FAMILY,
+                size: CHART_LAYOUT_TOKENS.TICK_FONT_SIZE,
               },
             },
           },
         },
       },
     });
+  }
+
+  private getActiveTheme(): AdminTheme {
+    return this.themeStore?.getTheme() ?? ADMIN_THEME_CONSTANTS.FALLBACK_THEME;
+  }
+
+  private applyThemeTokens(theme: AdminTheme): void {
+    if (!this.chartInstance) {
+      return;
+    }
+    const palette = ADMIN_CHART_THEME_TOKENS[theme];
+    const primaryDataset = this.chartInstance.data.datasets[0] as
+      | { backgroundColor?: string; hoverBackgroundColor?: string }
+      | undefined;
+    if (primaryDataset) {
+      primaryDataset.backgroundColor = palette.BAR_BG_COLOR;
+      primaryDataset.hoverBackgroundColor = palette.BAR_HOVER_COLOR;
+    }
+
+    const tooltip = this.chartInstance.options.plugins?.tooltip as
+      | { backgroundColor?: string; titleColor?: string; bodyColor?: string }
+      | undefined;
+    if (tooltip) {
+      tooltip.backgroundColor = palette.TOOLTIP_BG;
+      tooltip.titleColor = palette.TOOLTIP_TITLE_COLOR;
+      tooltip.bodyColor = palette.TOOLTIP_BODY_COLOR;
+    }
+
+    const xScale = this.chartInstance.options.scales?.x as
+      | { title?: { color?: string }; ticks?: { color?: string } }
+      | undefined;
+    if (xScale?.title) {
+      xScale.title.color = palette.AXIS_TITLE_COLOR;
+    }
+    if (xScale?.ticks) {
+      xScale.ticks.color = palette.TICK_COLOR;
+    }
+
+    const yScale = this.chartInstance.options.scales?.y as
+      | {
+          grid?: { color?: string };
+          title?: { color?: string };
+          ticks?: { color?: string };
+        }
+      | undefined;
+    if (yScale?.grid) {
+      yScale.grid.color = palette.GRID_COLOR;
+    }
+    if (yScale?.title) {
+      yScale.title.color = palette.AXIS_TITLE_COLOR;
+    }
+    if (yScale?.ticks) {
+      yScale.ticks.color = palette.TICK_COLOR;
+    }
+
+    this.chartInstance.update();
   }
 
   private updateChart(

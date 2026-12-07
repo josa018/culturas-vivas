@@ -1,8 +1,12 @@
 import { AdminAuthStore } from "../admin-auth-store";
+import { AdminThemeStore } from "../admin-theme-store";
 import { ADMIN_UI_CLASSES, ADMIN_UI_TEXT } from "../constants";
+import { CULTURAL_ASSETS } from "../../screens/constants";
+import { createAdminThemeToggleButton } from "./admin-theme-toggle";
 
 export interface AdminLoginModalOptions {
   readonly authStore: AdminAuthStore;
+  readonly themeStore?: AdminThemeStore;
   readonly onLoginSuccess?: () => void;
   readonly onReturnToTour?: () => void;
 }
@@ -16,12 +20,16 @@ export class AdminLoginModalView {
   private errorElement: HTMLElement | null = null;
   private errorTextElement: HTMLElement | null = null;
   private isSubmitting = false;
+  private unsubscribeTheme: (() => void) | null = null;
+  private cleanupThemeToggle: (() => void) | null = null;
   private readonly authStore: AdminAuthStore;
+  private readonly themeStore: AdminThemeStore;
   private readonly onLoginSuccess?: () => void;
   private readonly onReturnToTour?: () => void;
 
   constructor(options: AdminLoginModalOptions) {
     this.authStore = options.authStore;
+    this.themeStore = options.themeStore ?? new AdminThemeStore();
     this.onLoginSuccess = options.onLoginSuccess;
     this.onReturnToTour = options.onReturnToTour;
   }
@@ -40,15 +48,38 @@ export class AdminLoginModalView {
     const card = document.createElement("div");
     card.className = ADMIN_UI_CLASSES.MODAL_CARD;
 
+    const themeToggle = createAdminThemeToggleButton(this.themeStore);
+    this.cleanupThemeToggle = themeToggle.cleanup;
+
     const header = document.createElement("header");
     header.className = ADMIN_UI_CLASSES.MODAL_HEADER;
+
+    const brand = document.createElement("div");
+    brand.className = ADMIN_UI_CLASSES.LOGIN_BRAND;
+
+    const emblem = document.createElement("img");
+    emblem.className = ADMIN_UI_CLASSES.LOGIN_EMBLEM;
+    emblem.alt = ADMIN_UI_TEXT.LOGIN_EMBLEM_ALT;
+    brand.appendChild(emblem);
+
+    const syncThemePresentation = (theme: string) => {
+      backdrop.setAttribute("data-admin-theme", theme);
+      emblem.src =
+        theme === "light" ? CULTURAL_ASSETS.LOGO_LIGHT : CULTURAL_ASSETS.LOGO;
+    };
+    syncThemePresentation(this.themeStore.getTheme());
+    this.unsubscribeTheme = this.themeStore.subscribe(syncThemePresentation);
 
     const title = document.createElement("h2");
     title.id = "cv-admin-login-title";
     title.className = ADMIN_UI_CLASSES.TITLE;
     title.textContent = ADMIN_UI_TEXT.LOGIN_TITLE;
 
-    header.append(title);
+    const subtitle = document.createElement("p");
+    subtitle.className = ADMIN_UI_CLASSES.SUBTITLE;
+    subtitle.textContent = ADMIN_UI_TEXT.LOGIN_SUBTITLE;
+
+    header.append(brand, title, subtitle);
 
     const form = document.createElement("form");
     form.className = ADMIN_UI_CLASSES.FORM;
@@ -152,13 +183,17 @@ export class AdminLoginModalView {
       void this.handleSubmit();
     });
 
-    card.append(header, form);
+    card.append(themeToggle.button, header, form);
     backdrop.appendChild(card);
     parent.appendChild(backdrop);
     this.container = backdrop;
   }
 
   public unmount(): void {
+    this.unsubscribeTheme?.();
+    this.unsubscribeTheme = null;
+    this.cleanupThemeToggle?.();
+    this.cleanupThemeToggle = null;
     if (this.container) {
       this.container.remove();
       this.container = null;

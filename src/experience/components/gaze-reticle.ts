@@ -73,6 +73,9 @@ export interface GazeReticleComponentData {
 }
 
 interface RaycasterComponentLike {
+  data?: {
+    interval?: number;
+  };
   intersections?: Array<{ distance?: number }>;
   raycaster?: {
     layers?: {
@@ -119,6 +122,12 @@ export interface GazeReticleComponentInstance {
   confirmResetTimer: ReturnType<typeof setTimeout> | null;
   unsubscribeReticlePrefs: (() => void) | null;
   cleanupListeners: Array<() => void>;
+  taggedNodeCache?: Map<string, GazeReticleEntity[]>;
+  cachedCacheRoot?: ParentNode | null;
+  cacheObserver?: MutationObserver | null;
+  cacheRoomListenerCleanup?: (() => void) | null;
+  lastAppliedZ?: number;
+  lastAppliedScale?: number;
   init: () => void;
   tick: () => void;
   setViewMode: (viewMode: string) => void;
@@ -131,7 +140,12 @@ export interface GazeReticleComponentInstance {
  * Ensures the VR gaze raycaster tests left-eye stereo meshes placed on WebXR layer 1.
  */
 function syncRaycasterStereoLayer(el: GazeReticleEntity): void {
-  el.components?.raycaster?.raycaster?.layers?.enable?.(
+  const raycasterComp = el.components?.raycaster;
+  if (raycasterComp?.data) {
+    raycasterComp.data.interval =
+      RENDERER_QUALITY_TOKENS.CURSOR_RAYCAST_INTERVAL_MS;
+  }
+  raycasterComp?.raycaster?.layers?.enable?.(
     StereoTextureMapper.THREE_LAYER_LEFT,
   );
 }
@@ -175,9 +189,40 @@ function readDefaultClickableDistance(el: GazeReticleEntity): number | null {
   return typeof dist === "number" && Number.isFinite(dist) && dist > 0 ? dist : null;
 }
 
+function ensureTaggedCacheRoot(
+  instance: GazeReticleComponentInstance,
+  root: ParentNode,
+): Map<string, GazeReticleEntity[]> {
+  if (instance.cachedCacheRoot !== root || !instance.taggedNodeCache) {
+    instance.cacheObserver?.disconnect();
+    instance.cacheObserver = null;
+    instance.cacheRoomListenerCleanup?.();
+    instance.cacheRoomListenerCleanup = null;
+    instance.cachedCacheRoot = root;
+    instance.taggedNodeCache = new Map<string, GazeReticleEntity[]>();
+
+    const invalidate = () => {
+      instance.taggedNodeCache?.clear();
+    };
+    if (typeof MutationObserver === "function" && "nodeType" in root) {
+      const observer = new MutationObserver(invalidate);
+      observer.observe(root as Node, { childList: true, subtree: true });
+      instance.cacheObserver = observer;
+    }
+    if (typeof (root as EventTarget).addEventListener === "function") {
+      (root as EventTarget).addEventListener("cv-room-changed", invalidate);
+      instance.cacheRoomListenerCleanup = () => {
+        (root as EventTarget).removeEventListener("cv-room-changed", invalidate);
+      };
+    }
+  }
+  return instance.taggedNodeCache;
+}
+
 function readClosestTaggedHit(
   el: GazeReticleEntity,
   attrName: string,
+  instance?: GazeReticleComponentInstance,
 ): WakeZoneHit | null {
   const threeRaycaster = el.components?.raycaster?.raycaster;
   const root: ParentNode | null =
@@ -190,9 +235,23 @@ function readClosestTaggedHit(
     return null;
   }
   const selector = `[${attrName}='true']`;
-  const taggedNodes = Array.from(
-    root.querySelectorAll(selector),
-  ) as GazeReticleEntity[];
+  let taggedNodes: GazeReticleEntity[];
+  if (instance) {
+    const cache = ensureTaggedCacheRoot(instance, root);
+    const cached = cache.get(attrName);
+    if (cached) {
+      taggedNodes = cached;
+    } else {
+      taggedNodes = Array.from(
+        root.querySelectorAll(selector),
+      ) as GazeReticleEntity[];
+      cache.set(attrName, taggedNodes);
+    }
+  } else {
+    taggedNodes = Array.from(
+      root.querySelectorAll(selector),
+    ) as GazeReticleEntity[];
+  }
   const taggedObjects: unknown[] = [];
   for (const node of taggedNodes) {
     if (node.object3D && isElementAncestorVisible(node)) {
@@ -216,15 +275,19 @@ function readClosestTaggedHit(
   return { distance: dist, target, point: firstHit?.point ?? null };
 }
 
-function readDefaultWakeHit(el: GazeReticleEntity): WakeZoneHit | null {
-  return readClosestTaggedHit(el, "data-reticle-wake");
+function readDefaultWakeHit(
+  el: GazeReticleEntity,
+  instance?: GazeReticleComponentInstance,
+): WakeZoneHit | null {
+  return readClosestTaggedHit(el, "data-reticle-wake", instance);
 }
 
 function readDefaultMediaHit(
   el: GazeReticleEntity,
   wasNearEdge: boolean,
+  instance?: GazeReticleComponentInstance,
 ): MediaHitResult | null {
-  const hit = readClosestTaggedHit(el, RETICLE_TOKENS.MEDIA_HIDE_ATTR);
+  const hit = readClosestTaggedHit(el, RETICLE_TOKENS.MEDIA_HIDE_ATTR, instance);
   if (!hit) {
     return null;
   }
@@ -353,11 +416,17 @@ export function createGazeReticleComponentDefinition(
       this.confirmResetTimer = null;
       this.unsubscribeReticlePrefs = null;
       this.cleanupListeners = [];
+      this.taggedNodeCache = new Map<string, GazeReticleEntity[]>();
+      this.cachedCacheRoot = null;
+      this.cacheObserver = null;
+      this.cacheRoomListenerCleanup = null;
 
       const initialTransform = computeReticleDepthTransform(
         null,
         this.sizeMultiplier,
       );
+      this.lastAppliedZ = initialTransform.z;
+      this.lastAppliedScale = initialTransform.scale;
       const container = document.createElement("a-entity") as GazeReticleEntity;
       container.setAttribute("class", "cv-gaze-reticle-group");
       container.setAttribute("position", `0 0 ${initialTransform.z}`);
@@ -584,7 +653,7 @@ export function createGazeReticleComponentDefinition(
                   const d = deps.getWakeIntersection();
                   return d !== null ? { distance: d, target: null } : null;
                 })()
-              : readDefaultWakeHit(this.el)
+              : readDefaultWakeHit(this.el, this)
           : null;
       const wakeDist = !hasClickableHit && wakeHit ? wakeHit.distance : null;
       const hasWakeZoneHit = wakeDist !== null;
@@ -612,7 +681,7 @@ export function createGazeReticleComponentDefinition(
                 const dist = deps.getMediaHit();
                 return dist !== null ? { distance: dist, nearEdge: false } : null;
               })()
-            : readDefaultMediaHit(this.el, this.isNearMediaEdge)
+            : readDefaultMediaHit(this.el, this.isNearMediaEdge, this)
           : null;
       const mediaDist = mediaHitResult?.distance ?? null;
       const hasMediaHit = mediaDist !== null;
@@ -678,11 +747,17 @@ export function createGazeReticleComponentDefinition(
           hitDist,
           this.sizeMultiplier,
         );
-        this.containerEl.setAttribute("position", `0 0 ${depthTransform.z}`);
-        this.containerEl.setAttribute(
-          "scale",
-          `${depthTransform.scale} ${depthTransform.scale} ${depthTransform.scale}`,
-        );
+        if (this.lastAppliedZ !== depthTransform.z) {
+          this.lastAppliedZ = depthTransform.z;
+          this.containerEl.setAttribute("position", `0 0 ${depthTransform.z}`);
+        }
+        if (this.lastAppliedScale !== depthTransform.scale) {
+          this.lastAppliedScale = depthTransform.scale;
+          this.containerEl.setAttribute(
+            "scale",
+            `${depthTransform.scale} ${depthTransform.scale} ${depthTransform.scale}`,
+          );
+        }
       }
 
       if (!this.reticleState.isFusing || !this.progressRingEl) {
@@ -720,6 +795,12 @@ export function createGazeReticleComponentDefinition(
       }
       this.unsubscribeReticlePrefs?.();
       this.unsubscribeReticlePrefs = null;
+      this.cacheObserver?.disconnect();
+      this.cacheObserver = null;
+      this.cacheRoomListenerCleanup?.();
+      this.cacheRoomListenerCleanup = null;
+      this.taggedNodeCache?.clear();
+      this.cachedCacheRoot = null;
       for (const cleanup of this.cleanupListeners) {
         cleanup();
       }

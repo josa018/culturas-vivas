@@ -829,6 +829,80 @@ describe("Procedural 3D room environment builder & budget", () => {
       instance.update as (oldData?: { roomId?: string }) => void
     ).call(instance, { roomId: RoomId.WIXARIKA });
     expect(hostObj.children[0]).not.toBe(firstRoot);
+
+    // Throttles updateParticles across sub-interval ticks
+    const builtEnv = instance.builtEnv as {
+      updateParticles: (t: number) => void;
+    };
+    const updateSpy = vi.spyOn(builtEnv, "updateParticles");
+    (instance.tick as (t: number, dt: number) => void).call(instance, 0, 16);
+    (instance.tick as (t: number, dt: number) => void).call(instance, 16, 16);
+    expect(updateSpy).toHaveBeenCalledTimes(0);
+    (instance.tick as (t: number, dt: number) => void).call(instance, 32, 16);
+    expect(updateSpy).toHaveBeenCalledTimes(1);
+
     (instance.remove as () => void).call(instance);
+  });
+
+  it("omits bumpMaps, lowers anisotropy, and reduces flora, fauna, cloud, and particle counts in Performance Mode", async () => {
+    const { PERFORMANCE_MODE, PERFORMANCE_RENDERER_TOKENS } = await import(
+      "../../src/experience/constants"
+    );
+    const mockThree = createMockThree();
+    const perfBuilt = buildRoomEnvironment(RoomId.WIXARIKA, {
+      three: mockThree as unknown as RoomEnvironmentBuildDependencies["three"],
+      createCanvas: createCanvasMockFactory(),
+      performanceMode: PERFORMANCE_MODE.PERFORMANCE,
+    });
+
+    const byName = new Map<string, Record<string, unknown>>();
+    (perfBuilt.root as unknown as MockObject3D).traverse((node) => {
+      const rec = node as Record<string, unknown>;
+      if (typeof rec.name === "string" && rec.name.length > 0) {
+        byName.set(rec.name, rec);
+      }
+    });
+
+    const terrain = byName.get("cv-env-terrain") as {
+      material?: { bumpMap?: unknown; map?: { anisotropy?: number } };
+    };
+    expect(terrain?.material?.bumpMap).toBeFalsy();
+    expect(terrain?.material?.map?.anisotropy).toBe(
+      PERFORMANCE_RENDERER_TOKENS.TEXTURE_ANISOTROPY,
+    );
+
+    const pine = byName.get("cv-env-flora-pine") as {
+      count?: number;
+      material?: { bumpMap?: unknown };
+    };
+    expect(pine?.material?.bumpMap).toBeFalsy();
+    expect(pine?.count).toBeLessThan(26);
+
+    const particles = byName.get("cv-env-ambient-particles") as {
+      count?: number;
+    };
+    expect(particles?.count).toBeLessThan(40);
+
+    const clouds = byName.get("cv-env-clouds") as { count?: number };
+    expect(clouds?.count).toBeLessThan(LANDSCAPE_TOKENS.CLOUD_COUNT);
+
+    for (const key of [
+      "cv-env-key-light",
+      "cv-env-floor",
+      "cv-env-dais-curb",
+      "cv-env-radial-walkways",
+      "cv-env-pavilion-columns",
+      "cv-env-column-caps",
+      "cv-env-pergola-rafters",
+      "cv-env-pergola-ring",
+    ]) {
+      const node = byName.get(key) as
+        | { castShadow?: boolean; receiveShadow?: boolean }
+        | undefined;
+      expect(node?.castShadow).toBeFalsy();
+      expect(node?.receiveShadow).toBeFalsy();
+    }
+
+    perfBuilt.dispose();
   });
 });

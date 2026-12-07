@@ -658,15 +658,27 @@ describe("Screen Views & Interactions", () => {
     expect(ratingButtons).toHaveLength(
       SURVEY_CONSTANTS.RATING.MAX - SURVEY_CONSTANTS.RATING.MIN + 1,
     );
+    for (const btn of ratingButtons) {
+      expect(btn.getAttribute("role")).toBe("radio");
+    }
+
+    const ratingLabelEl = el.querySelector(
+      '[data-survey-rating-label="true"]',
+    ) as HTMLElement;
+    expect(ratingLabelEl).toBeTruthy();
 
     const feedbackInput = el.querySelector("#cv-feedback-input") as HTMLTextAreaElement;
     expect(feedbackInput.maxLength).toBe(SURVEY_CONSTANTS.FEEDBACK.MAX_LENGTH);
 
-    // Selecting rating 2 activates buttons 1-2 and deactivates 3-5
+    // Selecting rating 2 activates buttons 1-2, sets aria-checked exclusively on 2, and updates verbal label
     (el.querySelector('[data-rating="2"]') as HTMLButtonElement).click();
     expect(ratingButtons[0].classList.contains(UI_CLASSES.RATING_ACTIVE)).toBe(true);
     expect(ratingButtons[1].classList.contains(UI_CLASSES.RATING_ACTIVE)).toBe(true);
     expect(ratingButtons[2].classList.contains(UI_CLASSES.RATING_ACTIVE)).toBe(false);
+    expect(ratingButtons[0].getAttribute("aria-checked")).toBe("false");
+    expect(ratingButtons[1].getAttribute("aria-checked")).toBe("true");
+    expect(ratingButtons[2].getAttribute("aria-checked")).toBe("false");
+    expect(ratingLabelEl.textContent).toBe("Regular");
 
     feedbackInput.value = "  Muy buena experiencia  ";
 
@@ -674,13 +686,8 @@ describe("Screen Views & Interactions", () => {
     submitBtn.click();
     submitBtn.click();
 
-    expect(dispatched).toHaveLength(1);
-    expect(dispatched[0]).toEqual({
-      action: NavigationAction.COMPLETE_SURVEY,
-      payload: {
-        surveyAnswers: { rating: 2, feedback: "Muy buena experiencia" },
-      },
-    });
+    // Immediately submits to backend and shows Thank-You confirmation before dispatching COMPLETE_SURVEY
+    expect(dispatched).toHaveLength(0);
     expect(submitBtn.disabled).toBe(true);
     expect(calls).toEqual([
       {
@@ -693,9 +700,32 @@ describe("Screen Views & Interactions", () => {
       },
     ]);
 
+    const thankYouEl = el.querySelector(
+      '[data-survey-thank-you="true"]',
+    ) as HTMLElement;
+    expect(thankYouEl).toBeTruthy();
+    expect(thankYouEl.hidden).toBe(false);
+    expect(thankYouEl.textContent).toContain("¡Gracias por tu visita!");
+
+    // Auto-return timer dispatches COMPLETE_SURVEY exactly once
+    vi.advanceTimersByTime(SURVEY_CONSTANTS.THANK_YOU_AUTO_RETURN_MS);
+    expect(dispatched).toHaveLength(1);
+    expect(dispatched[0]).toEqual({
+      action: NavigationAction.COMPLETE_SURVEY,
+      payload: {
+        surveyAnswers: { rating: 2, feedback: "Muy buena experiencia" },
+      },
+    });
+
+    // Clicking finish after auto-return does not dispatch a duplicate
+    (thankYouEl.querySelector('[data-action="survey-finish"]') as HTMLButtonElement).click();
+    expect(dispatched).toHaveLength(1);
+
     resolvePost({ ok: true });
     await vi.waitFor(() => expect(submitBtn.disabled).toBe(false));
 
+    survey.show();
+    expect(thankYouEl.hidden).toBe(true);
     (el.querySelector('[data-action="skip-survey"]') as HTMLElement).click();
     expect(dispatched[1].action).toBe(NavigationAction.SKIP_SURVEY);
   });
@@ -731,7 +761,7 @@ describe("Screen Views & Interactions", () => {
 
     expect(styleCss).toMatch(/\.cv-tsikuri-loader\s*\{[^}]*width:\s*clamp\(92px,\s*24vw,\s*136px\)/);
     expect(styleCss).toContain(".cv-splash-shell");
-    expect(styleCss).toMatch(/\.cv-splash-shell\s*\{[^}]*min-height:\s*100%/);
+    expect(styleCss).toMatch(/\.cv-splash-shell\s*\{[^}]*flex:\s*1 0 auto/);
     expect(styleCss).toMatch(/\.cv-splash-shell\s*\{[^}]*max-width:\s*var\(--cv-splash-footer-max-width\)/);
     expect(styleCss).toMatch(/\.cv-splash-hero\s*\{[^}]*margin-block:\s*auto/);
     expect(styleCss).not.toMatch(/\.cv-splash-footer\s*\{[^}]*border-top:/);
@@ -813,5 +843,601 @@ describe("Screen Views & Interactions", () => {
     expect(styleCss).toMatch(/\.cv-hud-exit-btn,\s*\.cv-hud-settings-btn\s*\{[^}]*font-size:\s*17px\s*!important/);
     expect(styleCss).toMatch(/\.cv-btn-icon\s*\{[^}]*font-size:\s*22px/);
     expect(styleCss).toMatch(/\.cv-modal-backdrop\s+\.cv-description\s*\{[^}]*font-size:\s*18px/);
+  });
+
+  it("WelcomeScreenView renders compact Modo ligero switch synced with PerformancePreferencesStore across VR/2D entry, Tutorial omits it, and ExperienceScreenView Settings toggles & resets it smoothly", async () => {
+    const { PerformancePreferencesStore } = await import(
+      "../../src/experience/performance-preferences-store"
+    );
+    const { PERFORMANCE_MODE } = await import("../../src/experience/constants");
+    const memory = new Map<string, string>();
+    const perfStore = new PerformancePreferencesStore({
+      getItem: (k) => memory.get(k) ?? null,
+      setItem: (k, v) => {
+        memory.set(k, v);
+      },
+      removeItem: (k) => {
+        memory.delete(k);
+      },
+    });
+
+    const welcome = new WelcomeScreenView(dispatch, perfStore);
+    welcome.mount(root);
+    const welcomeEl = welcome.getElement()!;
+
+    const welcomeSwitch = welcomeEl.querySelector(
+      '[data-action="toggle-performance"]',
+    ) as HTMLButtonElement;
+    expect(welcomeSwitch).toBeTruthy();
+    expect(welcomeSwitch.getAttribute("role")).toBe("switch");
+    expect(welcomeSwitch.getAttribute("aria-checked")).toBe("false");
+    expect(welcomeEl.textContent).toContain("Modo ligero");
+    expect(welcomeEl.textContent).toContain(
+      "Reduce detalles visuales para una mejor experiencia en dispositivos menos potentes",
+    );
+
+    // Switch row sits below title/subtitle and above the mode buttons
+    const welcomeCardChildren = Array.from(
+      welcomeEl.querySelector(".cv-welcome-card")!.children,
+    );
+    const descIdx = welcomeCardChildren.findIndex((c) =>
+      c.classList.contains("cv-description"),
+    );
+    const perfIdx = welcomeCardChildren.findIndex((c) =>
+      c.classList.contains(UI_CLASSES.PERF_SWITCH_ROW),
+    );
+    const stackIdx = welcomeCardChildren.findIndex((c) =>
+      c.classList.contains("cv-button-stack"),
+    );
+    expect(perfIdx).toBeGreaterThan(descIdx);
+    expect(perfIdx).toBeLessThan(stackIdx);
+
+    // Toggling switch activates PERFORMANCE mode before entering VR or 2D Touch
+    welcomeSwitch.click();
+    expect(perfStore.getPreferences().mode).toBe(PERFORMANCE_MODE.PERFORMANCE);
+    expect(welcomeSwitch.getAttribute("aria-checked")).toBe("true");
+    expect(dispatched).toHaveLength(0);
+
+    // Clicking the row toggles cleanly back to NORMAL and back to PERFORMANCE
+    (welcomeEl.querySelector(`.${UI_CLASSES.PERF_SWITCH_ROW}`) as HTMLElement).click();
+    expect(perfStore.getPreferences().mode).toBe(PERFORMANCE_MODE.NORMAL);
+    expect(welcomeSwitch.getAttribute("aria-checked")).toBe("false");
+    welcomeSwitch.click();
+    expect(perfStore.getPreferences().mode).toBe(PERFORMANCE_MODE.PERFORMANCE);
+
+    // TutorialScreenView stays focused on VR instructions + sound without duplicate performance controls
+    const tutorial = new TutorialScreenView(dispatch);
+    tutorial.mount(root);
+    const tutorialEl = tutorial.getElement()!;
+    expect(tutorialEl.querySelector('[data-action="performance-normal"]')).toBeNull();
+    expect(tutorialEl.querySelector('[data-action="performance-high"]')).toBeNull();
+    expect(tutorialEl.querySelector('[data-action="toggle-performance"]')).toBeNull();
+    tutorial.unmount();
+
+    // ExperienceScreenView Ajustes modal exposes Modo ligero switch and remounts active room cleanly
+    const scene = createMockScene();
+    const fadeOutSpy = vi.fn((cb?: () => void) => cb?.());
+    const fadeInSpy = vi.fn((cb?: () => void) => cb?.());
+    const camera = document.createElement("a-camera");
+    const curtain = document.createElement("a-entity") as HTMLElement & {
+      components?: Record<string, unknown>;
+    };
+    curtain.id = "cv-camera-curtain";
+    curtain.components = {
+      "cv-camera-curtain": {
+        fadeOut: fadeOutSpy,
+        fadeIn: fadeInSpy,
+        setOpacity: vi.fn(),
+        getOpacity: () => 0,
+      },
+    };
+    camera.appendChild(curtain);
+    scene.appendChild(camera);
+    document.body.appendChild(scene);
+
+    const mountSpy = vi.spyOn(ExhibitRoomBuilder, "mountRoom");
+    const exp = new ExperienceScreenView(
+      dispatch,
+      "2d",
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      perfStore,
+    );
+    exp.mount(root);
+    exp.show();
+    mountSpy.mockClear();
+    fadeOutSpy.mockClear();
+    fadeInSpy.mockClear();
+
+    const expEl = exp.getElement()!;
+    const settingsBtn = expEl.querySelector('[data-action="open-settings"]') as HTMLButtonElement;
+    settingsBtn.click();
+    const settingsModal = expEl.querySelector('[data-settings-modal="true"]') as HTMLElement;
+    expect(settingsModal.hidden).toBe(false);
+
+    const settingsSwitch = settingsModal.querySelector(
+      '[data-action="toggle-performance"]',
+    ) as HTMLButtonElement;
+    expect(settingsSwitch).toBeTruthy();
+    expect(settingsSwitch.getAttribute("role")).toBe("switch");
+    expect(settingsSwitch.getAttribute("aria-checked")).toBe("true");
+
+    // Toggling off opens confirmation modal without immediate store mutation or reload
+    settingsSwitch.click();
+    expect(perfStore.getPreferences().mode).toBe(PERFORMANCE_MODE.PERFORMANCE);
+    expect(fadeOutSpy).not.toHaveBeenCalled();
+    expect(mountSpy).not.toHaveBeenCalled();
+
+    const confirmModal = expEl.querySelector(
+      '[data-perf-confirm-modal="true"]',
+    ) as HTMLElement;
+    expect(confirmModal).toBeTruthy();
+    expect(confirmModal.hidden).toBe(false);
+    expect(confirmModal.textContent).toContain("recargará");
+
+    // Cancelling keeps mode unchanged and does not reload
+    const cancelBtn = confirmModal.querySelector(
+      '[data-action="cancel-performance"]',
+    ) as HTMLButtonElement;
+    cancelBtn.click();
+    expect(confirmModal.hidden).toBe(true);
+    expect(perfStore.getPreferences().mode).toBe(PERFORMANCE_MODE.PERFORMANCE);
+    expect(settingsSwitch.getAttribute("aria-checked")).toBe("true");
+    expect(fadeOutSpy).not.toHaveBeenCalled();
+
+    // Confirming toggles store, closes modals, fades curtain, and remounts room without any reload banner overlay
+    settingsSwitch.click();
+    expect(confirmModal.hidden).toBe(false);
+    const confirmBtn = confirmModal.querySelector(
+      '[data-action="confirm-performance"]',
+    ) as HTMLButtonElement;
+    confirmBtn.click();
+
+    expect(expEl.querySelector('[data-perf-reloading="true"]')).toBeNull();
+    expect(confirmModal.hidden).toBe(true);
+    expect(perfStore.getPreferences().mode).toBe(PERFORMANCE_MODE.NORMAL);
+    expect(settingsSwitch.getAttribute("aria-checked")).toBe("false");
+    expect(settingsModal.hidden).toBe(true);
+    expect(fadeOutSpy).toHaveBeenCalledTimes(1);
+    expect(mountSpy).toHaveBeenCalledTimes(1);
+    expect(fadeInSpy).toHaveBeenCalledTimes(1);
+
+    // Re-enabling via confirm, then resetExperience() resets store and WelcomeScreenView.show() syncs switch back to false
+    settingsBtn.click();
+    settingsSwitch.click();
+    confirmBtn.click();
+    expect(perfStore.getPreferences().mode).toBe(PERFORMANCE_MODE.PERFORMANCE);
+    exp.resetExperience();
+    expect(perfStore.getPreferences().mode).toBe(PERFORMANCE_MODE.NORMAL);
+    welcome.show();
+    expect(welcomeSwitch.getAttribute("aria-checked")).toBe("false");
+
+    exp.unmount();
+    welcome.unmount();
+  });
+
+  it("enforces Telar de Cintura y Urdimbre Nocturna mineral tokens, local woff2 fonts, accessible viewport, and unclipped card/faja layout", () => {
+    const cssPath = path.resolve(process.cwd(), "src/style.css");
+    const styleCss = fs.readFileSync(cssPath, "utf8");
+    const htmlPath = path.resolve(process.cwd(), "index.html");
+    const indexHtml = fs.readFileSync(htmlPath, "utf8");
+    const pkgJson = JSON.parse(
+      fs.readFileSync(path.resolve(process.cwd(), "package.json"), "utf8"),
+    ) as { dependencies?: Record<string, string>; devDependencies?: Record<string, string> };
+
+    // Deep night background + Nayarit mineral accent tokens
+    expect(styleCss).toContain("--cv-color-surface-base: #0B0F17");
+    expect(styleCss).toContain("--cv-color-surface-container: #141923");
+    expect(styleCss).toContain("--cv-color-surface-container-high: #1D2433");
+    expect(styleCss).toContain("--cv-color-accent-cempasuchil: #E5A933");
+    expect(styleCss).toContain("--cv-color-accent-cochinilla: #D44A3A");
+    expect(styleCss).toContain("--cv-color-accent-turquesa: #1DA89D");
+    expect(styleCss).toContain("--cv-color-text-bone: #F3EEE4");
+
+    // Splash shell must not force min-height: 100% (which overflows by 2x faja height)
+    expect(styleCss).not.toMatch(/\.cv-splash-shell\s*\{[^}]*min-height:\s*100%/);
+    expect(styleCss).toContain("--cv-color-text-muted: #B8B1A5");
+
+    // Zero orphaned purple M3 leftovers or undefined CSS variables
+    expect(styleCss.toLowerCase()).not.toContain("#d0bcff");
+    expect(styleCss).not.toContain("208, 188, 255");
+    expect(styleCss).not.toContain("--cv-color-accent-cyan");
+    expect(styleCss).toContain("--md-sys-color-on-secondary-container:");
+
+    // Unclipped Nierika card/dialog geometry (no clip-path polygon truncation)
+    const nierikaBlock = styleCss.match(/\.cv-nierika-card[\s\S]*?\}/)?.[0] ?? "";
+    expect(nierikaBlock).not.toContain("clip-path");
+
+    // Flow-contained faja borders (no position: absolute bottom: 0 crossing scroll)
+    const fajaRule =
+      styleCss.match(
+        /\.cv-screen:not\(\.cv-screen--experience\):not\(\.cv-modal-backdrop\)::before[\s\S]*?\}/,
+      )?.[0] ?? "";
+    expect(fajaRule).not.toContain("position: absolute");
+
+    // Self-hosted local woff2 fonts with @font-face
+    expect(styleCss).toContain('font-family: "Atkinson Hyperlegible Next"');
+    expect(styleCss).toContain('font-family: "Bricolage Grotesque"');
+    const fontUrlMatches = [...styleCss.matchAll(/url\(["']?(\/fonts\/[^"')]+\.woff2)["']?\)/g)];
+    expect(fontUrlMatches.length).toBeGreaterThanOrEqual(4);
+    for (const match of fontUrlMatches) {
+      const fontDiskPath = path.resolve(process.cwd(), "public", match[1].replace(/^\//, ""));
+      expect(fs.existsSync(fontDiskPath)).toBe(true);
+    }
+
+    // Accessible viewport (pinch-zoom enabled) and tokenized #vr-status-message
+    const viewportMeta = indexHtml.match(/<meta[^>]*name="viewport"[^>]*>/i)?.[0] ?? "";
+    expect(viewportMeta).not.toContain("user-scalable=no");
+    const statusDiv = indexHtml.match(/<div[^>]*id="vr-status-message"[^>]*>/i)?.[0] ?? "";
+    expect(statusDiv).not.toContain("style=");
+    expect(styleCss).toContain("#vr-status-message");
+
+    // Zero new runtime dependencies added to package.json
+    expect(Object.keys(pkgJson.dependencies ?? {}).sort()).toEqual([
+      "aframe",
+      "bcryptjs",
+      "chart.js",
+      "jose",
+    ]);
+  });
+
+  it("WelcomeScreenView displays accented VR copy, keeps Modo ligero above mode buttons, and Splash enforces readable >= 14px credits", () => {
+    expect(UI_TEXT.WELCOME_VR_DESC).toBe(
+      "Colócate los lentes para explorar en 3D",
+    );
+
+    const welcome = new WelcomeScreenView(dispatch);
+    welcome.mount(root);
+    const el = welcome.getElement()!;
+    expect(el.textContent).toContain("Colócate los lentes para explorar en 3D");
+    const perfRow = el.querySelector(`.${UI_CLASSES.PERF_SWITCH_ROW}`)!;
+    const stack = el.querySelector(".cv-button-stack")!;
+    expect(
+      Boolean(perfRow.compareDocumentPosition(stack) & Node.DOCUMENT_POSITION_FOLLOWING),
+    ).toBe(true);
+    welcome.unmount();
+
+    const styleCss = fs.readFileSync(
+      path.resolve(process.cwd(), "src/style.css"),
+      "utf8",
+    );
+    expect(styleCss).toMatch(/\.cv-splash-credits-item\s*\{[^}]*font-size:\s*14px/);
+  });
+
+  it("TutorialScreenView adapts instructions, headings, and bespoke SVG illustrations for VR and TOUCH_2D modes inside cv-nierika-card", async () => {
+    const { CULTURAL_ASSETS } = await import("../../src/screens/constants");
+    const { ViewMode } = await import("../../src/navigation/types");
+
+    const tutorial = new TutorialScreenView(dispatch);
+    tutorial.mount(root);
+    const el = tutorial.getElement()!;
+
+    const card = el.querySelector(".cv-tutorial-card")!;
+    expect(card.classList.contains(UI_CLASSES.NIERIKA_CARD)).toBe(true);
+
+    // Default VR mode
+    const vrImg = el.querySelector(".cv-guide-illustration img") as HTMLImageElement;
+    expect(vrImg).toBeTruthy();
+    expect(vrImg.getAttribute("src")).toBe(CULTURAL_ASSETS.TUTORIAL_VR_ICON);
+    expect(
+      fs.existsSync(
+        path.resolve(
+          process.cwd(),
+          "public",
+          CULTURAL_ASSETS.TUTORIAL_VR_ICON.replace(/^\//, ""),
+        ),
+      ),
+    ).toBe(true);
+    expect(el.querySelectorAll(".cv-instructions-list li")).toHaveLength(4);
+
+    // Switch to 2D Touch mode
+    tutorial.setViewMode(ViewMode.TOUCH_2D);
+    expect(el.querySelector(".cv-title")?.textContent).toBe(
+      UI_TEXT.TUTORIAL_2D_TITLE,
+    );
+    expect(vrImg.getAttribute("src")).toBe(CULTURAL_ASSETS.TUTORIAL_TOUCH_ICON);
+    expect(
+      fs.existsSync(
+        path.resolve(
+          process.cwd(),
+          "public",
+          CULTURAL_ASSETS.TUTORIAL_TOUCH_ICON.replace(/^\//, ""),
+        ),
+      ),
+    ).toBe(true);
+    const steps2d = Array.from(
+      el.querySelectorAll(".cv-instructions-list li"),
+    ).map((li) => li.textContent);
+    expect(steps2d).toEqual([UI_TEXT.TUTORIAL_2D_STEP_1]);
+    expect(el.querySelector('[data-action="sound-off"]')).toBeTruthy();
+    expect(el.querySelector('[data-action="sound-on"]')).toBeTruthy();
+    expect(el.querySelector('[data-action="confirm-insertion"]')).toBeTruthy();
+
+    // Switch back to VR mode
+    tutorial.setViewMode(ViewMode.VR);
+    expect(el.querySelector(".cv-title")?.textContent).toBe(UI_TEXT.TUTORIAL_TITLE);
+    expect(vrImg.getAttribute("src")).toBe(CULTURAL_ASSETS.TUTORIAL_VR_ICON);
+    expect(el.querySelectorAll(".cv-instructions-list li")).toHaveLength(4);
+
+    tutorial.unmount();
+  });
+
+  it("ExperienceScreenView enforces hybrid landscape lock in 2D mode, shows Portrait Guard with exit escape on vertical touch viewports, and unlocks on hide/reset", async () => {
+    const { LandscapeOrientationController } = await import(
+      "../../src/screens/landscape-orientation-controller"
+    );
+
+    const requestFullscreen = vi.fn(async () => {});
+    const exitFullscreen = vi.fn(async () => {});
+    let fullscreenActive = false;
+    const lockLandscape = vi.fn(async () => {});
+    const unlock = vi.fn();
+
+    let currentViewport = { isPortrait: true, isTouchViewport: true };
+    const listeners = new Set<(state: { isPortrait: boolean; isTouchViewport: boolean }) => void>();
+
+    const controller = new LandscapeOrientationController({
+      fullscreen: {
+        requestFullscreen: async () => {
+          fullscreenActive = true;
+          await requestFullscreen();
+        },
+        exitFullscreen: async () => {
+          fullscreenActive = false;
+          await exitFullscreen();
+        },
+        isFullscreen: () => fullscreenActive,
+      },
+      orientation: {
+        lockLandscape,
+        unlock,
+      },
+      viewport: {
+        getState: () => currentViewport,
+        subscribe: (listener) => {
+          listeners.add(listener);
+          return () => listeners.delete(listener);
+        },
+      },
+    });
+
+    const scene = createMockScene();
+    document.body.appendChild(scene);
+
+    const exp = new ExperienceScreenView(
+      dispatch,
+      "2d",
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      controller,
+    );
+    exp.mount(root);
+    exp.show();
+
+    await vi.waitFor(() => {
+      expect(requestFullscreen).toHaveBeenCalledTimes(1);
+      expect(lockLandscape).toHaveBeenCalledTimes(1);
+    });
+
+    const guardEl = exp
+      .getElement()!
+      .querySelector('[data-portrait-guard="true"]') as HTMLElement;
+    expect(guardEl).toBeTruthy();
+    expect(guardEl.hidden).toBe(false);
+    expect(guardEl.textContent).toContain("Gira tu teléfono a posición horizontal");
+
+    // Rotating to landscape hides Portrait Guard and triggers scene.resize()
+    (scene.resize as ReturnType<typeof vi.fn>).mockClear();
+    currentViewport = { isPortrait: false, isTouchViewport: true };
+    for (const listener of listeners) {
+      listener(currentViewport);
+    }
+    expect(guardEl.hidden).toBe(true);
+    expect(scene.resize).toHaveBeenCalled();
+
+    // Rotating back to portrait reveals guard; clicking escape button dispatches REQUEST_EXIT
+    currentViewport = { isPortrait: true, isTouchViewport: true };
+    for (const listener of listeners) {
+      listener(currentViewport);
+    }
+    expect(guardEl.hidden).toBe(false);
+    const exitGuardBtn = guardEl.querySelector(
+      '[data-action="portrait-guard-exit"]',
+    ) as HTMLButtonElement;
+    expect(exitGuardBtn).toBeTruthy();
+    exitGuardBtn.click();
+    expect(dispatched[dispatched.length - 1]?.action).toBe(
+      NavigationAction.REQUEST_EXIT,
+    );
+
+    // Hiding / resetting unlocks orientation and exits fullscreen
+    exp.hide();
+    await Promise.resolve();
+    expect(unlock).toHaveBeenCalledTimes(1);
+    expect(exitFullscreen).toHaveBeenCalledTimes(1);
+    expect(guardEl.hidden).toBe(true);
+
+    exp.unmount();
+  });
+
+  it("ExperienceScreenView applies adaptive 2D FOV on entry, resizes and re-applies DPR on orientation/fullscreen dimension changes, avoids extra resizes on steady viewports, and restores VR FOV", async () => {
+    const {
+      LandscapeOrientationController,
+      createBrowserViewportSource,
+    } = await import("../../src/screens/landscape-orientation-controller");
+
+    const updateProjectionMatrix = vi.fn();
+    const applyPixelRatio = vi.fn();
+    const scene = createMockScene() as MockSceneElement & {
+      camera?: { fov?: number; updateProjectionMatrix?: () => void };
+      components?: Record<string, { applyPixelRatio?: () => void }>;
+    };
+    scene.is = () => false;
+    scene.camera = { fov: 80, updateProjectionMatrix };
+    scene.components = {
+      "cv-renderer-quality": { applyPixelRatio },
+    };
+    const cameraEl = document.createElement("a-camera");
+    scene.appendChild(cameraEl);
+    document.body.appendChild(scene);
+
+    let currentViewport = {
+      isPortrait: true,
+      isTouchViewport: true,
+      width: 390,
+      height: 844,
+    };
+    const listeners = new Set<
+      (state: {
+        isPortrait: boolean;
+        isTouchViewport: boolean;
+        width?: number;
+        height?: number;
+      }) => void
+    >();
+
+    const controller = new LandscapeOrientationController({
+      fullscreen: {
+        requestFullscreen: async () => {},
+        exitFullscreen: async () => {},
+        isFullscreen: () => false,
+      },
+      orientation: {
+        lockLandscape: async () => {},
+        unlock: () => {},
+      },
+      viewport: {
+        getState: () => currentViewport,
+        subscribe: (listener) => {
+          listeners.add(listener);
+          return () => listeners.delete(listener);
+        },
+      },
+    });
+
+    const exp = new ExperienceScreenView(
+      dispatch,
+      "2d",
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      controller,
+    );
+    exp.mount(root);
+    exp.show();
+    await vi.runAllTimersAsync();
+
+    expect(cameraEl.getAttribute("fov")).toBe("80");
+    expect(scene.camera.fov).toBe(80);
+    expect(updateProjectionMatrix).toHaveBeenCalled();
+
+    // Orientation / fullscreen change to 19.5:9 landscape updates FOV to 50, resizes scene, and re-applies DPR
+    (scene.resize as ReturnType<typeof vi.fn>).mockClear();
+    applyPixelRatio.mockClear();
+    updateProjectionMatrix.mockClear();
+    currentViewport = {
+      isPortrait: false,
+      isTouchViewport: true,
+      width: 844,
+      height: 390,
+    };
+    for (const listener of listeners) {
+      listener(currentViewport);
+    }
+
+    expect(cameraEl.getAttribute("fov")).toBe("50");
+    expect(scene.camera.fov).toBe(50);
+    expect(updateProjectionMatrix).toHaveBeenCalled();
+    expect(scene.resize).toHaveBeenCalledTimes(1);
+    expect(applyPixelRatio).toHaveBeenCalledTimes(1);
+
+    // Switching to VR restores default 80 deg vertical FOV
+    exp.setViewMode("vr");
+    expect(cameraEl.getAttribute("fov")).toBe("80");
+    expect(scene.camera.fov).toBe(80);
+    exp.unmount();
+
+    // Steady-dimension 2D entry at 1280x720 sets FOV 57 and resizes exactly once
+    const steadyScene = createMockScene() as MockSceneElement & {
+      camera?: { fov?: number; updateProjectionMatrix?: () => void };
+    };
+    steadyScene.is = () => false;
+    steadyScene.camera = { fov: 80, updateProjectionMatrix: vi.fn() };
+    const steadyCamEl = document.createElement("a-camera");
+    steadyScene.appendChild(steadyCamEl);
+    document.body.innerHTML = "";
+    document.body.appendChild(root);
+    document.body.appendChild(steadyScene);
+
+    const steadyController = new LandscapeOrientationController({
+      fullscreen: {
+        requestFullscreen: async () => {},
+        exitFullscreen: async () => {},
+        isFullscreen: () => false,
+      },
+      orientation: {
+        lockLandscape: async () => {},
+        unlock: () => {},
+      },
+      viewport: {
+        getState: () => ({
+          isPortrait: false,
+          isTouchViewport: true,
+          width: 1280,
+          height: 720,
+        }),
+        subscribe: () => () => {},
+      },
+    });
+
+    const steadyExp = new ExperienceScreenView(
+      dispatch,
+      "2d",
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      steadyController,
+    );
+    steadyExp.mount(root);
+    steadyExp.show();
+    await vi.runAllTimersAsync();
+
+    expect(steadyCamEl.getAttribute("fov")).toBe("57");
+    expect(steadyScene.camera.fov).toBe(57);
+    expect(steadyScene.resize).toHaveBeenCalledTimes(1);
+    steadyExp.unmount();
+
+    // Browser viewport source subscribes to fullscreenchange and cleans up listeners
+    const browserSource = createBrowserViewportSource();
+    const browserListener = vi.fn();
+    const unsub = browserSource.subscribe(browserListener);
+    document.dispatchEvent(new Event("fullscreenchange"));
+    expect(browserListener).toHaveBeenCalledTimes(1);
+    expect(typeof browserSource.getState().width).toBe("number");
+    expect(typeof browserSource.getState().height).toBe("number");
+    unsub();
+    document.dispatchEvent(new Event("fullscreenchange"));
+    expect(browserListener).toHaveBeenCalledTimes(1);
   });
 });

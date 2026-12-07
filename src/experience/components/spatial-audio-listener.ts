@@ -1,4 +1,7 @@
-import { PLAYER_RIG_TOKENS } from "../constants";
+import {
+  PERFORMANCE_BUDGET_TOKENS,
+  PLAYER_RIG_TOKENS,
+} from "../constants";
 import {
   getSharedSpatialMediaAudio,
   type ListenerPose,
@@ -202,8 +205,36 @@ export interface SpatialAudioListenerDeps {
 export interface SpatialAudioListenerInstance {
   el: HTMLElement & { sceneEl?: HTMLElement | null };
   hasTocked?: boolean;
+  lastPose?: ListenerPose;
   tick: () => void;
   tock?: () => void;
+}
+
+function isVec3WithinEpsilon(
+  a: { readonly x: number; readonly y: number; readonly z: number },
+  b: { readonly x: number; readonly y: number; readonly z: number },
+  eps: number,
+): boolean {
+  return (
+    Math.abs(a.x - b.x) <= eps &&
+    Math.abs(a.y - b.y) <= eps &&
+    Math.abs(a.z - b.z) <= eps
+  );
+}
+
+function isPoseWithinEpsilon(
+  prev: ListenerPose | undefined,
+  next: ListenerPose,
+  eps: number,
+): boolean {
+  if (!prev) {
+    return false;
+  }
+  return (
+    isVec3WithinEpsilon(prev.position, next.position, eps) &&
+    isVec3WithinEpsilon(prev.forward, next.forward, eps) &&
+    isVec3WithinEpsilon(prev.up, next.up, eps)
+  );
 }
 
 export function createSpatialAudioListenerComponentDefinition(
@@ -215,6 +246,16 @@ export function createSpatialAudioListenerComponentDefinition(
   const syncPose = (instance: SpatialAudioListenerInstance): void => {
     const sceneEl = instance.el.sceneEl ?? instance.el.parentElement ?? instance.el;
     const pose = readCameraListenerPose(sceneEl);
+    if (
+      isPoseWithinEpsilon(
+        instance.lastPose,
+        pose,
+        PERFORMANCE_BUDGET_TOKENS.POSE_EPSILON,
+      )
+    ) {
+      return;
+    }
+    instance.lastPose = pose;
     resolveSpatial().updateListenerPose(pose);
   };
 

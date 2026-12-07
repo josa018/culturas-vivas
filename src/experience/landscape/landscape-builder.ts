@@ -1,7 +1,12 @@
 import {
   ENVIRONMENT_BUDGET_TOKENS,
   LANDSCAPE_TOKENS,
+  type PerformanceMode,
 } from "../constants";
+import {
+  getSharedPerformancePreferencesStore,
+  resolvePerformanceProfile,
+} from "../performance-preferences-store";
 import type { ProceduralTextureLike } from "../procedural-textures";
 import type { RoomEnvironmentPreset } from "../room-environment-presets";
 import type {
@@ -49,6 +54,10 @@ export function toThreeBufferGeometry(
   return geo;
 }
 
+export interface BuildLandscapeOptions {
+  readonly performanceMode?: PerformanceMode;
+}
+
 /**
  * Builds the exterior low-poly biome landscape objects composed into a room environment.
  */
@@ -56,8 +65,13 @@ export function buildLandscape(
   preset: RoomEnvironmentPreset,
   three: RoomEnvironmentThreeLike,
   textures: LandscapeTextureBundle = {},
+  options: BuildLandscapeOptions = {},
 ): BuiltLandscape {
   const objects: ThreeObject3DLike[] = [];
+  const resolvedMode =
+    options.performanceMode ??
+    getSharedPerformancePreferencesStore().getPreferences().mode;
+  const profile = resolvePerformanceProfile(resolvedMode);
 
   const terrainParams: TerrainParams = {
     innerRadiusM: ENVIRONMENT_BUDGET_TOKENS.LANDSCAPE_INNER_RADIUS_M,
@@ -80,14 +94,18 @@ export function buildLandscape(
     ...(textures.groundGrain
       ? {
           map: textures.groundGrain,
-          bumpMap: textures.groundGrain,
-          bumpScale: LANDSCAPE_TOKENS.BUMP_SCALE,
+          ...(profile.bumpMapsEnabled
+            ? {
+                bumpMap: textures.groundGrain,
+                bumpScale: LANDSCAPE_TOKENS.BUMP_SCALE,
+              }
+            : {}),
         }
       : {}),
   });
   const terrainMesh = new three.Mesh(terrainGeo, terrainMat);
   terrainMesh.name = "cv-env-terrain";
-  terrainMesh.receiveShadow = true;
+  terrainMesh.receiveShadow = profile.shadowsEnabled;
   objects.push(terrainMesh);
 
   const ridgeNames = [
@@ -147,14 +165,28 @@ export function buildLandscape(
       ...(reliefTex
         ? {
             map: reliefTex,
-            bumpMap: reliefTex,
-            bumpScale: LANDSCAPE_TOKENS.BUMP_SCALE,
+            ...(profile.bumpMapsEnabled
+              ? {
+                  bumpMap: reliefTex,
+                  bumpScale: LANDSCAPE_TOKENS.BUMP_SCALE,
+                }
+              : {}),
           }
         : {}),
     });
 
+    const scaledSpec =
+      profile.floraDensityFactor < 1
+        ? {
+            ...spec,
+            count: Math.max(
+              2,
+              Math.round(spec.count * profile.floraDensityFactor),
+            ),
+          }
+        : spec;
     const placements = scatterSpecies(
-      spec,
+      scaledSpec,
       preset.landscape.seed + (specIdx + 1) * 53,
       heightSampler,
       ENVIRONMENT_BUDGET_TOKENS.WALKWAY_COUNT,
@@ -167,7 +199,7 @@ export function buildLandscape(
       placements.length,
     );
     instanced.name = `cv-env-flora-${spec.kind.toLowerCase().replace(/_/g, "-")}`;
-    instanced.receiveShadow = true;
+    instanced.receiveShadow = profile.shadowsEnabled;
 
     const baseHex = preset.landscape.floraPalette[spec.kind];
     for (let i = 0; i < placements.length; i++) {
@@ -191,9 +223,13 @@ export function buildLandscape(
   }
 
   const faunaIsBirds = preset.landscape.fauna === "birds";
-  const faunaCount = faunaIsBirds
+  const baseFaunaCount = faunaIsBirds
     ? LANDSCAPE_TOKENS.FAUNA_BIRD_COUNT
     : LANDSCAPE_TOKENS.FAUNA_FIREFLY_COUNT;
+  const faunaCount =
+    profile.faunaScaleFactor < 1
+      ? Math.max(2, Math.round(baseFaunaCount * profile.faunaScaleFactor))
+      : baseFaunaCount;
   const faunaGeo = faunaIsBirds
     ? toThreeBufferGeometry(
         {
@@ -291,7 +327,13 @@ export function buildLandscape(
 
   updateFauna(0);
 
-  const cloudCount = LANDSCAPE_TOKENS.CLOUD_COUNT;
+  const cloudCount =
+    profile.cloudScaleFactor < 1
+      ? Math.max(
+          2,
+          Math.round(LANDSCAPE_TOKENS.CLOUD_COUNT * profile.cloudScaleFactor),
+        )
+      : LANDSCAPE_TOKENS.CLOUD_COUNT;
   const cloudGeo = toThreeBufferGeometry(
     buildSpeciesGeometryData("CLOUD"),
     three,

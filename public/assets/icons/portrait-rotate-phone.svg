@@ -1,0 +1,12 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 160 120" width="160" height="120" fill="none">
+  <!-- Vertical Silhouette -->
+  <rect x="24" y="20" width="44" height="78" rx="9" fill="#141923" stroke="rgba(243,238,228,0.3)" stroke-width="2" stroke-dasharray="4 4" />
+  <!-- Curved Rotation Arrow -->
+  <path d="M74 28 C96 20 116 28 124 44" stroke="#E5A933" stroke-width="3" stroke-linecap="round" />
+  <polygon points="128,48 126,35 116,42" fill="#E5A933" />
+  <!-- Horizontal Target Phone -->
+  <rect x="64" y="48" width="76" height="48" rx="9" fill="#141923" stroke="#1DA89D" stroke-width="2.5" />
+  <rect x="72" y="54" width="60" height="36" rx="4" fill="#0B0F17" />
+  <circle cx="102" cy="72" r="5" fill="#E5A933" />
+  <line x1="136" y1="66" x2="136" y2="78" stroke="#F3EEE4" stroke-width="2" stroke-linecap="round" opacity="0.7" />
+</svg>

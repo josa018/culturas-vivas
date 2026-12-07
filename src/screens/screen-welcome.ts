@@ -1,15 +1,48 @@
 import { ScreenId, NavigationAction } from "../navigation/index";
 import type { ScreenView, NavigationDispatcher } from "./base-screen";
 import { UI_CLASSES, UI_TEXT, CULTURAL_ASSETS } from "./constants";
+import { createPerformanceSwitchRow } from "./performance-switch";
 import { getSharedVideoController } from "../experience/shared-video-controller";
+import {
+  getSharedPerformancePreferencesStore,
+  type PerformancePreferencesStore,
+} from "../experience/performance-preferences-store";
+
+const SVG_NS = "http://www.w3.org/2000/svg";
+
+function createChevronRightSvg(): SVGSVGElement {
+  const svg = document.createElementNS(SVG_NS, "svg");
+  svg.setAttribute("viewBox", "0 0 24 24");
+  svg.setAttribute("width", "20");
+  svg.setAttribute("height", "20");
+  svg.setAttribute("fill", "none");
+  svg.setAttribute("stroke", "currentColor");
+  svg.setAttribute("stroke-width", "2");
+  svg.setAttribute("stroke-linecap", "round");
+  svg.setAttribute("stroke-linejoin", "round");
+  svg.setAttribute("aria-hidden", "true");
+  svg.setAttribute("class", "cv-mode-card__chevron");
+
+  const path = document.createElementNS(SVG_NS, "path");
+  path.setAttribute("d", "M9 6l6 6-6 6");
+  svg.appendChild(path);
+  return svg;
+}
 
 export class WelcomeScreenView implements ScreenView {
   public readonly id = ScreenId.WELCOME;
   private container: HTMLElement | null = null;
   private readonly dispatch: NavigationDispatcher;
+  private readonly performancePreferencesStore: PerformancePreferencesStore;
+  private syncPerformanceSwitch: (() => void) | null = null;
 
-  constructor(dispatch: NavigationDispatcher) {
+  constructor(
+    dispatch: NavigationDispatcher,
+    performancePreferencesStore?: PerformancePreferencesStore,
+  ) {
     this.dispatch = dispatch;
+    this.performancePreferencesStore =
+      performancePreferencesStore ?? getSharedPerformancePreferencesStore();
   }
 
   public mount(parent: HTMLElement): void {
@@ -51,20 +84,25 @@ export class WelcomeScreenView implements ScreenView {
     const vrInfo = document.createElement("div");
     vrInfo.className = "cv-mode-card__info";
 
-    const vrBadge = document.createElement("span");
-    vrBadge.className = "cv-mode-card__badge";
-    vrBadge.textContent = UI_TEXT.WELCOME_VR_BADGE;
+    const vrTitleRow = document.createElement("div");
+    vrTitleRow.className = "cv-mode-card__title-row";
 
     const vrTitle = document.createElement("span");
     vrTitle.className = "cv-mode-card__title";
     vrTitle.textContent = UI_TEXT.WELCOME_BTN_VR;
 
+    const vrBadge = document.createElement("span");
+    vrBadge.className = "cv-mode-card__badge";
+    vrBadge.textContent = UI_TEXT.WELCOME_VR_BADGE;
+
+    vrTitleRow.append(vrTitle, vrBadge);
+
     const vrDesc = document.createElement("span");
     vrDesc.className = "cv-mode-card__desc";
     vrDesc.textContent = UI_TEXT.WELCOME_VR_DESC;
 
-    vrInfo.append(vrBadge, vrTitle, vrDesc);
-    vrButton.append(vrIconBox, vrInfo);
+    vrInfo.append(vrTitleRow, vrDesc);
+    vrButton.append(vrIconBox, vrInfo, createChevronRightSvg());
 
     vrButton.addEventListener("click", (event) => {
       event.stopPropagation();
@@ -97,7 +135,7 @@ export class WelcomeScreenView implements ScreenView {
     touchDesc.textContent = UI_TEXT.WELCOME_TOUCH_DESC;
 
     touchInfo.append(touchTitle, touchDesc);
-    touchButton.append(touchIconBox, touchInfo);
+    touchButton.append(touchIconBox, touchInfo, createChevronRightSvg());
 
     touchButton.addEventListener("click", (event) => {
       event.stopPropagation();
@@ -106,7 +144,14 @@ export class WelcomeScreenView implements ScreenView {
     });
 
     buttonStack.append(vrButton, touchButton);
-    card.append(title, description, buttonStack);
+
+    const perfSwitch = createPerformanceSwitchRow({
+      idPrefix: "cv-welcome-perf",
+      store: this.performancePreferencesStore,
+    });
+    this.syncPerformanceSwitch = perfSwitch.sync;
+
+    card.append(title, description, perfSwitch.rowEl, buttonStack);
     element.appendChild(card);
 
     parent.appendChild(element);
@@ -114,6 +159,7 @@ export class WelcomeScreenView implements ScreenView {
   }
 
   public unmount(): void {
+    this.syncPerformanceSwitch = null;
     if (this.container) {
       this.container.remove();
       this.container = null;
@@ -121,6 +167,7 @@ export class WelcomeScreenView implements ScreenView {
   }
 
   public show(): void {
+    this.syncPerformanceSwitch?.();
     if (this.container) {
       this.container.classList.add(UI_CLASSES.SCREEN_ACTIVE);
       this.container.classList.remove(UI_CLASSES.SCREEN_HIDDEN);

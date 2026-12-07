@@ -4,7 +4,7 @@
     <meta charset="UTF-8" />
     <meta
       name="viewport"
-      content="width=device-width, initial-scale=1.0, user-scalable=no, viewport-fit=cover"
+      content="width=device-width, initial-scale=1.0, viewport-fit=cover"
     />
     <title>Culturas Vivas</title>
     <!-- Render-blocking design system stylesheet -->
@@ -13,7 +13,7 @@
     <style>
       html,
       body {
-        background-color: #111318;
+        background-color: #0B0F17;
         margin: 0;
         overflow: hidden;
       }
@@ -31,21 +31,9 @@
     <!-- WCAG Sensor Fallback Alert Container -->
     <div
       id="vr-status-message"
+      class="cv-status-banner"
       role="status"
       aria-live="polite"
-      style="
-        display: none;
-        background: rgba(0, 0, 0, 0.85);
-        color: #ffffff;
-        padding: 12px;
-        position: absolute;
-        top: 20px;
-        left: 50%;
-        transform: translateX(-50%);
-        z-index: 9999;
-        font-family: sans-serif;
-        border-radius: 4px;
-      "
     ></div>
 
     <!-- 3D WebXR Canvas (Controlled by ExperienceScreenView & QA sensors) -->
@@ -72,7 +60,7 @@
             geometry="primitive: ring; radiusInner: 0.001; radiusOuter: 0.002"
             fuse="true"
             fuse-timeout="2000"
-            raycaster="objects: .clickable"
+            raycaster="objects: .clickable; interval: 60"
           ></a-cursor>
         </a-camera>
       </a-entity>

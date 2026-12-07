@@ -26,6 +26,8 @@ export const ADMIN_UI_CLASSES = {
   BUTTON_SUBMIT: "cv-btn cv-btn--primary cv-admin-btn-submit",
   BUTTON_RETURN_LINK: "cv-btn cv-btn--outline cv-admin-btn-return-link",
   MODAL_HEADER: "cv-admin-modal-header",
+  LOGIN_BRAND: "cv-admin-login-brand",
+  LOGIN_EMBLEM: "cv-admin-login-emblem",
   TITLE: "cv-title",
   SUBTITLE: "cv-description",
 
@@ -40,8 +42,8 @@ export const ADMIN_UI_CLASSES = {
   HEADER_APP_SUBTITLE: "cv-admin-app-subtitle",
   HEADER_USER_BADGE: "cv-admin-user-badge",
   HEADER_ACTIONS: "cv-admin-header-actions",
+  THEME_TOGGLE_BTN: "cv-admin-btn-theme",
   BUTTON_LOGOUT: "cv-btn cv-btn--outline cv-admin-btn-logout",
-  BUTTON_EXIT: "cv-btn cv-btn--outline cv-admin-btn-exit",
 
   // Grid Layout
   GRID_LAYOUT: "cv-admin-grid",
@@ -65,6 +67,8 @@ export const ADMIN_UI_CLASSES = {
   CHART_CONTAINER: "cv-admin-chart-container",
   CHART_CANVAS: "cv-admin-chart-canvas",
   CHART_KPI_GROUP: "cv-admin-chart-kpi",
+  CHART_BADGES_GROUP: "cv-admin-chart-badges",
+  CHART_TOTAL_BADGE: "cv-admin-total-badge",
   CHART_PEAK_BADGE: "cv-admin-peak-badge",
   COUNTER_VALUE: "cv-admin-counter-value",
   COUNTER_LABEL: "cv-admin-counter-label",
@@ -242,6 +246,8 @@ export const ADMIN_HTTP_ERROR_TEXT = {
 export const ADMIN_UI_TEXT = {
   // Modal
   LOGIN_TITLE: "Acceso Administrativo",
+  LOGIN_SUBTITLE: "Biblioteca Pública Central Estatal Solón Argüello",
+  LOGIN_EMBLEM_ALT: "Culturas Vivas",
   LOGIN_USER_LABEL: "Usuario",
   LOGIN_PASSWORD_LABEL: "Contraseña",
   LOGIN_SHOW_PASSWORD: "Mostrar",
@@ -262,9 +268,10 @@ export const ADMIN_UI_TEXT = {
   HEADER_TITLE: "Culturas Vivas",
   HEADER_SUBTITLE: "Panel de Administración",
   HEADER_LOGOUT_BTN: "Cerrar sesión",
-  HEADER_EXIT_BTN: "Ver recorrido",
-  DEFAULT_HEADER_USERNAME: "bibliotecario",
-  DEFAULT_HEADER_ROLE: "librarian",
+  THEME_TOGGLE_TO_LIGHT: "Tema claro",
+  THEME_TOGGLE_TO_DARK: "Tema oscuro",
+  THEME_TOGGLE_ARIA: "Cambiar tema del panel de administración",
+  DEFAULT_HEADER_USERNAME: "usuario",
 
   // Attendance & Concurrency
   LIVE_VISITORS_TITLE: "Actividad en Vivo",
@@ -298,12 +305,13 @@ export const ADMIN_UI_TEXT = {
     year: "Mes",
   } as const,
   COUNTER_LABEL: "Personas visitando ahora",
-  PEAK_LABEL_PREFIX: "Máximo hoy: ",
+  CHART_TOTAL_PREFIX: "Total: ",
+  PEAK_LABEL_PREFIX: "Máximo: ",
   PEAK_PREFIX_BY_RANGE: {
-    day: "Máximo hoy: ",
-    week: "Máximo (7 días): ",
-    month: "Máximo (30 días): ",
-    year: "Máximo (12 meses): ",
+    day: "Máximo: ",
+    week: "Máximo: ",
+    month: "Máximo: ",
+    year: "Máximo: ",
   } as const,
   PEAK_LABEL_SUFFIX: " visitas",
   CONNECTION_ONLINE: "En vivo",
@@ -486,7 +494,7 @@ export const ADMIN_UI_TEXT = {
     "No se pudo preparar la subida de la canción. Inténtalo de nuevo.",
 
   // User Management & Action Audit Logs
-  USERS_SECTION_TITLE: "Usuarios del panel del administración",
+  USERS_SECTION_TITLE: "Usuarios del panel de administración",
   USERS_SECTION_SUBTITLE:
     "Crea usuarios, asigna permisos y consulta la bitácora de actividad.",
   USERS_CREATE_HEADING: "Crear nuevo usuario",
@@ -631,4 +639,32 @@ export const ADMIN_THRESHOLDS = {
   MAX_CAPACITY: 25,
   CAPACITY_OPTIMAL_MAX: 10,
   CAPACITY_MODERATE_MAX: 20,
+} as const;
+
+export const ADMIN_THEME_CONSTANTS = {
+  STORAGE_KEY: "culturas_vivas_admin_theme",
+  FALLBACK_THEME: "dark" as const,
+} as const;
+
+export const ADMIN_CHART_THEME_TOKENS = {
+  dark: {
+    BAR_BG_COLOR: "rgba(29, 168, 157, 0.85)",
+    BAR_HOVER_COLOR: "#E5A933",
+    GRID_COLOR: "rgba(243, 238, 228, 0.10)",
+    TICK_COLOR: "#B8B1A5",
+    AXIS_TITLE_COLOR: "#F3EEE4",
+    TOOLTIP_BG: "#1D2433",
+    TOOLTIP_TITLE_COLOR: "#F3EEE4",
+    TOOLTIP_BODY_COLOR: "#E5A933",
+  },
+  light: {
+    BAR_BG_COLOR: "rgba(15, 118, 110, 0.88)",
+    BAR_HOVER_COLOR: "#D97706",
+    GRID_COLOR: "rgba(15, 23, 42, 0.08)",
+    TICK_COLOR: "#475569",
+    AXIS_TITLE_COLOR: "#0F172A",
+    TOOLTIP_BG: "#0F172A",
+    TOOLTIP_TITLE_COLOR: "#F8FAFC",
+    TOOLTIP_BODY_COLOR: "#FBBF24",
+  },
 } as const;

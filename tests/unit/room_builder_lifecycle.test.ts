@@ -681,4 +681,64 @@ describe("ExhibitRoomBuilder Lifecycle", () => {
     expect(pedestal2d?.getAttribute("visible")).toBe("false");
     expect(btn2d?.classList.contains("clickable")).toBe(false);
   });
+
+  it("selects optional performanceModelUrl in Performance Mode and falls back to primary modelUrl when absent", async () => {
+    const { PERFORMANCE_MODE } = await import("../../src/experience/constants");
+    const {
+      PerformancePreferencesStore,
+      setSharedPerformancePreferencesStore,
+    } = await import("../../src/experience/performance-preferences-store");
+
+    const map = new Map<string, string>();
+    const perfStore = new PerformancePreferencesStore({
+      getItem: (k) => map.get(k) ?? null,
+      setItem: (k, v) => map.set(k, v),
+      removeItem: (k) => map.delete(k),
+    });
+    setSharedPerformancePreferencesStore(perfStore);
+
+    try {
+      perfStore.setMode(PERFORMANCE_MODE.PERFORMANCE);
+      const withLod = ExhibitRoomBuilder.createExhibitEntity(
+        {
+          id: "lod-test",
+          title: "Artefacto",
+          description: "Desc",
+          mediaType: ExhibitMediaType.MODEL_3D,
+          galleryPosition: { x: 0, y: 1.2, z: -3.2 },
+          galleryRotation: { x: 0, y: 0, z: 0 },
+          autoRotate: true,
+          rotationSpeed: 0.35,
+          modelUrl: "/models/wixarika-artifact.glb",
+          performanceModelUrl: "/models/wixarika-artifact-low.glb",
+        },
+        "vr",
+      );
+      expect(
+        withLod.querySelector("[cv-glb-model]")?.getAttribute("cv-glb-model"),
+      ).toContain("src: /models/wixarika-artifact-low.glb");
+
+      const withoutLod = ExhibitRoomBuilder.createExhibitEntity(
+        {
+          id: "no-lod-test",
+          title: "Artefacto",
+          description: "Desc",
+          mediaType: ExhibitMediaType.MODEL_3D,
+          galleryPosition: { x: 0, y: 1.2, z: -3.2 },
+          galleryRotation: { x: 0, y: 0, z: 0 },
+          autoRotate: true,
+          rotationSpeed: 0.35,
+          modelUrl: "/models/wixarika-artifact.glb",
+        },
+        "vr",
+      );
+      expect(
+        withoutLod
+          .querySelector("[cv-glb-model]")
+          ?.getAttribute("cv-glb-model"),
+      ).toContain("src: /models/wixarika-artifact.glb");
+    } finally {
+      setSharedPerformancePreferencesStore(null);
+    }
+  });
 });

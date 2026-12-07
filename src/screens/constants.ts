@@ -1,11 +1,15 @@
 export const CULTURAL_ASSETS = {
   LOGO: "/assets/branding/culturas-vivas-logo.svg",
+  LOGO_LIGHT: "/assets/branding/culturas-vivas-logo-light.svg",
   TSIKURI_MANDALA: "/assets/branding/culturas-vivas-logo.svg",
   FAJA_BORDER_PATTERN: "/assets/branding/faja_wixarika_pattern.svg",
   TEXTILE_WARP_GRID: "/assets/backgrounds/textile-warp-grid.svg",
   MODE_VR_ICON: "/assets/icons/mode-vr-cardboard.svg",
   MODE_TOUCH_ICON: "/assets/icons/mode-touch-gyro.svg",
   HIKURI_FLOWER_ICON: "/assets/icons/hikuri-flower-rating.svg",
+  TUTORIAL_VR_ICON: "/assets/icons/tutorial-vr-insert.svg",
+  TUTORIAL_TOUCH_ICON: "/assets/icons/tutorial-touch-landscape.svg",
+  PORTRAIT_ROTATE_ICON: "/assets/icons/portrait-rotate-phone.svg",
 } as const;
 
 export function syncCulturalAssetsToCSS(): void {
@@ -69,6 +73,15 @@ export const UI_CLASSES = {
   TUTORIAL_SOUND_OPTION: "cv-tutorial-sound-option",
   TUTORIAL_SOUND_OPTION_ACTIVE: "cv-tutorial-sound-option--active",
   TUTORIAL_SOUND_OPTION_ON_ACTIVE: "cv-tutorial-sound-option--on-active",
+  PERF_SWITCH_ROW: "cv-perf-switch-row",
+  PERF_SWITCH_ROW_ACTIVE: "cv-perf-switch-row--active",
+  PERF_SWITCH_INFO: "cv-perf-switch-info",
+  PERF_SWITCH_TITLE: "cv-perf-switch__title",
+  PERF_SWITCH_DESC: "cv-perf-switch__desc",
+  PERF_SWITCH_CONTROL: "cv-perf-switch",
+  PERF_SWITCH_ACTIVE: "cv-perf-switch--active",
+  PERF_SWITCH_TRACK: "cv-perf-switch__track",
+  PERF_SWITCH_THUMB: "cv-perf-switch__thumb",
   HUD_SETTINGS_BTN: "cv-hud-settings-btn",
   SETTINGS_MODAL_BACKDROP: "cv-settings-modal-backdrop",
   SETTINGS_MODAL_CARD: "cv-settings-modal-card",
@@ -84,6 +97,20 @@ export const UI_CLASSES = {
   VOLUME_BAR_BTN: "cv-volume-bar",
   VOLUME_BAR_ACTIVE: "cv-volume-bar--active",
   VOLUME_STEP_BTN: "cv-volume-step-btn",
+  PERF_CONFIRM_BACKDROP: "cv-perf-confirm-backdrop",
+  PERF_CONFIRM_CARD: "cv-perf-confirm-card",
+  PERF_CONFIRM_TEXT: "cv-perf-confirm-text",
+  PERF_CONFIRM_ACTIONS: "cv-perf-confirm-actions",
+  PORTRAIT_GUARD_BACKDROP: "cv-portrait-guard",
+  PORTRAIT_GUARD_CARD: "cv-portrait-guard__card",
+  PORTRAIT_GUARD_ICON: "cv-portrait-guard__icon",
+  PORTRAIT_GUARD_TITLE: "cv-portrait-guard__title",
+  PORTRAIT_GUARD_DESC: "cv-portrait-guard__desc",
+  PORTRAIT_GUARD_EXIT_BTN: "cv-portrait-guard__exit-btn",
+  SURVEY_RATING_LABEL: "cv-survey-rating-label",
+  SURVEY_FORM_BODY: "cv-survey-form-body",
+  SURVEY_THANK_YOU: "cv-survey-thank-you",
+  SURVEY_THANK_YOU_ICON: "cv-survey-thank-you__icon",
 } as const;
 
 export type PartnerLogoVariant = "wide" | "horizontal" | "emblem";
@@ -201,26 +228,47 @@ export const UI_TEXT = {
   WELCOME_HERO: "¡Bienvenido!",
   WELCOME_SUBTITLE: "Elige cómo deseas recorrer las salas culturales.",
   WELCOME_BTN_VR: "Visor VR",
-  WELCOME_VR_BADGE: "✦ Recomendado",
-  WELCOME_VR_DESC: "Colocate los lentes para explorar en 3D",
+  WELCOME_VR_BADGE: "Recomendado",
+  WELCOME_VR_DESC: "Colócate los lentes para explorar en 3D",
   WELCOME_TOUCH_TITLE: "Sin Visor",
-  WELCOME_TOUCH_DESC: "Gira tu pantalla con el dedo y moviendo tu teléfono",
+  WELCOME_TOUCH_DESC: "Gira tu pantalla con el dedo o moviendo tu teléfono",
 
   TUTORIAL_TITLE: "Instrucciones",
+  TUTORIAL_2D_TITLE: "Antes de empezar",
+  TUTORIAL_ILLUSTRATION_VR_ALT:
+    "Esquema de colocación horizontal del teléfono dentro del visor VR",
+  TUTORIAL_ILLUSTRATION_2D_ALT:
+    "Esquema para girar el teléfono a posición horizontal",
   TUTORIAL_STEP_1:
     'Presiona el botón "Comenzar" y acepta los permisos si es la primera vez que accedes.',
   TUTORIAL_STEP_2: "Gira tu dispositivo a posición horizontal.",
   TUTORIAL_STEP_3:
     "Introduce el smartphone al visor. Aparecerá una línea blanca que debe quedar abajo y ajustada al centro del visor.",
   TUTORIAL_STEP_4: "Cierra la bandeja y colócate el visor.",
+  TUTORIAL_2D_STEP_1:
+    "Gira tu teléfono en posición horizontal para disfrutar el recorrido.",
   TUTORIAL_BTN_START: "Comenzar",
   TUTORIAL_BTN_BACK_ARIA: "Volver a selección de modo",
   TUTORIAL_SOUND_TITLE: "Sonido de la experiencia",
   TUTORIAL_SOUND_HINT: "Recomendado si cuentas con audífonos",
   TUTORIAL_SOUND_OFF: "Sin sonido",
   TUTORIAL_SOUND_ON: "Con sonido",
+  PERFORMANCE_MODE_TITLE: "Modo ligero",
+  PERFORMANCE_MODE_HINT:
+    "Reduce detalles visuales para una mejor experiencia en dispositivos menos potentes",
+  PERF_CONFIRM_ACTIVATE_TITLE: "¿Activar Modo ligero?",
+  PERF_CONFIRM_DEACTIVATE_TITLE: "¿Desactivar Modo ligero?",
+  PERF_CONFIRM_BODY:
+    "Se recargará la sala actual para aplicar los ajustes gráficos. La pantalla se oscurecerá unos segundos y conservarás tu sala.",
+  PERF_CONFIRM_BTN: "Aplicar y recargar",
+  PERF_CANCEL_BTN: "Cancelar",
 
   EXPERIENCE_EXIT_HUD: "Salir de la experiencia",
+  PORTRAIT_GUARD_TITLE: "Gira tu teléfono a posición horizontal",
+  PORTRAIT_GUARD_DESC:
+    "El recorrido requiere pantalla horizontal para ver las salas y usar los botones con comodidad.",
+  PORTRAIT_GUARD_ICON_ALT: "Ilustración para girar el teléfono en horizontal",
+  PORTRAIT_GUARD_EXIT_BTN: "Salir",
   EXPERIENCE_SETTINGS_BTN: "Ajustes",
   EXPERIENCE_SETTINGS_BTN_ARIA: "Abrir ajustes",
   SETTINGS_MODAL_TITLE: "Ajustes",
@@ -235,6 +283,8 @@ export const UI_TEXT = {
   SETTINGS_VOLUME_INCREASE: "+",
 
   EXIT_MODAL_TITLE: "¿Deseas salir?",
+  EXIT_MODAL_SUBTITLE:
+    "Puedes continuar donde te quedaste, cambiar de modo o finalizar tu visita.",
   EXIT_MODAL_BTN_RESUME: "Regresar a la experiencia",
   EXIT_MODAL_BTN_SWITCH_TOUCH: "Cambiar a modo táctil",
   EXIT_MODAL_BTN_SWITCH_VR: "Cambiar a modo VR",
@@ -242,10 +292,21 @@ export const UI_TEXT = {
 
   SURVEY_TITLE: "Encuesta de Satisfacción",
   SURVEY_QUESTION_RATING: "¿Cómo calificarías tu experiencia?",
+  SURVEY_RATING_LABELS: {
+    1: "Muy mala",
+    2: "Regular",
+    3: "Buena",
+    4: "Muy buena",
+    5: "Excelente",
+  } as const,
   SURVEY_QUESTION_FEEDBACK: "Comentarios o sugerencias (opcional):",
   SURVEY_FEEDBACK_PLACEHOLDER: "Escribe tu opinión aquí...",
   SURVEY_BTN_SUBMIT: "Enviar Encuesta",
   SURVEY_BTN_SKIP: "Omitir",
+  SURVEY_THANK_YOU_TITLE: "¡Gracias por tu visita!",
+  SURVEY_THANK_YOU_BODY:
+    "Tu opinión nos ayuda a seguir compartiendo el patrimonio vivo de Nayarit.",
+  SURVEY_THANK_YOU_BTN: "Volver al inicio",
 } as const;
 
 export const SCREEN_TEXTS = UI_TEXT;

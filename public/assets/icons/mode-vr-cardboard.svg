@@ -1,17 +1,18 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 48 48" width="48" height="48" fill="none">
-  <!-- Outer Beveled Visor Shell (Nierika Chamfered Geometry) -->
-  <path d="M11,13 L37,13 L42,18 L42,30 L37,35 L28.5,35 L24,30 L19.5,35 L11,35 L6,30 L6,18 Z" fill="#141923" stroke="#D99B26" stroke-width="2.2" stroke-linejoin="round" />
-
-  <!-- Sleek Panoramic Viewport Shield -->
-  <path d="M12,17.5 L36,17.5 L39,20.5 L39,27.5 L36,29.5 L28,29.5 L24,26 L20,29.5 L12,29.5 L9,27.5 L9,20.5 Z" fill="#0B0F17" stroke="#008F85" stroke-width="1.5" stroke-linejoin="round" />
-
-  <!-- Subtle Glass Highlight Reflection -->
-  <line x1="13" y1="21" x2="22" y2="21" stroke="#EDE8DF" stroke-width="1.5" stroke-linecap="round" opacity="0.65" />
-
-  <!-- Nose Bridge Contour Accent (Cochineal Red) -->
-  <path d="M19.5,35 L24,30 L28.5,35" stroke="#B83A2C" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" />
-
-  <!-- Chaquira Nodal Beads on Outer Chamfers -->
-  <circle cx="11" cy="13" r="1.4" fill="#D99B26" stroke="#EDE8DF" stroke-width="0.8" />
-  <circle cx="37" cy="13" r="1.4" fill="#D99B26" stroke="#EDE8DF" stroke-width="0.8" />
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 40 40" width="40" height="40" fill="none">
+  <path
+    d="M12 10.5C14.5 7.5 25.5 7.5 28 10.5"
+    stroke="#F3EEE4"
+    stroke-width="1.6"
+    stroke-linecap="round"
+    stroke-opacity="0.45"
+  />
+  <path
+    d="M6 15.5C6 13.567 7.567 12 9.5 12H30.5C32.433 12 34 13.567 34 15.5V25.5C34 27.433 32.433 29 30.5 29H25.2C24.3 29 23.45 28.58 22.9 27.86L21.2 25.62C20.6 24.83 19.4 24.83 18.8 25.62L17.1 27.86C16.55 28.58 15.7 29 14.8 29H9.5C7.567 29 6 27.433 6 25.5V15.5Z"
+    fill="#141923"
+    stroke="#F3EEE4"
+    stroke-width="1.8"
+    stroke-linejoin="round"
+  />
+  <circle cx="13.5" cy="20" r="3.4" fill="#0B0F17" stroke="#E5A933" stroke-width="1.7" />
+  <circle cx="26.5" cy="20" r="3.4" fill="#0B0F17" stroke="#E5A933" stroke-width="1.7" />
 </svg>

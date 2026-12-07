@@ -3,7 +3,12 @@ import {
   PORTAL_COLORS,
   PORTAL_COVER_VIGNETTE_TOKENS,
   PORTAL_DIMENSIONS,
+  type PerformanceMode,
 } from "../constants";
+import {
+  getSharedPerformancePreferencesStore,
+  resolvePerformanceProfile,
+} from "../performance-preferences-store";
 import type { RoomEnvironmentPreset } from "../room-environment-presets";
 import { createMonumentalPortalParts } from "../station-architecture";
 import type { RoomId, RoomPortalConfig } from "../types";
@@ -186,10 +191,19 @@ export function createPortalVignetteDataUrl(
   return dataUrl;
 }
 
+export interface CreatePortalEntityOptions {
+  readonly performanceMode?: PerformanceMode;
+}
+
 export function createPortalEntity(
   config: RoomPortalConfig,
   preset?: RoomEnvironmentPreset,
+  options?: CreatePortalEntityOptions,
 ): HTMLElement {
+  const mode =
+    options?.performanceMode ??
+    getSharedPerformancePreferencesStore().getPreferences().mode;
+  const profile = resolvePerformanceProfile(mode);
   const portalRoot = document.createElement("a-entity");
   portalRoot.setAttribute("id", config.id);
   portalRoot.setAttribute("class", "cv-portal clickable");
@@ -285,10 +299,12 @@ export function createPortalEntity(
     "material",
     `shader: flat; color: ${frameColor}; transparent: true; opacity: ${PORTAL_ANIMATION_TOKENS.INNER_RING_OPACITY_MIN}; side: double; depthWrite: false`,
   );
-  glowRing.setAttribute(
-    "animation__portal_pulse",
-    `property: material.opacity; from: ${PORTAL_ANIMATION_TOKENS.INNER_RING_OPACITY_MIN}; to: ${PORTAL_ANIMATION_TOKENS.INNER_RING_OPACITY_MAX}; dir: alternate; loop: true; dur: ${PORTAL_ANIMATION_TOKENS.AMBIENT_PULSE_MS}; easing: easeInOutSine`,
-  );
+  if (profile.portalAnimationsEnabled) {
+    glowRing.setAttribute(
+      "animation__portal_pulse",
+      `property: material.opacity; from: ${PORTAL_ANIMATION_TOKENS.INNER_RING_OPACITY_MIN}; to: ${PORTAL_ANIMATION_TOKENS.INNER_RING_OPACITY_MAX}; dir: alternate; loop: true; dur: ${PORTAL_ANIMATION_TOKENS.AMBIENT_PULSE_MS}; easing: easeInOutSine`,
+    );
+  }
 
   // Luminous inner doorway trim visible at rest
   const innerBorder = document.createElement("a-entity");
@@ -337,14 +353,16 @@ export function createPortalEntity(
     "material",
     `shader: flat; color: ${frameColor}; transparent: true; opacity: ${PORTAL_ANIMATION_TOKENS.BEACON_OPACITY_MIN}; side: double; depthWrite: false`,
   );
-  pulseChevron.setAttribute(
-    "animation__portal_chevron",
-    `property: scale; from: ${PORTAL_ANIMATION_TOKENS.BEACON_SCALE_FROM}; to: ${PORTAL_ANIMATION_TOKENS.BEACON_SCALE_TO}; dir: alternate; loop: true; dur: ${PORTAL_ANIMATION_TOKENS.BEACON_PULSE_MS}; easing: easeInOutSine`,
-  );
-  pulseChevron.setAttribute(
-    "animation__portal_chevron_opacity",
-    `property: material.opacity; from: ${PORTAL_ANIMATION_TOKENS.BEACON_OPACITY_MIN}; to: ${PORTAL_ANIMATION_TOKENS.BEACON_OPACITY_MAX}; dir: alternate; loop: true; dur: ${PORTAL_ANIMATION_TOKENS.BEACON_PULSE_MS}; easing: easeInOutSine`,
-  );
+  if (profile.portalAnimationsEnabled) {
+    pulseChevron.setAttribute(
+      "animation__portal_chevron",
+      `property: scale; from: ${PORTAL_ANIMATION_TOKENS.BEACON_SCALE_FROM}; to: ${PORTAL_ANIMATION_TOKENS.BEACON_SCALE_TO}; dir: alternate; loop: true; dur: ${PORTAL_ANIMATION_TOKENS.BEACON_PULSE_MS}; easing: easeInOutSine`,
+    );
+    pulseChevron.setAttribute(
+      "animation__portal_chevron_opacity",
+      `property: material.opacity; from: ${PORTAL_ANIMATION_TOKENS.BEACON_OPACITY_MIN}; to: ${PORTAL_ANIMATION_TOKENS.BEACON_OPACITY_MAX}; dir: alternate; loop: true; dur: ${PORTAL_ANIMATION_TOKENS.BEACON_PULSE_MS}; easing: easeInOutSine`,
+    );
+  }
 
   // Architectural header nameplate backing & title above the carved lintel frieze
   const labelPlate = document.createElement("a-plane");

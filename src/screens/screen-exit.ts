@@ -42,6 +42,10 @@ export class ExitModalScreenView implements ScreenView {
     title.className = "cv-title";
     title.textContent = UI_TEXT.EXIT_MODAL_TITLE;
 
+    const subtitle = document.createElement("p");
+    subtitle.className = "cv-description";
+    subtitle.textContent = UI_TEXT.EXIT_MODAL_SUBTITLE;
+
     const buttonStack = document.createElement("div");
     buttonStack.className = "cv-button-stack";
 
@@ -94,7 +98,7 @@ export class ExitModalScreenView implements ScreenView {
     });
 
     buttonStack.append(resumeBtn, switchModeBtn, exitBtn);
-    card.append(title, buttonStack);
+    card.append(title, subtitle, buttonStack);
     backdrop.appendChild(card);
 
     parent.appendChild(backdrop);

@@ -8,6 +8,10 @@ import {
   CANVAS_TEXT_DEFAULTS,
   RENDERER_QUALITY_TOKENS,
 } from "../constants";
+import {
+  getSharedPerformancePreferencesStore,
+  type PerformancePreferencesStore,
+} from "../performance-preferences-store";
 
 export interface CanvasTextComponentData {
   mode: "label" | "billboard";
@@ -47,6 +51,7 @@ export interface CanvasTextComponentDependencies {
   readonly createTexture?: (
     canvas: HTMLCanvasElement,
   ) => DisposableCanvasTextureLike | null;
+  readonly performancePreferencesStore?: PerformancePreferencesStore;
 }
 
 export interface CanvasTextElement extends HTMLElement {
@@ -304,6 +309,12 @@ export function createCanvasTextComponentDefinition(
 
       disposeActiveTexture(this);
 
+      const profile = (
+        deps.performancePreferencesStore ??
+        getSharedPerformancePreferencesStore()
+      ).getResolvedProfile();
+      const canvasScale = profile.textCanvasScaleFactor;
+
       const width = Math.max(
         64,
         Math.round(
@@ -316,15 +327,23 @@ export function createCanvasTextComponentDefinition(
           this.data.canvasHeight || CANVAS_TEXT_DEFAULTS.DEFAULT_CANVAS_HEIGHT,
         ),
       );
+      const scaledWidth = Math.max(64, Math.round(width * canvasScale));
+      const scaledHeight = Math.max(32, Math.round(height * canvasScale));
 
-      const canvas = createCanvas(width, height);
+      const canvas = createCanvas(scaledWidth, scaledHeight);
       if (!canvas) {
         return;
       }
-      canvas.width = width;
-      canvas.height = height;
+      canvas.width = scaledWidth;
+      canvas.height = scaledHeight;
 
-      const ctx = canvas.getContext("2d") as unknown as CanvasContext2DLike | null;
+      const ctx = canvas.getContext("2d") as unknown as
+        | (CanvasContext2DLike & {
+            save?: () => void;
+            restore?: () => void;
+            scale?: (sx: number, sy: number) => void;
+          })
+        | null;
       if (!ctx) {
         return;
       }
@@ -347,10 +366,21 @@ export function createCanvasTextComponentDefinition(
         const finalCanvasHeight = this.data.autoHeight
           ? layout.contentHeightPx
           : height;
-        if (this.data.autoHeight && canvas.height !== finalCanvasHeight) {
-          canvas.height = finalCanvasHeight;
+        const scaledFinalHeight = Math.max(
+          32,
+          Math.round(finalCanvasHeight * canvasScale),
+        );
+        if (canvas.height !== scaledFinalHeight) {
+          canvas.height = scaledFinalHeight;
         }
-        drawMeasuredBillboard(billboardConfig, layout, finalCanvasHeight);
+        if (canvasScale !== 1 && typeof ctx.scale === "function") {
+          ctx.save?.();
+          ctx.scale(canvasScale, canvasScale);
+          drawMeasuredBillboard(billboardConfig, layout, finalCanvasHeight);
+          ctx.restore?.();
+        } else {
+          drawMeasuredBillboard(billboardConfig, layout, finalCanvasHeight);
+        }
         if (this.data.autoHeight) {
           const planeWidth = Number(this.el.getAttribute("width"));
           if (Number.isFinite(planeWidth) && planeWidth > 0) {
@@ -386,6 +416,10 @@ export function createCanvasTextComponentDefinition(
           }
         }
       } else {
+        if (canvasScale !== 1 && typeof ctx.scale === "function") {
+          ctx.save?.();
+          ctx.scale(canvasScale, canvasScale);
+        }
         renderCanvasTextBlock({
           ctx,
           canvasWidth: width,
@@ -403,6 +437,9 @@ export function createCanvasTextComponentDefinition(
           paddingX: this.data.paddingX,
           paddingY: this.data.paddingY,
         });
+        if (canvasScale !== 1 && typeof ctx.scale === "function") {
+          ctx.restore?.();
+        }
       }
 
       const texture = createTexture(canvas);
@@ -417,7 +454,7 @@ export function createCanvasTextComponentDefinition(
           };
         }
       ).THREE;
-      texture.anisotropy = RENDERER_QUALITY_TOKENS.TEXTURE_ANISOTROPY;
+      texture.anisotropy = profile.textTextureAnisotropy;
       texture.generateMipmaps = true;
       if (typeof threeGlobal?.LinearMipmapLinearFilter === "number") {
         texture.minFilter = threeGlobal.LinearMipmapLinearFilter;

@@ -1,4 +1,9 @@
-import { RENDERER_QUALITY_TOKENS } from "./constants";
+import {
+  PERFORMANCE_MODE,
+  PERFORMANCE_RENDERER_TOKENS,
+  RENDERER_QUALITY_TOKENS,
+  type PerformanceMode,
+} from "./constants";
 
 const MOBILE_USER_AGENT_PATTERN =
   /Android|webOS|iPhone|iPad|iPod|BlackBerry|IEMobile|Opera Mini|Mobile/i;
@@ -10,13 +15,17 @@ const MOBILE_USER_AGENT_PATTERN =
 export function computeClampedPixelRatio(
   devicePixelRatio: number,
   isMobile: boolean,
+  performanceMode: PerformanceMode = PERFORMANCE_MODE.NORMAL,
 ): number {
   if (!Number.isFinite(devicePixelRatio) || devicePixelRatio <= 0) {
     return RENDERER_QUALITY_TOKENS.MIN_PIXEL_RATIO;
   }
-  const maxDpr = isMobile
-    ? RENDERER_QUALITY_TOKENS.MOBILE_MAX_PIXEL_RATIO
-    : RENDERER_QUALITY_TOKENS.DESKTOP_MAX_PIXEL_RATIO;
+  const maxDpr =
+    performanceMode === PERFORMANCE_MODE.PERFORMANCE
+      ? PERFORMANCE_RENDERER_TOKENS.MAX_PIXEL_RATIO
+      : isMobile
+        ? RENDERER_QUALITY_TOKENS.MOBILE_MAX_PIXEL_RATIO
+        : RENDERER_QUALITY_TOKENS.DESKTOP_MAX_PIXEL_RATIO;
   return Math.max(
     RENDERER_QUALITY_TOKENS.MIN_PIXEL_RATIO,
     Math.min(devicePixelRatio, maxDpr),
@@ -30,7 +39,11 @@ export function computeClampedPixelRatio(
 export function computeXrFramebufferScaleFactor(
   devicePixelRatio: number,
   isMobile: boolean,
+  performanceMode: PerformanceMode = PERFORMANCE_MODE.NORMAL,
 ): number {
+  if (performanceMode === PERFORMANCE_MODE.PERFORMANCE) {
+    return PERFORMANCE_RENDERER_TOKENS.XR_FRAMEBUFFER_SCALE;
+  }
   if (!Number.isFinite(devicePixelRatio) || devicePixelRatio <= 0) {
     return RENDERER_QUALITY_TOKENS.MIN_XR_FRAMEBUFFER_SCALE;
   }

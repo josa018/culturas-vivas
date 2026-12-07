@@ -1,5 +1,6 @@
 import { AdminAuthStore } from "./admin-auth-store";
 import { AdminDashboardStore } from "./admin-dashboard-store";
+import { AdminThemeStore } from "./admin-theme-store";
 import { AdminMediaStore } from "./media-store";
 import { AdminLoginModalView } from "./views/admin-login-modal";
 import { AdminDashboardView } from "./views/admin-dashboard-view";
@@ -9,6 +10,7 @@ export class AdminController {
   private readonly authStore: AdminAuthStore;
   private readonly dashboardStore: AdminDashboardStore;
   private readonly mediaStore: AdminMediaStore;
+  private readonly themeStore: AdminThemeStore;
   private loginModal: AdminLoginModalView | null = null;
   private dashboardView: AdminDashboardView | null = null;
   private unsubscribeAuth: (() => void) | null = null;
@@ -18,9 +20,11 @@ export class AdminController {
     authStore: AdminAuthStore = new AdminAuthStore(),
     dashboardStore?: AdminDashboardStore,
     mediaStore?: AdminMediaStore,
+    themeStore?: AdminThemeStore,
   ) {
     this.rootContainer = rootContainer;
     this.authStore = authStore;
+    this.themeStore = themeStore ?? new AdminThemeStore();
     this.dashboardStore =
       dashboardStore ??
       new AdminDashboardStore({
@@ -100,6 +104,7 @@ export class AdminController {
   private initializeViews(): void {
     this.loginModal = new AdminLoginModalView({
       authStore: this.authStore,
+      themeStore: this.themeStore,
       onLoginSuccess: () => {
         this.renderActiveState();
       },
@@ -137,12 +142,10 @@ export class AdminController {
         this.dashboardView = new AdminDashboardView({
           authStore: this.authStore,
           dashboardStore: this.dashboardStore,
+          themeStore: this.themeStore,
           mediaStore: this.mediaStore,
           onLogout: () => {
             this.authStore.logout();
-          },
-          onReturnToTour: () => {
-            this.returnToTour();
           },
         });
         this.dashboardView.mount(this.rootContainer);

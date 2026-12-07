@@ -127,6 +127,15 @@ export class AppRouter {
         }
 
         if (session.viewMode) {
+          const tutorialScreen = this.screens.get(ScreenId.TUTORIAL) as
+            | TutorialScreenView
+            | undefined;
+          if (
+            tutorialScreen &&
+            typeof tutorialScreen.setViewMode === "function"
+          ) {
+            tutorialScreen.setViewMode(session.viewMode);
+          }
           if (
             experienceScreen &&
             typeof experienceScreen.setViewMode === "function"

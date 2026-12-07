@@ -1209,7 +1209,12 @@ describe("VR Tap Trigger Pure Helpers & Component", () => {
     }
     expect(
       el.querySelector(`#${VR_HUD_ELEMENT_IDS.SOUND_TOGGLE_BTN} .cv-hud-btn-icon`),
-    ).not.toBeNull();
+    ).toBeNull();
+    expect(
+      el.querySelector(
+        `#${VR_HUD_ELEMENT_IDS.PERFORMANCE_TOGGLE_BTN} .cv-hud-btn-icon`,
+      ),
+    ).toBeNull();
 
     const dismissBtn = el.querySelector(`#${VR_HUD_ELEMENT_IDS.DISMISS_BTN}`);
     expect(dismissBtn?.getAttribute("geometry")).toContain("segments: 48");
@@ -1647,10 +1652,10 @@ describe("VR Tap Trigger Pure Helpers & Component", () => {
       "false",
     ]);
     expect(fuseGroup.querySelector("[cv-canvas-text]")?.getAttribute("value")).toBe(
-      "Fijación: 2.0 s",
+      "Fijación de retícula: 2.0 s",
     );
     expect(sizeGroup.querySelector("[cv-canvas-text]")?.getAttribute("value")).toBe(
-      "Tamaño: 100%",
+      "Tamaño de retícula: 100%",
     );
 
     const events: unknown[] = [];
@@ -1683,10 +1688,10 @@ describe("VR Tap Trigger Pure Helpers & Component", () => {
       "false",
     ]);
     expect(fuseGroup.querySelector("[cv-canvas-text]")?.getAttribute("value")).toBe(
-      "Fijación: 2.5 s",
+      "Fijación de retícula: 2.5 s",
     );
     expect(sizeGroup.querySelector("[cv-canvas-text]")?.getAttribute("value")).toBe(
-      "Tamaño: 85%",
+      "Tamaño de retícula: 85%",
     );
     expect(events).toHaveLength(3);
     expect(instance.isOpen).toBe(true);
@@ -1936,5 +1941,332 @@ describe("HUD Stepped Bar Slider & 1:1 Text Aspect Helpers (Task 2.1)", () => {
     expect(dismissBtn.getAttribute("material")).toBe(dismissBaseMat);
 
     instance.remove();
+  });
+
+  it("exposes Modo ligero toggle inside Visual tab, syncs with PerformancePreferencesStore, gates .clickable, and invokes onTogglePerformance cleanly", async () => {
+    const {
+      PERFORMANCE_MODE,
+      VR_HUD_COLORS,
+    } = await import("../../src/experience/constants");
+    const { PerformancePreferencesStore } = await import(
+      "../../src/experience/performance-preferences-store"
+    );
+    const { VR_HUD_PERFORMANCE_TOGGLE_EVENT } = await import(
+      "../../src/experience/components/vr-hologram-hud"
+    );
+
+    const map = new Map<string, string>();
+    const perfStore = new PerformancePreferencesStore({
+      getItem: (k) => map.get(k) ?? null,
+      setItem: (k, v) => map.set(k, v),
+      removeItem: (k) => map.delete(k),
+    });
+
+    const def = createVrHologramHudComponentDefinition({
+      performancePreferencesStore: perfStore,
+    });
+    const el = document.createElement("a-entity") as VrHologramHudEntity;
+    const instance: VrHologramHudComponentInstance = {
+      el,
+      isOpen: false,
+      enabled: true,
+      activeRoomId: DEFAULT_ROOM_ID,
+      callbacks: {},
+      roomChipEl: null,
+      init: function () {
+        def.init.call(this);
+      },
+      setCallbacks: function (c) {
+        def.setCallbacks.call(this, c);
+      },
+      setEnabled: function (e) {
+        def.setEnabled.call(this, e);
+      },
+      setRoomTitle: function (r) {
+        def.setRoomTitle.call(this, r);
+      },
+      setPerformanceModeEnabled: function (enabled) {
+        def.setPerformanceModeEnabled.call(this, enabled);
+      },
+      summon: function (p) {
+        def.summon.call(this, p);
+      },
+      dismiss: function () {
+        def.dismiss.call(this);
+      },
+      remove: function () {
+        def.remove.call(this);
+      },
+    };
+    instance.init();
+
+    const ids = VR_HUD_ELEMENT_IDS as Record<string, string>;
+    const dict = VR_HUD_DICTIONARY as Record<string, string>;
+    const geom = VR_HUD_GEOMETRY as Record<string, number>;
+
+    expect(dict.TAB_RETICLE_LABEL).toBe("Visual");
+    expect(geom.RETICLE_PERFORMANCE_Y_M).toBe(geom.AUDIO_SOUND_Y_M);
+
+    const reticleTab = el.querySelector(`#${ids.TAB_RETICLE_BTN}`)!;
+    const audioTab = el.querySelector(`#${ids.TAB_AUDIO_BTN}`)!;
+    const reticleGroup = el.querySelector(`#${ids.RETICLE_GROUP}`)!;
+    const perfBtn = reticleGroup.querySelector(
+      `#${ids.PERFORMANCE_TOGGLE_BTN}`,
+    ) as HTMLElement | null;
+    const confirmGroup = el.querySelector(
+      `#${ids.PERF_CONFIRM_GROUP}`,
+    ) as HTMLElement | null;
+    const confirmBtn = el.querySelector(
+      `#${ids.PERF_CONFIRM_BTN}`,
+    ) as HTMLElement | null;
+    const cancelBtn = el.querySelector(
+      `#${ids.PERF_CANCEL_BTN}`,
+    ) as HTMLElement | null;
+
+    expect(reticleGroup.querySelector("#cv-vr-hud-performance-label")).toBeNull();
+    expect(perfBtn).not.toBeNull();
+    expect(perfBtn?.getAttribute("geometry")).toContain(
+      `width: ${VR_HUD_GEOMETRY.BUTTON_WIDTH_M}`,
+    );
+    expect(perfBtn?.getAttribute("material")).toContain("shader: lambert");
+    expect(perfBtn?.getAttribute("material")).toContain("emissive:");
+    expect(perfBtn?.getAttribute("material")).not.toContain("transparent: true");
+    expect(perfBtn?.getAttribute("data-selected")).toBe("false");
+    expect(perfBtn?.querySelector(".cv-hud-btn-icon")).toBeNull();
+    expect(dict.PERFORMANCE_OFF_LABEL).toBe("Modo ligero: Desactivado");
+    expect(dict.PERFORMANCE_ON_LABEL).toBe("Modo ligero: Activado");
+    expect(
+      perfBtn?.querySelector("[cv-canvas-text]")?.getAttribute("value"),
+    ).toBe(dict.PERFORMANCE_OFF_LABEL);
+
+    expect(confirmGroup?.getAttribute("visible")).toBe("false");
+    expect(confirmBtn?.classList.contains("clickable")).toBe(false);
+    expect(cancelBtn?.classList.contains("clickable")).toBe(false);
+
+    // Closed or on Audio tab -> perfBtn is NOT clickable
+    expect(perfBtn?.classList.contains("clickable")).toBe(false);
+    instance.summon({ position: { x: 0, y: 1.6, z: 0 }, yawRad: 0 });
+    expect(perfBtn?.classList.contains("clickable")).toBe(false);
+
+    // Switch to Visual tab -> perfBtn becomes clickable
+    reticleTab.dispatchEvent(new MouseEvent("click", { bubbles: true }));
+    expect(perfBtn?.classList.contains("clickable")).toBe(true);
+
+    // First click on perfBtn opens confirmation panel WITHOUT mutating store yet
+    const events: string[] = [];
+    el.addEventListener(VR_HUD_PERFORMANCE_TOGGLE_EVENT, () => {
+      events.push(VR_HUD_PERFORMANCE_TOGGLE_EVENT);
+    });
+    perfBtn?.dispatchEvent(new MouseEvent("click", { bubbles: true }));
+
+    expect(perfStore.getPreferences().mode).toBe(PERFORMANCE_MODE.NORMAL);
+    expect(events).toEqual([]);
+    expect(confirmGroup?.getAttribute("visible")).toBe("true");
+    expect(reticleGroup.getAttribute("visible")).toBe("false");
+    expect(reticleTab.classList.contains("clickable")).toBe(false);
+    expect(perfBtn?.classList.contains("clickable")).toBe(false);
+    expect(confirmBtn?.classList.contains("clickable")).toBe(true);
+    expect(cancelBtn?.classList.contains("clickable")).toBe(true);
+    expect(confirmGroup?.textContent ?? "").not.toBeNull();
+    expect(
+      confirmGroup?.querySelector(`#${ids.PERF_CONFIRM_BODY}`)?.getAttribute("value"),
+    ).toContain("recargará");
+
+    // Cancel returns smoothly to Visual tab without changing store
+    cancelBtn?.dispatchEvent(new MouseEvent("click", { bubbles: true }));
+    expect(confirmGroup?.getAttribute("visible")).toBe("false");
+    expect(reticleGroup.getAttribute("visible")).toBe("true");
+    expect(perfBtn?.classList.contains("clickable")).toBe(true);
+    expect(confirmBtn?.classList.contains("clickable")).toBe(false);
+    expect(perfStore.getPreferences().mode).toBe(PERFORMANCE_MODE.NORMAL);
+
+    // Confirm toggles store, emits event, updates label/accent, and restores Visual tab
+    perfBtn?.dispatchEvent(new MouseEvent("click", { bubbles: true }));
+    confirmBtn?.dispatchEvent(new MouseEvent("click", { bubbles: true }));
+
+    expect(perfStore.getPreferences().mode).toBe(PERFORMANCE_MODE.PERFORMANCE);
+    expect(events).toEqual([VR_HUD_PERFORMANCE_TOGGLE_EVENT]);
+    expect(instance.isOpen).toBe(true);
+    expect(confirmGroup?.getAttribute("visible")).toBe("false");
+    expect(perfBtn?.getAttribute("data-selected")).toBe("true");
+    expect(
+      perfBtn?.querySelector("[cv-canvas-text]")?.getAttribute("value"),
+    ).toBe(dict.PERFORMANCE_ON_LABEL);
+    expect(
+      perfBtn?.querySelector(".cv-hud-btn-accent")?.getAttribute("color"),
+    ).toBe(VR_HUD_COLORS.ACCENT_TURQUESA_BRIGHT);
+
+    // External callback override & dismiss clears confirmation state
+    let callbackCount = 0;
+    instance.setCallbacks({
+      onTogglePerformance: () => {
+        callbackCount++;
+      },
+    });
+    perfBtn?.dispatchEvent(new MouseEvent("click", { bubbles: true }));
+    expect(confirmGroup?.getAttribute("visible")).toBe("true");
+    confirmBtn?.dispatchEvent(new MouseEvent("click", { bubbles: true }));
+    expect(callbackCount).toBe(1);
+    expect(perfStore.getPreferences().mode).toBe(PERFORMANCE_MODE.PERFORMANCE);
+
+    // Dismissing while confirming clears pending confirm state
+    perfBtn?.dispatchEvent(new MouseEvent("click", { bubbles: true }));
+    expect(confirmGroup?.getAttribute("visible")).toBe("true");
+    instance.dismiss();
+    instance.summon({ position: { x: 0, y: 1.6, z: 0 }, yawRad: 0 });
+    expect(confirmGroup?.getAttribute("visible")).toBe("false");
+
+    // Back to Audio tab strips clickable from perfBtn
+    audioTab.dispatchEvent(new MouseEvent("click", { bubbles: true }));
+    expect(perfBtn?.classList.contains("clickable")).toBe(false);
+
+    instance.remove();
+    perfStore.setMode(PERFORMANCE_MODE.NORMAL);
+    expect(perfBtn?.getAttribute("data-selected")).toBe("true");
+  });
+
+  it("wires ExperienceScreenView VR HUD onTogglePerformance to dismiss HUD and fade-remount active room", async () => {
+    const { ExperienceScreenView } = await import(
+      "../../src/screens/screen-experience"
+    );
+    const { ViewMode } = await import("../../src/navigation/types");
+    const { PERFORMANCE_MODE } = await import("../../src/experience/constants");
+    const { PerformancePreferencesStore } = await import(
+      "../../src/experience/performance-preferences-store"
+    );
+
+    const map = new Map<string, string>();
+    const perfStore = new PerformancePreferencesStore({
+      getItem: (k) => map.get(k) ?? null,
+      setItem: (k, v) => map.set(k, v),
+      removeItem: (k) => map.delete(k),
+    });
+
+    const scene = document.createElement("a-scene");
+    const camera = document.createElement("a-camera");
+    const cursor = document.createElement("a-cursor") as AFrameCursorElement;
+    cursor.setAttribute("raycaster", "objects: .clickable");
+    const sky = document.createElement("a-sky");
+    const curtainEl = document.createElement("a-plane");
+    curtainEl.setAttribute("id", "cv-camera-curtain");
+    const fadeOutSpy = vi.fn((cb?: () => void) => cb?.());
+    const fadeInSpy = vi.fn((cb?: () => void) => cb?.());
+    (curtainEl as unknown as { components?: Record<string, unknown> }).components = {
+      "cv-camera-curtain": {
+        setOpacity: vi.fn(),
+        fadeOut: fadeOutSpy,
+        fadeIn: fadeInSpy,
+      },
+    };
+    camera.append(cursor, curtainEl);
+    scene.append(camera, sky);
+    document.body.appendChild(scene);
+
+    const appRoot = document.createElement("div");
+    document.body.appendChild(appRoot);
+
+    const mountSpy = vi.spyOn(ExhibitRoomBuilder, "mountRoom");
+    const screen = new ExperienceScreenView(
+      vi.fn(),
+      ViewMode.VR,
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      perfStore,
+    );
+    screen.mount(appRoot);
+    screen.show();
+
+    const hudEl = scene.querySelector(
+      `#${VR_HUD_ELEMENT_IDS.HUD_ROOT}`,
+    ) as VrHologramHudEntity;
+    const hudDef = createVrHologramHudComponentDefinition({
+      performancePreferencesStore: perfStore,
+    });
+    const hudInstance: VrHologramHudComponentInstance = {
+      el: hudEl,
+      isOpen: false,
+      enabled: true,
+      activeRoomId: DEFAULT_ROOM_ID,
+      callbacks: {},
+      roomChipEl: null,
+      init: function () {
+        hudDef.init.call(this);
+      },
+      setCallbacks: function (c) {
+        hudDef.setCallbacks.call(this, c);
+      },
+      setEnabled: function (e) {
+        hudDef.setEnabled.call(this, e);
+      },
+      setRoomTitle: function (r) {
+        hudDef.setRoomTitle.call(this, r);
+      },
+      setSoundEnabled: function (enabled) {
+        hudDef.setSoundEnabled?.call(this, enabled);
+      },
+      setPerformanceModeEnabled: function (enabled) {
+        hudDef.setPerformanceModeEnabled.call(this, enabled);
+      },
+      summon: function (p) {
+        hudDef.summon.call(this, p);
+      },
+      dismiss: function () {
+        hudDef.dismiss.call(this);
+      },
+      remove: function () {
+        hudDef.remove.call(this);
+      },
+    };
+    hudInstance.init();
+    (hudEl as unknown as { components?: Record<string, VrHologramHudComponentInstance> }).components = {
+      "cv-vr-hologram-hud": hudInstance,
+    };
+
+    // Re-sync after attaching mock HUD component and move into a culture room
+    screen.setViewMode(ViewMode.VR);
+    expect(screen.transitionToRoom(RoomId.WIXARIKA)).toBe(true);
+    await vi.waitFor(() => {
+      expect(ExhibitRoomBuilder.getActiveRoomId()).toBe(RoomId.WIXARIKA);
+    });
+    mountSpy.mockClear();
+    fadeOutSpy.mockClear();
+    fadeInSpy.mockClear();
+
+    hudInstance.summon({ position: { x: 0, y: 1.6, z: 0 }, yawRad: 0 });
+    expect(hudInstance.isOpen).toBe(true);
+
+    const reticleTab = hudEl.querySelector(`#${VR_HUD_ELEMENT_IDS.TAB_RETICLE_BTN}`)!;
+    reticleTab.dispatchEvent(new MouseEvent("click", { bubbles: true }));
+    const ids = VR_HUD_ELEMENT_IDS as Record<string, string>;
+    const perfBtn = hudEl.querySelector(`#${ids.PERFORMANCE_TOGGLE_BTN}`)!;
+    perfBtn.dispatchEvent(new MouseEvent("click", { bubbles: true }));
+
+    // Clicking toggle shows VR confirm prompt before reloading
+    expect(perfStore.getPreferences().mode).toBe(PERFORMANCE_MODE.NORMAL);
+    expect(fadeOutSpy).not.toHaveBeenCalled();
+    expect(mountSpy).not.toHaveBeenCalled();
+
+    const confirmBtn = hudEl.querySelector(`#${ids.PERF_CONFIRM_BTN}`)!;
+    confirmBtn.dispatchEvent(new MouseEvent("click", { bubbles: true }));
+
+    expect(perfStore.getPreferences().mode).toBe(PERFORMANCE_MODE.PERFORMANCE);
+    expect(hudInstance.isOpen).toBe(false);
+    expect(fadeOutSpy).toHaveBeenCalledTimes(1);
+    expect(mountSpy).toHaveBeenCalledWith(
+      scene,
+      RoomId.WIXARIKA,
+      ViewMode.VR,
+      expect.anything(),
+    );
+    expect(fadeInSpy).toHaveBeenCalledTimes(1);
+
+    mountSpy.mockRestore();
+    hudInstance.remove();
+    screen.unmount();
   });
 });

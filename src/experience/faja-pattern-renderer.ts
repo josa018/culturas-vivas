@@ -1,6 +1,20 @@
-import { RENDERER_QUALITY_TOKENS, VR_HUD_COLORS } from "./constants";
+import {
+  RENDERER_QUALITY_TOKENS,
+  VR_HUD_COLORS,
+  type PerformanceMode,
+} from "./constants";
+import {
+  getSharedPerformancePreferencesStore,
+  resolvePerformanceProfile,
+} from "./performance-preferences-store";
 
-export type HudIconId = "touch" | "lobby" | "exit" | "sound_on" | "sound_off";
+export type HudIconId =
+  | "touch"
+  | "lobby"
+  | "exit"
+  | "sound_on"
+  | "sound_off"
+  | "performance";
 
 export interface FajaCanvasContextLike {
   fillStyle: string;
@@ -169,6 +183,20 @@ export function renderHudIconGlyph(
     return;
   }
 
+  if (iconId === "performance") {
+    // Stylized geometric lightning bolt / speed gauge glyph
+    ctx.beginPath();
+    ctx.moveTo(c + r * 0.15, c - r * 0.92);
+    ctx.lineTo(c - r * 0.62, c + r * 0.08);
+    ctx.lineTo(c - r * 0.05, c + r * 0.08);
+    ctx.lineTo(c - r * 0.22, c + r * 0.92);
+    ctx.lineTo(c + r * 0.62, c - r * 0.08);
+    ctx.lineTo(c + r * 0.05, c - r * 0.08);
+    ctx.closePath();
+    ctx.stroke();
+    return;
+  }
+
   // "exit": doorway + exit arrow
   ctx.beginPath();
   ctx.moveTo(c + r * 0.2, c - r);
@@ -200,18 +228,37 @@ export function createCanvasTextureFromDrawer(
   width: number,
   height: number,
   draw: (ctx: FajaCanvasContextLike) => void,
+  performanceMode?: PerformanceMode,
 ): ProceduralHudTexture | null {
   if (typeof document === "undefined") {
     return null;
   }
+  const mode =
+    performanceMode ??
+    getSharedPerformancePreferencesStore().getPreferences().mode;
+  const profile = resolvePerformanceProfile(mode);
+  const scale = profile.canvasScaleFactor;
   const canvas = document.createElement("canvas");
-  canvas.width = width;
-  canvas.height = height;
-  const ctx = canvas.getContext("2d") as unknown as FajaCanvasContextLike | null;
+  canvas.width = Math.max(32, Math.round(width * scale));
+  canvas.height = Math.max(32, Math.round(height * scale));
+  const ctx = canvas.getContext("2d") as unknown as
+    | (FajaCanvasContextLike & {
+        save?: () => void;
+        restore?: () => void;
+        scale?: (sx: number, sy: number) => void;
+      })
+    | null;
   if (!ctx) {
     return null;
   }
-  draw(ctx);
+  if (scale !== 1 && typeof ctx.scale === "function") {
+    ctx.save?.();
+    ctx.scale(scale, scale);
+    draw(ctx);
+    ctx.restore?.();
+  } else {
+    draw(ctx);
+  }
 
   const threeGlobal = (
     globalThis as unknown as {
@@ -231,7 +278,7 @@ export function createCanvasTextureFromDrawer(
   if (threeGlobal.SRGBColorSpace && "colorSpace" in texture) {
     texture.colorSpace = threeGlobal.SRGBColorSpace;
   }
-  texture.anisotropy = RENDERER_QUALITY_TOKENS.TEXTURE_ANISOTROPY;
+  texture.anisotropy = profile.textureAnisotropy;
   texture.generateMipmaps = true;
   if (typeof threeGlobal.LinearMipmapLinearFilter === "number") {
     texture.minFilter = threeGlobal.LinearMipmapLinearFilter;

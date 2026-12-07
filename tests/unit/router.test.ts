@@ -120,16 +120,20 @@ describe("NavigationStateMachine", () => {
     expect(fsm.getSession().viewMode).toBeNull();
 
     fsm.dispatch(NavigationAction.SELECT_2D);
-    expect(fsm.getCurrentScreen()).toBe(ScreenId.EXPERIENCE_3D);
+    expect(fsm.getCurrentScreen()).toBe(ScreenId.TUTORIAL);
     expect(fsm.getSession().viewMode).toBe(ViewMode.TOUCH_2D);
   });
 
-  it("navigates 2D path bypassing tutorial", () => {
+  it("navigates 2D path through tutorial preparation before entering 3D experience", () => {
     const fsm = new NavigationStateMachine(new SessionStore(storage));
 
     fsm.dispatch(NavigationAction.FINISH_LOADING);
     fsm.dispatch(NavigationAction.SELECT_2D);
 
+    expect(fsm.getCurrentScreen()).toBe(ScreenId.TUTORIAL);
+    expect(fsm.getSession().viewMode).toBe(ViewMode.TOUCH_2D);
+
+    fsm.dispatch(NavigationAction.CONFIRM_INSERTION);
     expect(fsm.getCurrentScreen()).toBe(ScreenId.EXPERIENCE_3D);
     expect(fsm.getSession().viewMode).toBe(ViewMode.TOUCH_2D);
   });
@@ -139,6 +143,7 @@ describe("NavigationStateMachine", () => {
 
     fsm.dispatch(NavigationAction.FINISH_LOADING);
     fsm.dispatch(NavigationAction.SELECT_2D);
+    fsm.dispatch(NavigationAction.CONFIRM_INSERTION);
     fsm.dispatch(NavigationAction.REQUEST_EXIT);
     expect(fsm.getCurrentScreen()).toBe(ScreenId.EXIT_MODAL);
 
@@ -169,6 +174,7 @@ describe("NavigationStateMachine", () => {
 
     fsm.dispatch(NavigationAction.FINISH_LOADING);
     fsm.dispatch(NavigationAction.SELECT_2D);
+    fsm.dispatch(NavigationAction.CONFIRM_INSERTION);
     fsm.dispatch(NavigationAction.REQUEST_EXIT);
     expect(fsm.getCurrentScreen()).toBe(ScreenId.EXIT_MODAL);
     expect(fsm.getSession().viewMode).toBe(ViewMode.TOUCH_2D);

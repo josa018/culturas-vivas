@@ -17,15 +17,24 @@ export type {
 export {
   ADMIN_AUDIO_ENDPOINTS,
   ADMIN_AUDIO_LIMITS,
+  ADMIN_CHART_THEME_TOKENS,
   ADMIN_HTTP_ERROR_TEXT,
   ADMIN_MEDIA_ENDPOINTS,
   ADMIN_MEDIA_LIMITS,
+  ADMIN_THEME_CONSTANTS,
   ADMIN_USERS_ENDPOINTS,
   ADMIN_USERS_LIMITS,
   ADMIN_UI_CLASSES,
   ADMIN_UI_TEXT,
   ADMIN_THRESHOLDS,
 } from "./constants";
+
+export { AdminThemeStore } from "./admin-theme-store";
+export type {
+  AdminTheme,
+  AdminThemeListener,
+  SystemColorSchemeProvider,
+} from "./admin-theme-store";
 
 export { mapAdminErrorMessage } from "./admin-error-mapper";
 export { createDefaultAdminDownloadTrigger } from "./download-trigger";

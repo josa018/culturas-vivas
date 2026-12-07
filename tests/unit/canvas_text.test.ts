@@ -395,4 +395,117 @@ describe("Canvas Text Renderer & cv-canvas-text Component", () => {
     expect(resizedEvents.length).toBe(1);
     expect(resizedEvents[0]!.contentHeightPx).toBe(mockCanvas.height);
   });
+
+  it("preserves full 1.0x text canvas dimensions and uses TEXT_TEXTURE_ANISOTROPY = 2 in Performance Mode", async () => {
+    const {
+      CANVAS_TEXT_DEFAULTS,
+      PERFORMANCE_MODE,
+      PERFORMANCE_RENDERER_TOKENS,
+    } = await import("../../src/experience/constants");
+    const { PerformancePreferencesStore } = await import(
+      "../../src/experience/performance-preferences-store"
+    );
+    const map = new Map<string, string>();
+    const perfStore = new PerformancePreferencesStore({
+      getItem: (k) => map.get(k) ?? null,
+      setItem: (k, v) => map.set(k, v),
+      removeItem: (k) => map.delete(k),
+    });
+    perfStore.setMode(PERFORMANCE_MODE.PERFORMANCE);
+
+    const { ctx } = createMockContext2D();
+    const mockCanvas = {
+      width: 0,
+      height: 0,
+      getContext: vi.fn(() => ({ ...ctx, scale: vi.fn(), save: vi.fn(), restore: vi.fn() })),
+    } as unknown as HTMLCanvasElement;
+    const createdTextures: DisposableCanvasTextureLike[] = [];
+    const def = createCanvasTextComponentDefinition({
+      createCanvas: () => mockCanvas,
+      createTexture: () => {
+        const tex: DisposableCanvasTextureLike = {
+          needsUpdate: false,
+          anisotropy: 4,
+          dispose: vi.fn(),
+        };
+        createdTextures.push(tex);
+        return tex;
+      },
+      performancePreferencesStore: perfStore,
+    });
+
+    const el = createCanvasTextPlane({
+      width: 1.4,
+      height: 0.25,
+      value: "Cultura Wixárika",
+      canvasWidth: 1024,
+      canvasHeight: 192,
+    });
+    const instance = Object.create(def);
+    instance.el = el;
+    instance.data = {
+      mode: "label",
+      value: "Cultura Wixárika",
+      color: "#EDE8DF",
+      align: "center",
+      baseline: "middle",
+      fontSizePx: 42,
+      fontWeight: "600",
+      canvasWidth: 1024,
+      canvasHeight: 192,
+      maxLines: 2,
+      backgroundColor: "",
+      paddingX: 24,
+      paddingY: 16,
+      creatorName: "",
+      description: "",
+      titleRightReservePx: 0,
+      autoHeight: false,
+    };
+
+    instance.init();
+    expect(mockCanvas.width).toBe(1024);
+    expect(mockCanvas.height).toBe(192);
+    expect(createdTextures[0]!.anisotropy).toBe(
+      PERFORMANCE_RENDERER_TOKENS.TEXT_TEXTURE_ANISOTROPY,
+    );
+
+    const billboardEl = createCanvasTextPlane({
+      mode: "billboard",
+      width: 1.56,
+      height: 0.68,
+      value: "Pieza Wixárika",
+      description: "Descripción cultural legible en modo ligero.",
+      canvasWidth: CANVAS_TEXT_DEFAULTS.BILLBOARD_CANVAS_WIDTH,
+      canvasHeight: CANVAS_TEXT_DEFAULTS.BILLBOARD_CANVAS_HEIGHT,
+      autoHeight: true,
+    });
+    const billboardInstance = Object.create(def);
+    billboardInstance.el = billboardEl;
+    billboardInstance.data = {
+      mode: "billboard",
+      value: "Pieza Wixárika",
+      creatorName: "",
+      description: "Descripción cultural legible en modo ligero.",
+      color: CANVAS_TEXT_DEFAULTS.BILLBOARD_TITLE_COLOR,
+      align: "center",
+      baseline: "middle",
+      fontSizePx: CANVAS_TEXT_DEFAULTS.BILLBOARD_TITLE_FONT_PX,
+      fontWeight: "700",
+      canvasWidth: CANVAS_TEXT_DEFAULTS.BILLBOARD_CANVAS_WIDTH,
+      canvasHeight: CANVAS_TEXT_DEFAULTS.BILLBOARD_CANVAS_HEIGHT,
+      maxLines: 4,
+      backgroundColor: CANVAS_TEXT_DEFAULTS.BILLBOARD_BG_COLOR,
+      paddingX: CANVAS_TEXT_DEFAULTS.BILLBOARD_PADDING_X_PX,
+      paddingY: CANVAS_TEXT_DEFAULTS.BILLBOARD_PADDING_Y_PX,
+      titleRightReservePx: 0,
+      autoHeight: true,
+    };
+
+    billboardInstance.init();
+    expect(mockCanvas.width).toBe(CANVAS_TEXT_DEFAULTS.BILLBOARD_CANVAS_WIDTH);
+    expect(createdTextures[1]!.anisotropy).toBe(
+      PERFORMANCE_RENDERER_TOKENS.TEXT_TEXTURE_ANISOTROPY,
+    );
+  });
 });

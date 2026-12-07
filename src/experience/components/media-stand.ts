@@ -307,19 +307,36 @@ function createMediaSpinner(accentColor: string): HTMLElement {
   );
 
   const ring = document.createElement("a-ring");
+  ring.setAttribute("class", "cv-stand-loading-spinner-ring");
   ring.setAttribute("position", "0 0 0.002");
   ring.setAttribute("radius-inner", String(STAND_VISUAL_TOKENS.SPINNER_RING_RADIUS_INNER));
   ring.setAttribute("radius-outer", String(STAND_VISUAL_TOKENS.SPINNER_RING_RADIUS_OUTER));
   ring.setAttribute("theta-length", String(STAND_VISUAL_TOKENS.SPINNER_RING_THETA_LENGTH_DEG));
   ring.setAttribute("segments-theta", String(STAND_VISUAL_TOKENS.SPINNER_RING_SEGMENTS));
   ring.setAttribute("material", `shader: flat; color: ${accentColor}; side: double`);
-  ring.setAttribute(
-    "animation__spinner_rotate",
-    `property: rotation; from: 0 0 0; to: 0 0 -360; loop: true; dur: ${STAND_VISUAL_TOKENS.SPINNER_ROTATE_DUR_MS}; easing: linear`,
-  );
 
   spinner.append(backdrop, ring);
   return spinner;
+}
+
+function setSpinnerVisible(spinnerEl: HTMLElement, visible: boolean): void {
+  spinnerEl.setAttribute("visible", String(visible));
+  const ring =
+    spinnerEl.querySelector(".cv-stand-loading-spinner-ring") ??
+    spinnerEl.querySelector("a-ring");
+  if (!ring) {
+    return;
+  }
+  if (visible) {
+    if (!ring.getAttribute("animation__spinner_rotate")) {
+      ring.setAttribute(
+        "animation__spinner_rotate",
+        `property: rotation; from: 0 0 0; to: 0 0 -360; loop: true; dur: ${STAND_VISUAL_TOKENS.SPINNER_ROTATE_DUR_MS}; easing: linear`,
+      );
+    }
+  } else {
+    ring.removeAttribute("animation__spinner_rotate");
+  }
 }
 
 function buildStandDom(
@@ -911,7 +928,7 @@ export function createMediaStandComponentDefinition(
     if (isEmpty || !item) {
       els.emptyPlaceholder.setAttribute("visible", "true");
       els.videoBadge.setAttribute("visible", "false");
-      els.loadingSpinner.setAttribute("visible", "false");
+      setSpinnerVisible(els.loadingSpinner, false);
       els.leftPlane.setAttribute("visible", "false");
       els.rightPlane.setAttribute("visible", "false");
       els.leftPlane.removeAttribute("data-stand-media-wake");
@@ -951,9 +968,9 @@ export function createMediaStandComponentDefinition(
       instance.data.viewMode.toLowerCase() === STAND_VISUAL_TOKENS.VR_MODE_VALUE;
 
     els.videoBadge.setAttribute("visible", String(!isInspecting && isVideo));
-    els.loadingSpinner.setAttribute(
-      "visible",
-      String(isInspecting && isVideo && instance.isLoadingVideo),
+    setSpinnerVisible(
+      els.loadingSpinner,
+      isInspecting && isVideo && instance.isLoadingVideo,
     );
 
     const frameLayout = computeStandFrameLayout(staticSingle);

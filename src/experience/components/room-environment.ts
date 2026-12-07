@@ -1,4 +1,5 @@
 import { ROOM_CATALOG, RoomId } from "../../shared/room-catalog";
+import { PERFORMANCE_BUDGET_TOKENS } from "../constants";
 import {
   buildRoomEnvironment,
   type BuiltRoomEnvironment,
@@ -24,6 +25,7 @@ interface RoomEnvironmentComponentContext {
   };
   builtEnv?: BuiltRoomEnvironment | null;
   elapsedSeconds?: number;
+  pendingAnimMs?: number;
   cleanup?: () => void;
 }
 
@@ -54,6 +56,7 @@ export function createRoomEnvironmentComponentDefinition(
     });
     this.builtEnv = built;
     this.elapsedSeconds = 0;
+    this.pendingAnimMs = 0;
     this.el.object3D?.add?.(built.root);
     if (this.el.sceneEl?.object3D) {
       this.el.sceneEl.object3D.fog = built.fog;
@@ -94,10 +97,15 @@ export function createRoomEnvironmentComponentDefinition(
       _time: number,
       timeDelta: number,
     ) {
-      if (!this.builtEnv) {
+      if (!this.builtEnv || !Number.isFinite(timeDelta) || timeDelta <= 0) {
         return;
       }
       this.elapsedSeconds = (this.elapsedSeconds ?? 0) + timeDelta / 1000;
+      this.pendingAnimMs = (this.pendingAnimMs ?? 0) + timeDelta;
+      if (this.pendingAnimMs < PERFORMANCE_BUDGET_TOKENS.ENV_ANIMATION_STEP_MS) {
+        return;
+      }
+      this.pendingAnimMs %= PERFORMANCE_BUDGET_TOKENS.ENV_ANIMATION_STEP_MS;
       this.builtEnv.updateParticles(this.elapsedSeconds);
     },
 

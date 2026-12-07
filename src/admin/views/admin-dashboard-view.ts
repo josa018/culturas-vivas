@@ -1,6 +1,7 @@
 import { AdminAuthStore } from "../admin-auth-store";
 import { AdminAudioStore } from "../audio-store";
 import { AdminDashboardStore } from "../admin-dashboard-store";
+import { AdminThemeStore } from "../admin-theme-store";
 import { ADMIN_UI_CLASSES, ADMIN_UI_TEXT } from "../constants";
 import { AdminMediaStore } from "../media-store";
 import { AdminUsersStore } from "../users-store";
@@ -81,11 +82,11 @@ function createTabIconSvg(tab: AdminDashboardTab): SVGSVGElement {
 export interface AdminDashboardViewOptions {
   readonly authStore: AdminAuthStore;
   readonly dashboardStore: AdminDashboardStore;
+  readonly themeStore?: AdminThemeStore;
   readonly mediaStore?: AdminMediaStore;
   readonly audioStore?: AdminAudioStore;
   readonly usersStore?: AdminUsersStore;
   readonly onLogout: () => void;
-  readonly onReturnToTour?: () => void;
 }
 
 export class AdminDashboardView {
@@ -107,20 +108,22 @@ export class AdminDashboardView {
   private usersPanelEl: HTMLElement | null = null;
   private activeTab: AdminDashboardTab = "telemetry";
   private unsubscribeStatsToast: (() => void) | null = null;
+  private unsubscribeTheme: (() => void) | null = null;
   private syncStatsToastFn:
     | ((error: string | null, success: string | null) => void)
     | null = null;
   private readonly authStore: AdminAuthStore;
   private readonly dashboardStore: AdminDashboardStore;
+  private readonly themeStore: AdminThemeStore;
   private readonly mediaStore: AdminMediaStore;
   private readonly audioStore: AdminAudioStore;
   private readonly usersStore: AdminUsersStore;
   private readonly onLogout: () => void;
-  private readonly onReturnToTour?: () => void;
 
   constructor(options: AdminDashboardViewOptions) {
     this.authStore = options.authStore;
     this.dashboardStore = options.dashboardStore;
+    this.themeStore = options.themeStore ?? new AdminThemeStore();
     this.mediaStore =
       options.mediaStore ??
       new AdminMediaStore({
@@ -140,7 +143,6 @@ export class AdminDashboardView {
         onUnauthorized: () => this.authStore.logout(),
       });
     this.onLogout = options.onLogout;
-    this.onReturnToTour = options.onReturnToTour;
   }
 
   public mount(parent: HTMLElement): void {
@@ -150,6 +152,10 @@ export class AdminDashboardView {
 
     const wrapper = document.createElement("main");
     wrapper.className = ADMIN_UI_CLASSES.DASHBOARD_CONTAINER;
+    wrapper.setAttribute("data-admin-theme", this.themeStore.getTheme());
+    this.unsubscribeTheme = this.themeStore.subscribe((nextTheme) => {
+      wrapper.setAttribute("data-admin-theme", nextTheme);
+    });
 
     const topBar = document.createElement("div");
     topBar.className = ADMIN_UI_CLASSES.TOP_BAR;
@@ -157,9 +163,8 @@ export class AdminDashboardView {
     const user = this.authStore.getState().user;
     this.headerWidget = new AdminHeaderWidget({
       username: user?.username ?? ADMIN_UI_TEXT.DEFAULT_HEADER_USERNAME,
-      role: user?.role ?? ADMIN_UI_TEXT.DEFAULT_HEADER_ROLE,
+      themeStore: this.themeStore,
       onLogout: this.onLogout,
-      onReturnToTour: this.onReturnToTour,
     });
     this.headerWidget.mount(topBar);
 
@@ -219,7 +224,10 @@ export class AdminDashboardView {
       this.liveVisitorsWidget = new LiveVisitorsWidget(this.dashboardStore);
       this.liveVisitorsWidget.mount(leftStack);
 
-      this.chartWidget = new AttendanceChartWidget(this.dashboardStore);
+      this.chartWidget = new AttendanceChartWidget(
+        this.dashboardStore,
+        this.themeStore,
+      );
       this.chartWidget.mount(leftStack);
 
       grid.appendChild(leftStack);
@@ -392,6 +400,8 @@ export class AdminDashboardView {
   public unmount(): void {
     this.unsubscribeStatsToast?.();
     this.unsubscribeStatsToast = null;
+    this.unsubscribeTheme?.();
+    this.unsubscribeTheme = null;
     this.syncStatsToastFn = null;
     if (this.headerWidget) {
       this.headerWidget.unmount();

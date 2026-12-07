@@ -1,7 +1,13 @@
 import { ScreenId, NavigationAction } from "../navigation/index";
 import { ViewMode } from "../navigation/types";
 import type { ScreenView, NavigationDispatcher } from "./base-screen";
-import { UI_CLASSES, UI_TEXT } from "./constants";
+import { CULTURAL_ASSETS, UI_CLASSES, UI_TEXT } from "./constants";
+import { createPerformanceSwitchRow } from "./performance-switch";
+import {
+  LandscapeOrientationController,
+  type LandscapeGuardSnapshot,
+} from "./landscape-orientation-controller";
+import { computeAdaptiveCameraFovDeg } from "../experience/camera-fov";
 import { ExhibitRoomBuilder } from "../experience/room-builder";
 import { RoomTransitionStateMachine } from "../experience/room-transition-state-machine";
 import { RoomId, RoomTransitionState } from "../experience/types";
@@ -15,10 +21,12 @@ import {
 } from "../experience/components/portal-waypoint";
 import {
   DEFAULT_ROOM_ID,
+  PERFORMANCE_MODE,
   PLAYER_RIG_TOKENS,
   RETICLE_TOKENS,
   ROOM_PORTAL_ACCENTS,
   VR_HUD_ELEMENT_IDS,
+  type PerformanceMode,
 } from "../experience/constants";
 import {
   LOBBY_ENTRY_YAW_RAD,
@@ -73,6 +81,10 @@ import {
   getSharedReticlePreferencesStore,
 } from "../experience/reticle-preferences-store";
 import {
+  PerformancePreferencesStore,
+  getSharedPerformancePreferencesStore,
+} from "../experience/performance-preferences-store";
+import {
   computeVolumeBarState,
   quantizeVolumeStep,
 } from "../experience/audio/volume-bars";
@@ -105,8 +117,15 @@ interface AFrameSceneElement extends HTMLElement {
       updateCamera?: (camera: unknown) => void;
     };
   };
+  components?: Record<
+    string,
+    {
+      applyPixelRatio?: () => void;
+    }
+  >;
   camera?: {
     el?: HTMLElement;
+    fov?: number;
     matrixAutoUpdate?: boolean;
     rotation?: { y?: number };
     quaternion?: { x: number; y: number; z: number; w: number };
@@ -136,6 +155,7 @@ export class ExperienceScreenView implements ScreenView {
   private readonly mediaProvider: RoomMediaProvider;
   private readonly audioPreferencesStore: AudioPreferencesStore;
   private readonly reticlePreferencesStore: ReticlePreferencesStore;
+  private readonly performancePreferencesStore: PerformancePreferencesStore;
   private readonly audioEngine: AudioEngine;
   private readonly videoController: ExperienceVideoControllerPort;
   private hasActiveExperienceSession: boolean = false;
@@ -146,7 +166,16 @@ export class ExperienceScreenView implements ScreenView {
   private settingsEffectsBars: HTMLButtonElement[] = [];
   private settingsEffectsValueEl: HTMLElement | null = null;
   private settingsMasterBtnEl: HTMLButtonElement | null = null;
+  private perfConfirmModalEl: HTMLElement | null = null;
+  private perfConfirmTitleEl: HTMLElement | null = null;
+  private portraitGuardEl: HTMLElement | null = null;
+  private pendingPerfMode: PerformanceMode | null = null;
   private unsubscribeAudioPrefs: (() => void) | null = null;
+  private unsubscribePerfPrefs: (() => void) | null = null;
+  private unsubscribeOrientation: (() => void) | null = null;
+  private readonly orientationController: LandscapeOrientationController;
+  private lastSyncedViewportSize: { width: number; height: number } | null = null;
+  private perfTransitionEpoch = 0;
 
   constructor(
     dispatch: NavigationDispatcher,
@@ -158,6 +187,8 @@ export class ExperienceScreenView implements ScreenView {
     audioEngine?: AudioEngine,
     videoController?: ExperienceVideoControllerPort,
     reticlePreferencesStore?: ReticlePreferencesStore,
+    performancePreferencesStore?: PerformancePreferencesStore,
+    orientationController?: LandscapeOrientationController,
   ) {
     this.dispatch = dispatch;
     this.viewMode = viewMode;
@@ -169,8 +200,12 @@ export class ExperienceScreenView implements ScreenView {
       audioPreferencesStore ?? getSharedAudioPreferencesStore();
     this.reticlePreferencesStore =
       reticlePreferencesStore ?? getSharedReticlePreferencesStore();
+    this.performancePreferencesStore =
+      performancePreferencesStore ?? getSharedPerformancePreferencesStore();
     this.audioEngine = audioEngine ?? getSharedAudioEngine();
     this.videoController = videoController ?? getSharedVideoController();
+    this.orientationController =
+      orientationController ?? new LandscapeOrientationController();
   }
 
   public getTransitionStateMachine(): RoomTransitionStateMachine {
@@ -185,7 +220,15 @@ export class ExperienceScreenView implements ScreenView {
       this.container?.classList.contains(UI_CLASSES.SCREEN_ACTIVE)
     ) {
       const scene = document.querySelector<AFrameSceneElement>("a-scene");
+      if (this.viewMode === ViewMode.TOUCH_2D) {
+        this.recordSyncedViewportSize();
+        void this.orientationController.activate2D();
+      } else {
+        this.lastSyncedViewportSize = null;
+        void this.orientationController.deactivate();
+      }
       if (scene) {
+        this.synchronizeCameraFov(scene);
         this.synchronizeSpatialHud(scene);
       }
     }
@@ -272,16 +315,101 @@ export class ExperienceScreenView implements ScreenView {
     topBar.append(actionsGroup);
 
     const settingsModal = this.buildSettingsModal();
-    hudOverlay.append(topBar, settingsModal);
+    const perfConfirmModal = this.buildPerfConfirmModal();
+    const portraitGuard = this.buildPortraitGuard();
+    hudOverlay.append(topBar, settingsModal, perfConfirmModal, portraitGuard);
 
     parent.appendChild(hudOverlay);
     this.container = hudOverlay;
     this.topBarEl = topBar;
+    this.portraitGuardEl = portraitGuard;
+    this.unsubscribeOrientation = this.orientationController.subscribe(
+      (snapshot, previousGuardVisible) => {
+        if (this.portraitGuardEl) {
+          this.portraitGuardEl.hidden = !snapshot.shouldShowPortraitGuard;
+        }
+        if (snapshot.active && typeof document !== "undefined") {
+          const scene = document.querySelector<AFrameSceneElement>("a-scene");
+          if (scene) {
+            this.synchronizeCameraFov(scene, snapshot);
+            const hasDims =
+              typeof snapshot.width === "number" &&
+              typeof snapshot.height === "number" &&
+              snapshot.width > 0 &&
+              snapshot.height > 0;
+            const dimsChanged =
+              hasDims &&
+              (this.lastSyncedViewportSize === null ||
+                this.lastSyncedViewportSize.width !== snapshot.width ||
+                this.lastSyncedViewportSize.height !== snapshot.height);
+            if (
+              (previousGuardVisible && !snapshot.shouldShowPortraitGuard) ||
+              dimsChanged
+            ) {
+              if (hasDims) {
+                this.lastSyncedViewportSize = {
+                  width: snapshot.width!,
+                  height: snapshot.height!,
+                };
+              }
+              if (typeof scene.resize === "function") {
+                scene.resize();
+              }
+              this.applyRendererPixelRatio(scene);
+            }
+          }
+        }
+      },
+    );
     this.synchronizeDomHud();
     this.setupSceneListeners();
   }
 
+  private buildPortraitGuard(): HTMLElement {
+    const backdrop = document.createElement("div");
+    backdrop.className = UI_CLASSES.PORTRAIT_GUARD_BACKDROP;
+    backdrop.setAttribute("data-portrait-guard", "true");
+    backdrop.setAttribute("role", "alertdialog");
+    backdrop.setAttribute("aria-modal", "true");
+    backdrop.hidden = true;
+
+    const card = document.createElement("div");
+    card.className = `${UI_CLASSES.NIERIKA_DIALOG} ${UI_CLASSES.PORTRAIT_GUARD_CARD}`;
+
+    const icon = document.createElement("img");
+    icon.className = UI_CLASSES.PORTRAIT_GUARD_ICON;
+    icon.src = CULTURAL_ASSETS.PORTRAIT_ROTATE_ICON;
+    icon.alt = UI_TEXT.PORTRAIT_GUARD_ICON_ALT;
+
+    const title = document.createElement("h2");
+    title.className = `cv-title ${UI_CLASSES.PORTRAIT_GUARD_TITLE}`;
+    title.textContent = UI_TEXT.PORTRAIT_GUARD_TITLE;
+
+    const desc = document.createElement("p");
+    desc.className = `cv-description ${UI_CLASSES.PORTRAIT_GUARD_DESC}`;
+    desc.textContent = UI_TEXT.PORTRAIT_GUARD_DESC;
+
+    const exitBtn = document.createElement("button");
+    exitBtn.type = "button";
+    exitBtn.className = `${UI_CLASSES.BUTTON_OUTLINE} ${UI_CLASSES.PORTRAIT_GUARD_EXIT_BTN}`;
+    exitBtn.setAttribute("data-action", "portrait-guard-exit");
+    exitBtn.textContent = UI_TEXT.PORTRAIT_GUARD_EXIT_BTN;
+    exitBtn.addEventListener("click", (event) => {
+      event.stopPropagation();
+      this.dispatch(NavigationAction.REQUEST_EXIT);
+    });
+
+    card.append(icon, title, desc, exitBtn);
+    backdrop.appendChild(card);
+    return backdrop;
+  }
+
   public unmount(): void {
+    this.unsubscribeOrientation?.();
+    this.unsubscribeOrientation = null;
+    this.lastSyncedViewportSize = null;
+    void this.orientationController.deactivate();
+    this.portraitGuardEl = null;
     this.teardownSceneListeners();
     this.teardownSettingsModal();
     this.hasVisitedLobby = false;
@@ -304,6 +432,13 @@ export class ExperienceScreenView implements ScreenView {
       ExhibitRoomBuilder.getActiveRoomId() ?? DEFAULT_ROOM_ID;
     this.synchronizeRoomPresentation(activeRoomId);
     this.synchronizeDomHud();
+    if (this.viewMode === ViewMode.TOUCH_2D) {
+      this.recordSyncedViewportSize();
+      void this.orientationController.activate2D();
+    } else {
+      this.lastSyncedViewportSize = null;
+      void this.orientationController.deactivate();
+    }
     this.setupSceneListeners();
     this.toggleSceneLifecycle(true);
     if (this.audioEngine === getSharedAudioEngine()) {
@@ -315,6 +450,7 @@ export class ExperienceScreenView implements ScreenView {
     if (typeof document !== "undefined") {
       const scene = document.querySelector<AFrameSceneElement>("a-scene");
       if (scene) {
+        this.synchronizeCameraFov(scene);
         ensureSpatialAudioListener(scene);
         this.synchronizeSpatialHud(scene);
       }
@@ -323,6 +459,8 @@ export class ExperienceScreenView implements ScreenView {
 
   public retainBackground(): void {
     this.closeSettingsModal();
+    this.lastSyncedViewportSize = null;
+    void this.orientationController.deactivate();
     this.audioEngine.deactivateExperience();
     this.videoController.pauseIfPlaying();
     if (this.container) {
@@ -357,6 +495,8 @@ export class ExperienceScreenView implements ScreenView {
       return;
     }
     this.closeSettingsModal();
+    this.lastSyncedViewportSize = null;
+    void this.orientationController.deactivate();
     this.audioEngine.deactivateExperience();
     if (this.container) {
       this.container.classList.remove(UI_CLASSES.SCREEN_ACTIVE);
@@ -376,12 +516,16 @@ export class ExperienceScreenView implements ScreenView {
    * media decoder release, audio suspension, and default audio preferences before next entry.
    */
   public resetExperience(): void {
+    this.perfTransitionEpoch += 1;
     this.hasActiveExperienceSession = false;
     this.closeSettingsModal();
+    this.lastSyncedViewportSize = null;
+    void this.orientationController.deactivate();
     this.audioEngine.deactivateExperience();
     this.videoController.stopAndRelease();
     this.audioPreferencesStore.reset();
     this.reticlePreferencesStore.reset();
+    this.performancePreferencesStore.reset();
     this.teardownSceneListeners();
 
     if (this.container) {
@@ -854,6 +998,7 @@ export class ExperienceScreenView implements ScreenView {
       return;
     }
     if (this.viewMode === "vr") {
+      this.closePerfConfirmModal();
       this.closeSettingsModal();
       this.topBarEl.classList.add("cv-hud-topbar--hidden");
       this.topBarEl.setAttribute("aria-hidden", "true");
@@ -1039,7 +1184,21 @@ export class ExperienceScreenView implements ScreenView {
       UI_TEXT.EXPERIENCE_SOUND_EFFECTS,
     );
 
-    card.append(header, masterBtn, musicGroup.groupEl, effectsGroup.groupEl);
+    const perfRow = createPerformanceSwitchRow({
+      idPrefix: "cv-settings-perf",
+      store: this.performancePreferencesStore,
+      onRequestToggle: (nextMode) => {
+        this.openPerfConfirmModal(nextMode);
+      },
+    });
+
+    card.append(
+      header,
+      masterBtn,
+      musicGroup.groupEl,
+      effectsGroup.groupEl,
+      perfRow.rowEl,
+    );
     backdrop.appendChild(card);
 
     backdrop.addEventListener("click", () => {
@@ -1101,7 +1260,186 @@ export class ExperienceScreenView implements ScreenView {
       },
     );
 
+    this.unsubscribePerfPrefs = this.performancePreferencesStore.subscribe(
+      () => {
+        perfRow.sync();
+      },
+    );
+
     return backdrop;
+  }
+
+  private buildPerfConfirmModal(): HTMLElement {
+    const backdrop = document.createElement("div");
+    backdrop.className = `${UI_CLASSES.MODAL_BACKDROP} ${UI_CLASSES.PERF_CONFIRM_BACKDROP}`;
+    backdrop.setAttribute("data-perf-confirm-modal", "true");
+    backdrop.setAttribute("role", "alertdialog");
+    backdrop.setAttribute("aria-modal", "true");
+    backdrop.hidden = true;
+
+    const card = document.createElement("div");
+    card.className = `${UI_CLASSES.MODAL_CARD} ${UI_CLASSES.NIERIKA_DIALOG} ${UI_CLASSES.PERF_CONFIRM_CARD}`;
+    card.addEventListener("click", (event) => {
+      event.stopPropagation();
+    });
+
+    const title = document.createElement("h2");
+    title.className = "cv-title";
+    title.textContent = UI_TEXT.PERF_CONFIRM_ACTIVATE_TITLE;
+    this.perfConfirmTitleEl = title;
+
+    const body = document.createElement("p");
+    body.className = UI_CLASSES.PERF_CONFIRM_TEXT;
+    body.textContent = UI_TEXT.PERF_CONFIRM_BODY;
+
+    const actions = document.createElement("div");
+    actions.className = UI_CLASSES.PERF_CONFIRM_ACTIONS;
+
+    const confirmBtn = document.createElement("button");
+    confirmBtn.type = "button";
+    confirmBtn.className = UI_CLASSES.BUTTON_PRIMARY;
+    confirmBtn.setAttribute("data-action", "confirm-performance");
+    confirmBtn.textContent = UI_TEXT.PERF_CONFIRM_BTN;
+    confirmBtn.addEventListener("click", (event) => {
+      event.stopPropagation();
+      const targetMode = this.pendingPerfMode;
+      this.closePerfConfirmModal();
+      if (targetMode) {
+        this.performancePreferencesStore.setMode(targetMode);
+      } else {
+        this.performancePreferencesStore.toggleMode();
+      }
+      this.applyPerformanceModeTransition();
+    });
+
+    const cancelBtn = document.createElement("button");
+    cancelBtn.type = "button";
+    cancelBtn.className = UI_CLASSES.BUTTON_OUTLINE;
+    cancelBtn.setAttribute("data-action", "cancel-performance");
+    cancelBtn.textContent = UI_TEXT.PERF_CANCEL_BTN;
+    cancelBtn.addEventListener("click", (event) => {
+      event.stopPropagation();
+      this.closePerfConfirmModal();
+    });
+
+    actions.append(confirmBtn, cancelBtn);
+    card.append(title, body, actions);
+    backdrop.appendChild(card);
+
+    backdrop.addEventListener("click", () => {
+      this.closePerfConfirmModal();
+    });
+
+    this.perfConfirmModalEl = backdrop;
+    return backdrop;
+  }
+
+  private openPerfConfirmModal(nextMode: PerformanceMode): void {
+    this.pendingPerfMode = nextMode;
+    if (this.perfConfirmTitleEl) {
+      this.perfConfirmTitleEl.textContent =
+        nextMode === PERFORMANCE_MODE.PERFORMANCE
+          ? UI_TEXT.PERF_CONFIRM_ACTIVATE_TITLE
+          : UI_TEXT.PERF_CONFIRM_DEACTIVATE_TITLE;
+    }
+    if (this.perfConfirmModalEl) {
+      this.perfConfirmModalEl.hidden = false;
+    }
+  }
+
+  private closePerfConfirmModal(): void {
+    this.pendingPerfMode = null;
+    if (this.perfConfirmModalEl) {
+      this.perfConfirmModalEl.hidden = true;
+    }
+  }
+
+  private applyPerformanceModeTransition(): void {
+    this.closePerfConfirmModal();
+    this.closeSettingsModal();
+    if (typeof document === "undefined") {
+      return;
+    }
+    const hudEl = document.getElementById(VR_HUD_ELEMENT_IDS.HUD_ROOT);
+    const hudComp = (
+      hudEl as unknown as {
+        components?: Record<string, VrHologramHudComponentInstance>;
+      } | null
+    )?.components?.["cv-vr-hologram-hud"];
+    if (hudComp) {
+      hudComp.setPerformanceModeEnabled?.(
+        this.performancePreferencesStore.isPerformanceMode(),
+      );
+      if (hudComp.isOpen) {
+        hudComp.dismiss();
+      }
+    }
+    const scene = document.querySelector<AFrameSceneElement>("a-scene");
+    if (!scene) {
+      return;
+    }
+
+    const activeRoomId =
+      ExhibitRoomBuilder.getActiveRoomId() ?? DEFAULT_ROOM_ID;
+    const epoch = ++this.perfTransitionEpoch;
+    getSharedInspectionController().abortActiveInspection();
+
+    const cameraEl =
+      scene.querySelector("a-camera") || scene.querySelector("[camera]");
+    const curtainEl = cameraEl ? ensureCameraCurtain(cameraEl) : null;
+    const curtain = (
+      curtainEl as unknown as {
+        components?: Record<string, CameraCurtainComponentInstance>;
+      } | null
+    )?.components?.["cv-camera-curtain"];
+
+    if (curtain && typeof curtain.fadeOut === "function") {
+      this.disablePointerMode(scene);
+      curtain.fadeOut(() => {
+        if (this.perfTransitionEpoch !== epoch) {
+          return;
+        }
+        const roomGroup = ExhibitRoomBuilder.mountRoom(
+          scene,
+          activeRoomId,
+          this.viewMode,
+          this.mediaProvider,
+        );
+        const reveal = () => {
+          if (this.perfTransitionEpoch !== epoch) {
+            return;
+          }
+          this.synchronizeRoomPresentation(activeRoomId);
+          curtain.fadeIn(() => {
+            if (this.perfTransitionEpoch !== epoch) {
+              return;
+            }
+            this.synchronizePointerMode(scene);
+          });
+        };
+        const hasAFrame =
+          typeof globalThis !== "undefined" &&
+          Boolean((globalThis as unknown as { AFRAME?: unknown }).AFRAME);
+        if (hasAFrame) {
+          void ExhibitRoomBuilder.waitForRoomReady(
+            roomGroup,
+            scene.querySelector("a-sky"),
+          ).then(reveal);
+        } else {
+          reveal();
+        }
+      });
+      return;
+    }
+
+    ExhibitRoomBuilder.mountRoom(
+      scene,
+      activeRoomId,
+      this.viewMode,
+      this.mediaProvider,
+    );
+    this.synchronizeRoomPresentation(activeRoomId);
+    this.synchronizePointerMode(scene);
   }
 
   private openSettingsModal(): void {
@@ -1114,6 +1452,7 @@ export class ExperienceScreenView implements ScreenView {
   }
 
   private closeSettingsModal(): void {
+    this.closePerfConfirmModal();
     if (this.settingsModalEl) {
       this.settingsModalEl.hidden = true;
     }
@@ -1123,10 +1462,16 @@ export class ExperienceScreenView implements ScreenView {
   }
 
   private teardownSettingsModal(): void {
+    this.perfTransitionEpoch += 1;
+    this.closePerfConfirmModal();
     this.unsubscribeAudioPrefs?.();
     this.unsubscribeAudioPrefs = null;
+    this.unsubscribePerfPrefs?.();
+    this.unsubscribePerfPrefs = null;
     this.settingsBtnEl = null;
     this.settingsModalEl = null;
+    this.perfConfirmModalEl = null;
+    this.perfConfirmTitleEl = null;
     this.settingsMusicBars = [];
     this.settingsMusicValueEl = null;
     this.settingsEffectsBars = [];
@@ -1158,9 +1503,17 @@ export class ExperienceScreenView implements ScreenView {
           void this.audioEngine.unlockFromUserGesture();
           this.audioPreferencesStore.toggleMaster();
         },
+        onTogglePerformance: () => {
+          void this.audioEngine.unlockFromUserGesture();
+          this.performancePreferencesStore.toggleMode();
+          this.applyPerformanceModeTransition();
+        },
       });
       hudComp.setSoundEnabled?.(
         this.audioPreferencesStore.getPreferences().masterEnabled,
+      );
+      hudComp.setPerformanceModeEnabled?.(
+        this.performancePreferencesStore.isPerformanceMode(),
       );
     } else if (!isVr) {
       hudEl.setAttribute("visible", "false");
@@ -1619,14 +1972,79 @@ export class ExperienceScreenView implements ScreenView {
         scene.camera.updateProjectionMatrix();
       }
     }
+    this.synchronizeCameraFov(scene);
+  }
+
+  private readCurrentViewportDimensions(
+    snapshot?: LandscapeGuardSnapshot,
+  ): { width: number | undefined; height: number | undefined } {
+    const activeSnapshot = snapshot ?? this.orientationController.getSnapshot();
+    const width =
+      typeof activeSnapshot.width === "number" && activeSnapshot.width > 0
+        ? activeSnapshot.width
+        : typeof window !== "undefined"
+          ? window.innerWidth
+          : undefined;
+    const height =
+      typeof activeSnapshot.height === "number" && activeSnapshot.height > 0
+        ? activeSnapshot.height
+        : typeof window !== "undefined"
+          ? window.innerHeight
+          : undefined;
+    return { width, height };
+  }
+
+  private recordSyncedViewportSize(snapshot?: LandscapeGuardSnapshot): void {
+    const { width, height } = this.readCurrentViewportDimensions(snapshot);
+    if (
+      typeof width === "number" &&
+      typeof height === "number" &&
+      width > 0 &&
+      height > 0
+    ) {
+      this.lastSyncedViewportSize = { width, height };
+    }
+  }
+
+  private applyRendererPixelRatio(scene: AFrameSceneElement): void {
+    scene.components?.["cv-renderer-quality"]?.applyPixelRatio?.();
+  }
+
+  private synchronizeCameraFov(
+    scene: AFrameSceneElement,
+    snapshot?: LandscapeGuardSnapshot,
+  ): void {
+    const { width, height } = this.readCurrentViewportDimensions(snapshot);
+    const targetFov = computeAdaptiveCameraFovDeg({
+      viewMode: this.viewMode,
+      viewportWidth: width,
+      viewportHeight: height,
+    });
+    const cameraEl =
+      scene.querySelector("a-camera") || scene.querySelector("[camera]");
+    if (cameraEl && (this.viewMode !== ViewMode.VR || cameraEl.hasAttribute("fov"))) {
+      cameraEl.setAttribute("fov", String(targetFov));
+    }
+    if (
+      scene.camera &&
+      (this.viewMode !== ViewMode.VR || typeof scene.camera.fov === "number")
+    ) {
+      scene.camera.fov = targetFov;
+      if (typeof scene.camera.updateProjectionMatrix === "function") {
+        scene.camera.updateProjectionMatrix();
+      }
+    }
   }
 
   private synchronizeViewport(scene: AFrameSceneElement): void {
     this.sanitize2DViewport(scene);
     const triggerResize = () => {
+      this.synchronizeCameraFov(scene);
+      this.recordSyncedViewportSize();
       if (typeof scene.resize === "function") {
         scene.resize();
       }
+      this.applyRendererPixelRatio(scene);
       if (
         typeof window !== "undefined" &&
         typeof window.dispatchEvent === "function"

@@ -121,6 +121,7 @@ describe("AppRouter", () => {
 
     (root.querySelector('[data-action="enter"]') as HTMLElement).click();
     (root.querySelector('[data-action="2d"]') as HTMLElement).click();
+    (root.querySelector('[data-action="confirm-insertion"]') as HTMLElement).click();
     (root.querySelector('[data-action="request-exit"]') as HTMLElement).click();
 
     const exitModal = root.querySelector(`[data-screen-id="${ScreenId.EXIT_MODAL}"]`)!;
@@ -163,6 +164,7 @@ describe("AppRouter", () => {
 
     (root.querySelector('[data-action="enter"]') as HTMLElement).click();
     (root.querySelector('[data-action="2d"]') as HTMLElement).click();
+    (root.querySelector('[data-action="confirm-insertion"]') as HTMLElement).click();
     (root.querySelector('[data-action="request-exit"]') as HTMLElement).click();
 
     const exitModal = root.querySelector(
@@ -219,9 +221,11 @@ describe("AppRouter", () => {
 
     const { router, fsm } = createRouter();
 
-    // Enter 2D Touch into LOBBY, enable audio, transition to WIXARIKA, and inspect an exhibit
+    // Enter 2D Touch via Tutorial into LOBBY, enable audio, transition to WIXARIKA, and inspect an exhibit
     (root.querySelector('[data-action="enter"]') as HTMLElement).click();
     (root.querySelector('[data-action="2d"]') as HTMLElement).click();
+    expect(fsm.getCurrentScreen()).toBe(ScreenId.TUTORIAL);
+    (root.querySelector('[data-action="confirm-insertion"]') as HTMLElement).click();
     prefs.activateSound();
     prefs.setMusicVolume(1);
     prefs.setEffectsVolume(0.4);

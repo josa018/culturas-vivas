@@ -1,5 +1,9 @@
 import { RENDERER_QUALITY_TOKENS, SHARED_VIDEO_ELEMENT_ID } from "./constants";
 import {
+  getSharedPerformancePreferencesStore,
+  type PerformancePreferencesStore,
+} from "./performance-preferences-store";
+import {
   AudioPreferencesStore,
   getSharedAudioPreferencesStore,
 } from "./audio/audio-preferences-store";
@@ -51,6 +55,7 @@ export interface SharedVideoControllerOptions {
   readonly audioEngine?: AudioEngine;
   readonly spatialMediaAudio?: SpatialMediaAudio;
   readonly isExperienceActive?: () => boolean;
+  readonly performancePreferencesStore?: PerformancePreferencesStore;
 }
 
 const NOT_ALLOWED_ERROR_NAME = "NotAllowedError";
@@ -127,6 +132,7 @@ export class SharedVideoController {
   private readonly audioEngine: AudioEngine;
   private readonly spatialMediaAudio: SpatialMediaAudio;
   private readonly isExperienceActiveGuard?: () => boolean;
+  private readonly performancePreferencesStore: PerformancePreferencesStore;
   private readonly stateListeners = new Set<() => void>();
 
   private video: VideoElementLike | null = null;
@@ -148,6 +154,9 @@ export class SharedVideoController {
     this.spatialMediaAudio =
       options.spatialMediaAudio ?? getSharedSpatialMediaAudio();
     this.isExperienceActiveGuard = options.isExperienceActive;
+    this.performancePreferencesStore =
+      options.performancePreferencesStore ??
+      getSharedPerformancePreferencesStore();
     this.muted = this.preferencesStore.getPreferences().mediaMuted;
 
     this.unsubscribePrefs = this.preferencesStore.subscribe((prefs) => {
@@ -278,7 +287,12 @@ export class SharedVideoController {
 
     this.playing = started;
     if (started) {
-      this.texture = this.createVideoTexture(video);
+      const tex = this.createVideoTexture(video);
+      if (tex) {
+        tex.anisotropy =
+          this.performancePreferencesStore.getResolvedProfile().textureAnisotropy;
+      }
+      this.texture = tex;
     }
     this.audioEngine.setMediaPlaybackActive(started);
     this.emitStateChange();

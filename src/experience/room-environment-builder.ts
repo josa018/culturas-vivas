@@ -2,9 +2,13 @@ import { ROOM_LAYOUT_TOKENS, RoomId } from "../shared/room-catalog";
 import {
   ENVIRONMENT_BUDGET_TOKENS,
   LANDSCAPE_TOKENS,
-  PROCEDURAL_TEXTURE_TOKENS,
   SHADOW_CONFIG_TOKENS,
+  type PerformanceMode,
 } from "./constants";
+import {
+  getSharedPerformancePreferencesStore,
+  resolvePerformanceProfile,
+} from "./performance-preferences-store";
 import {
   createLandscapeTextureSet,
   createProceduralTexture,
@@ -191,6 +195,7 @@ interface ThreeDirectionalLightLike extends ThreeObject3DLike {
 export interface RoomEnvironmentBuildDependencies {
   readonly three?: RoomEnvironmentThreeLike;
   readonly createCanvas?: (width: number, height: number) => HTMLCanvasElement | null;
+  readonly performanceMode?: PerformanceMode;
 }
 
 export interface BuiltRoomEnvironment {
@@ -388,6 +393,10 @@ export function buildRoomEnvironment(
   }
 
   const createCanvas = deps.createCanvas ?? getDefaultCanvasFactory();
+  const resolvedMode =
+    deps.performanceMode ??
+    getSharedPerformancePreferencesStore().getPreferences().mode;
+  const profile = resolvePerformanceProfile(resolvedMode);
   const preset = getRoomEnvironmentPreset(roomId);
   const root = new three.Group();
   root.name = `cv-env-${roomId.toLowerCase()}`;
@@ -397,7 +406,8 @@ export function buildRoomEnvironment(
     createTexture: (canvas) => new three.CanvasTexture(canvas),
     repeatWrapping: three.RepeatWrapping,
     clampToEdgeWrapping: three.ClampToEdgeWrapping,
-    anisotropy: PROCEDURAL_TEXTURE_TOKENS.ANISOTROPY,
+    anisotropy: profile.textureAnisotropy,
+    performanceMode: resolvedMode,
   };
   const textureSet = createRoomTextureSet(preset, texDeps);
   const landscapeTextures = createLandscapeTextureSet(texDeps);
@@ -434,20 +444,22 @@ export function buildRoomEnvironment(
   dirLight.name = "cv-env-key-light";
   const [lx, ly, lz] = preset.lighting.directionalPosition;
   dirLight.position.set(lx, ly, lz);
-  dirLight.castShadow = true;
-  dirLight.shadow.mapSize.set(
-    SHADOW_CONFIG_TOKENS.MAP_SIZE_PX,
-    SHADOW_CONFIG_TOKENS.MAP_SIZE_PX,
-  );
-  const extent = SHADOW_CONFIG_TOKENS.FRUSTUM_HALF_EXTENT_M;
-  dirLight.shadow.camera.left = -extent;
-  dirLight.shadow.camera.right = extent;
-  dirLight.shadow.camera.top = extent;
-  dirLight.shadow.camera.bottom = -extent;
-  dirLight.shadow.camera.near = SHADOW_CONFIG_TOKENS.CAMERA_NEAR_M;
-  dirLight.shadow.camera.far = SHADOW_CONFIG_TOKENS.CAMERA_FAR_M;
-  dirLight.shadow.bias = SHADOW_CONFIG_TOKENS.SHADOW_BIAS;
-  dirLight.shadow.camera.updateProjectionMatrix?.();
+  dirLight.castShadow = profile.shadowsEnabled;
+  if (profile.shadowsEnabled) {
+    dirLight.shadow.mapSize.set(
+      SHADOW_CONFIG_TOKENS.MAP_SIZE_PX,
+      SHADOW_CONFIG_TOKENS.MAP_SIZE_PX,
+    );
+    const extent = SHADOW_CONFIG_TOKENS.FRUSTUM_HALF_EXTENT_M;
+    dirLight.shadow.camera.left = -extent;
+    dirLight.shadow.camera.right = extent;
+    dirLight.shadow.camera.top = extent;
+    dirLight.shadow.camera.bottom = -extent;
+    dirLight.shadow.camera.near = SHADOW_CONFIG_TOKENS.CAMERA_NEAR_M;
+    dirLight.shadow.camera.far = SHADOW_CONFIG_TOKENS.CAMERA_FAR_M;
+    dirLight.shadow.bias = SHADOW_CONFIG_TOKENS.SHADOW_BIAS;
+    dirLight.shadow.camera.updateProjectionMatrix?.();
+  }
   root.add(dirLight);
 
   const hemiLight = new three.HemisphereLight(
@@ -472,14 +484,12 @@ export function buildRoomEnvironment(
   const floorMesh = new three.Mesh(floorGeo, floorMat);
   floorMesh.name = "cv-env-floor";
   floorMesh.position.set(0, -0.11, 0);
-  floorMesh.receiveShadow = true;
+  floorMesh.receiveShadow = profile.shadowsEnabled;
   root.add(floorMesh);
 
-  const builtLandscape = buildLandscape(
-    preset,
-    three,
-    landscapeTextures,
-  );
+  const builtLandscape = buildLandscape(preset, three, landscapeTextures, {
+    performanceMode: resolvedMode,
+  });
   if (builtLandscape.objects.length > 0) {
     root.add(...builtLandscape.objects);
   }
@@ -495,7 +505,7 @@ export function buildRoomEnvironment(
     ringMesh.name = "cv-env-canyon-water";
     ringMesh.rotation.set(-Math.PI / 2, 0, 0);
     ringMesh.position.set(0, -0.1, 0);
-    ringMesh.receiveShadow = true;
+    ringMesh.receiveShadow = profile.shadowsEnabled;
     root.add(ringMesh);
   }
 
@@ -513,7 +523,7 @@ export function buildRoomEnvironment(
   const daisMesh = new three.Mesh(daisGeo, daisMat);
   daisMesh.name = "cv-env-dais-curb";
   daisMesh.position.set(0, ENVIRONMENT_BUDGET_TOKENS.DAIS_HEIGHT_M / 2, 0);
-  daisMesh.receiveShadow = true;
+  daisMesh.receiveShadow = profile.shadowsEnabled;
   root.add(daisMesh);
 
   const walkwayGeo = new three.BoxGeometry(0.75, 0.03, 2.2);
@@ -528,7 +538,7 @@ export function buildRoomEnvironment(
     walkwayCount,
   );
   walkwaysInstanced.name = "cv-env-radial-walkways";
-  walkwaysInstanced.receiveShadow = true;
+  walkwaysInstanced.receiveShadow = profile.shadowsEnabled;
 
   // 5. Pavilion colonnade (shafts + bases/capitals) + overhead pergola ring, rafters & hanging lanterns
   const colGeo = new three.CylinderGeometry(0.21, 0.26, 4.2, 8);
@@ -539,14 +549,14 @@ export function buildRoomEnvironment(
   const colCount = 8;
   const columnsInstanced = new three.InstancedMesh(colGeo, colMat, colCount);
   columnsInstanced.name = "cv-env-pavilion-columns";
-  columnsInstanced.castShadow = true;
-  columnsInstanced.receiveShadow = true;
+  columnsInstanced.castShadow = profile.shadowsEnabled;
+  columnsInstanced.receiveShadow = profile.shadowsEnabled;
 
   const capGeo = new three.CylinderGeometry(0.32, 0.36, 0.24, 8);
   const capsInstanced = new three.InstancedMesh(capGeo, colMat, colCount * 2);
   capsInstanced.name = "cv-env-column-caps";
-  capsInstanced.castShadow = true;
-  capsInstanced.receiveShadow = true;
+  capsInstanced.castShadow = profile.shadowsEnabled;
+  capsInstanced.receiveShadow = profile.shadowsEnabled;
 
   const pergolaMat = new three.MeshLambertMaterial({
     color: textureSet.trim ? "#f1f5f9" : preset.propSecondaryColor,
@@ -559,7 +569,7 @@ export function buildRoomEnvironment(
     colCount,
   );
   raftersInstanced.name = "cv-env-pergola-rafters";
-  raftersInstanced.castShadow = true;
+  raftersInstanced.castShadow = profile.shadowsEnabled;
 
   const lanternGeo = new three.OctahedronGeometry(0.14, 0);
   const lanternMat = new three.MeshLambertMaterial({
@@ -660,11 +670,17 @@ export function buildRoomEnvironment(
   pergolaMesh.name = "cv-env-pergola-ring";
   pergolaMesh.rotation.set(Math.PI / 2, 0, 0);
   pergolaMesh.position.set(0, 4.2, 0);
-  pergolaMesh.castShadow = true;
+  pergolaMesh.castShadow = profile.shadowsEnabled;
   root.add(pergolaMesh);
 
   // 6. Ambient 3D Cultural Prisms (40..60 lit Octahedron InstancedMesh, 1 draw call)
-  const particleCount = preset.particleCount;
+  const particleCount =
+    profile.particleScaleFactor < 1
+      ? Math.max(
+          8,
+          Math.round(preset.particleCount * profile.particleScaleFactor),
+        )
+      : preset.particleCount;
   const basePositions = new Float32Array(particleCount * 3);
   const radiusSpan =
     ENVIRONMENT_BUDGET_TOKENS.PARTICLE_MAX_RADIUS_M -

@@ -1454,24 +1454,28 @@ describe("cv-media-stand A-Frame Component", () => {
     const rightPlane = el.querySelector(".cv-stand-right-plane")!;
     const spinner = el.querySelector(".cv-stand-loading-spinner");
 
-    // (a) IDLE shows 2D poster and hidden spinner
+    // (a) IDLE shows 2D poster and hidden spinner without active rotation loop
     expect(spinner).not.toBeNull();
     expect(spinner?.getAttribute("visible")).toBe("false");
+    const spinnerRing = spinner?.querySelector("a-ring");
+    expect(spinnerRing?.getAttribute("animation__spinner_rotate")).toBeNull();
     expect(leftPlane.getAttribute("src")).toBe("https://cdn.example.com/sbs-poster.webp");
     expect(leftPlane.getAttribute("cv-stereo-media")).toContain("isHalfSBS: false");
     expect(rightPlane.getAttribute("visible")).toBe("false");
 
-    // (b) Pending playVideo shows spinner over 2D poster
+    // (b) Pending playVideo shows spinner over 2D poster and enables rotation animation
     const inspectPromise = instance.inspect();
     await Promise.resolve();
     expect(spinner?.getAttribute("visible")).toBe("true");
+    expect(spinnerRing?.getAttribute("animation__spinner_rotate")).toContain("loop: true");
     expect(leftPlane.getAttribute("cv-stereo-media")).toContain("isHalfSBS: false");
     expect(rightPlane.getAttribute("visible")).toBe("false");
 
-    // (c) Resolving playVideo hides spinner and enables Half-SBS stereo playback
+    // (c) Resolving playVideo hides spinner and removes rotation animation
     resolvePlay(deferredTex);
     await inspectPromise;
     expect(spinner?.getAttribute("visible")).toBe("false");
+    expect(spinnerRing?.getAttribute("animation__spinner_rotate")).toBeNull();
     expect(leftPlane.getAttribute("cv-stereo-media")).toContain("isHalfSBS: true");
     expect(rightPlane.getAttribute("visible")).toBe("true");
 
