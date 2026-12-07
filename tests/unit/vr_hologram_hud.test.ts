@@ -2269,4 +2269,65 @@ describe("HUD Stepped Bar Slider & 1:1 Text Aspect Helpers (Task 2.1)", () => {
     hudInstance.remove();
     screen.unmount();
   });
+
+  it("activates clickable target on Homido Grab capacitive pad release in iOS Cardboard vr-mode despite pad slide", () => {
+    const scene = document.createElement("a-scene") as unknown as HTMLElement & {
+      renderer?: { xr?: { isPresenting?: boolean } };
+      is?: (state: string) => boolean;
+    };
+    scene.renderer = { xr: { isPresenting: false } };
+    scene.is = (state: string) => state === "vr-mode";
+
+    const cursorEl = document.createElement("a-cursor") as AFrameCursorElement;
+    const targetEl = document.createElement("a-entity");
+    targetEl.classList.add("clickable");
+    const clickSpy = vi.fn();
+    targetEl.addEventListener("click", clickSpy);
+
+    const fuseTimeout = setTimeout(() => {}, 2000);
+    cursorEl.components = {
+      cursor: {
+        fuseTimeout,
+        intersectedEl: targetEl,
+        data: { fuse: true, rayOrigin: "entity" },
+      },
+    };
+    scene.appendChild(cursorEl);
+    scene.appendChild(targetEl);
+
+    const tapEntity = document.createElement(
+      "a-entity",
+    ) as unknown as VrTapTriggerEntity;
+    tapEntity.sceneEl = scene;
+    scene.appendChild(tapEntity);
+    document.body.appendChild(scene);
+
+    const tapInstance = createMockTapTriggerInstance(tapEntity);
+    tapInstance.init();
+
+    // Simulate Homido Grab capacitive pad pressing at (420, 40) and sliding to (445, 58) (~30.8 px > VR_HUD_MAX_TAP_DRAG_PX)
+    tapInstance.handleCursorDown(
+      new CustomEvent("mousedown", {
+        detail: {
+          intersectedEl: targetEl,
+          touchEvent: { touches: [{ clientX: 420, clientY: 40 }] },
+        },
+      }),
+    );
+    const outcome = tapInstance.handleCursorUp(
+      new CustomEvent("mouseup", {
+        detail: {
+          intersectedEl: targetEl,
+          touchEvent: { changedTouches: [{ clientX: 445, clientY: 58 }] },
+        },
+      }),
+      5000,
+    );
+
+    expect(outcome).toBe("ACTIVATE_ENTITY");
+    expect(clickSpy).toHaveBeenCalledTimes(1);
+
+    clearTimeout(fuseTimeout);
+    tapInstance.remove();
+  });
 });
