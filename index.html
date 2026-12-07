@@ -7,6 +7,12 @@
       content="width=device-width, initial-scale=1.0, viewport-fit=cover"
     />
     <title>Culturas Vivas</title>
+    <link rel="manifest" href="/manifest.webmanifest" />
+    <link rel="apple-touch-icon" sizes="180x180" href="/assets/icons/pwa/apple-touch-icon.png" />
+    <meta name="theme-color" content="#0B0F17" />
+    <meta name="apple-mobile-web-app-capable" content="yes" />
+    <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+    <meta name="apple-mobile-web-app-title" content="Culturas Vivas" />
     <!-- Render-blocking design system stylesheet -->
     <link rel="stylesheet" href="/src/style.css" />
     <!-- Critical initial styles to prevent FOUC / canvas flash prior to script hydration -->
@@ -36,10 +42,9 @@
       aria-live="polite"
     ></div>
 
-    <!-- 3D WebXR Canvas (Controlled by ExperienceScreenView & QA sensors) -->
+    <!-- 3D WebXR Canvas (Controlled by ExperienceScreenView) -->
     <a-scene
       embedded
-      control-sensores-qa
       cv-renderer-quality
       webxr="referenceSpaceType: local; requiredFeatures: local"
       renderer="antialias: true; anisotropy: 4; alpha: false; colorManagement: true; toneMapping: ACESFilmic; exposure: 1.05; foveationLevel: 0"

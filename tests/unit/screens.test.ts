@@ -1,7 +1,7 @@
 import fs from "node:fs";
 import path from "node:path";
 import { describe, it, expect, beforeEach, afterEach, vi } from "vitest";
-import { NavigationAction, ScreenId } from "../../src/navigation/index";
+import { NavigationAction, ScreenId, ViewMode } from "../../src/navigation/index";
 import type { DispatchPayload } from "../../src/navigation/index";
 import {
   SplashScreenView,
@@ -1439,5 +1439,229 @@ describe("Screen Views & Interactions", () => {
     unsub();
     document.dispatchEvent(new Event("fullscreenchange"));
     expect(browserListener).toHaveBeenCalledTimes(1);
+  });
+
+  it("TutorialScreenView and ExitModalScreenView gate VR entry on synchronous iOS motion permission and offer 2D fallback on denial", async () => {
+    const { MotionPermissionController } = await import(
+      "../../src/experience/motion-permission-controller"
+    );
+
+    const deniedController = new MotionPermissionController({
+      isSecureContext: () => true,
+      requestPermission: vi.fn().mockResolvedValue("denied"),
+    });
+    const tutorialDispatch = vi.fn();
+    const tutorial = new TutorialScreenView(tutorialDispatch, {
+      motionPermissionController: deniedController,
+    });
+    tutorial.mount(root);
+    tutorial.setViewMode(ViewMode.VR);
+    tutorial.show();
+
+    const startBtn = root.querySelector(
+      '[data-action="confirm-insertion"]',
+    ) as HTMLButtonElement;
+    startBtn.click();
+
+    const alertBox = root.querySelector(
+      '[data-motion-permission-alert="true"]',
+    ) as HTMLElement;
+    await vi.waitFor(() => {
+      expect(alertBox.hidden).toBe(false);
+    });
+    expect(tutorialDispatch).not.toHaveBeenCalledWith(
+      NavigationAction.CONFIRM_INSERTION,
+    );
+
+    const fallbackBtn = root.querySelector(
+      '[data-action="motion-fallback-touch"]',
+    ) as HTMLButtonElement;
+    fallbackBtn.click();
+    expect(tutorialDispatch).toHaveBeenNthCalledWith(1, NavigationAction.SELECT_2D);
+    expect(tutorialDispatch).toHaveBeenNthCalledWith(
+      2,
+      NavigationAction.CONFIRM_INSERTION,
+    );
+    tutorial.unmount();
+
+    const exitDispatch = vi.fn();
+    const exitModal = new ExitModalScreenView(
+      exitDispatch,
+      ViewMode.VR,
+      deniedController,
+    );
+    exitModal.mount(root);
+    exitModal.show();
+
+    (root.querySelector('[data-action="resume-tour"]') as HTMLButtonElement).click();
+    await Promise.resolve();
+    await Promise.resolve();
+
+    expect(exitDispatch).not.toHaveBeenCalledWith(NavigationAction.RESUME_TOUR);
+    (
+      root.querySelector(
+        '[data-action="motion-fallback-touch"]',
+      ) as HTMLButtonElement
+    ).click();
+    expect(exitDispatch).toHaveBeenCalledWith(NavigationAction.SWITCH_TO_TOUCH);
+    exitModal.unmount();
+  });
+
+  it("ExperienceScreenView routes CARDBOARD_STEREO through CardboardStereoSession with VR Portrait Guard and Cardboard exit overlay without calling scene.enterVR", async () => {
+    const { LandscapeOrientationController } = await import(
+      "../../src/screens/landscape-orientation-controller"
+    );
+    const { VR_PRESENTATION_MODE } = await import(
+      "../../src/experience/constants"
+    );
+    const { CardboardStereoSession } = await import(
+      "../../src/experience/cardboard-stereo-session"
+    );
+
+    const requestFullscreen = vi.fn();
+    const lockLandscape = vi.fn();
+    let currentViewport = {
+      isPortrait: true,
+      isTouchViewport: true,
+      width: 390,
+      height: 844,
+    };
+    const vpListeners = new Set<(state: typeof currentViewport) => void>();
+
+    const orientationController = new LandscapeOrientationController({
+      fullscreen: {
+        requestFullscreen,
+        exitFullscreen: vi.fn(),
+        isFullscreen: () => false,
+      },
+      orientation: {
+        lockLandscape,
+        unlock: vi.fn(),
+      },
+      viewport: {
+        getState: () => currentViewport,
+        subscribe: (listener) => {
+          vpListeners.add(listener);
+          return () => vpListeners.delete(listener);
+        },
+      },
+    });
+
+    const scene = document.createElement("a-scene") as HTMLElement & {
+      play: ReturnType<typeof vi.fn>;
+      pause: ReturnType<typeof vi.fn>;
+      resize: ReturnType<typeof vi.fn>;
+      enterVR: ReturnType<typeof vi.fn>;
+      exitVR: ReturnType<typeof vi.fn>;
+      addState: ReturnType<typeof vi.fn>;
+      removeState: ReturnType<typeof vi.fn>;
+      is: ReturnType<typeof vi.fn>;
+      emit: (name: string) => void;
+      renderer: {
+        autoClear: boolean;
+        xr: { enabled: boolean };
+        render: ReturnType<typeof vi.fn>;
+        setScissorTest: ReturnType<typeof vi.fn>;
+        setScissor: ReturnType<typeof vi.fn>;
+        setViewport: ReturnType<typeof vi.fn>;
+        clear: ReturnType<typeof vi.fn>;
+        getSize: ReturnType<typeof vi.fn>;
+      };
+    };
+    const states = new Set<string>();
+    scene.play = vi.fn();
+    scene.pause = vi.fn();
+    scene.resize = vi.fn();
+    scene.enterVR = vi.fn();
+    scene.exitVR = vi.fn();
+    scene.addState = vi.fn((s: string) => states.add(s));
+    scene.removeState = vi.fn((s: string) => states.delete(s));
+    scene.is = vi.fn((s: string) => states.has(s));
+    scene.emit = (name: string) => {
+      scene.dispatchEvent(new Event(name));
+    };
+    scene.renderer = {
+      autoClear: true,
+      xr: { enabled: false },
+      render: vi.fn(),
+      setScissorTest: vi.fn(),
+      setScissor: vi.fn(),
+      setViewport: vi.fn(),
+      clear: vi.fn(),
+      getSize: vi.fn((out: { x: number; y: number }) => {
+        out.x = currentViewport.width;
+        out.y = currentViewport.height;
+        return out;
+      }),
+    };
+    document.body.appendChild(scene);
+
+    const stereoSession = new CardboardStereoSession({
+      createStereoCamera: () => ({
+        aspect: 1,
+        eyeSep: 0,
+        cameraL: {},
+        cameraR: {},
+        update: vi.fn(),
+      }),
+    });
+
+    const dispatch = vi.fn();
+    const exp = new ExperienceScreenView(
+      dispatch,
+      ViewMode.VR,
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      orientationController,
+      () => VR_PRESENTATION_MODE.CARDBOARD_STEREO,
+      stereoSession,
+    );
+    exp.mount(root);
+    exp.show();
+
+    expect(scene.enterVR).not.toHaveBeenCalled();
+    expect(stereoSession.isActive()).toBe(true);
+    expect(requestFullscreen).not.toHaveBeenCalled();
+    expect(lockLandscape).not.toHaveBeenCalled();
+
+    const portraitGuard = root.querySelector(
+      '[data-portrait-guard="true"]',
+    ) as HTMLElement;
+    const cardboardOverlay = root.querySelector(
+      '[data-cardboard-overlay="true"]',
+    ) as HTMLElement;
+    expect(portraitGuard.hidden).toBe(false);
+    expect(cardboardOverlay.hidden).toBe(true);
+
+    // Rotate to landscape
+    currentViewport = {
+      isPortrait: false,
+      isTouchViewport: true,
+      width: 844,
+      height: 390,
+    };
+    vpListeners.forEach((fn) => fn(currentViewport));
+
+    expect(portraitGuard.hidden).toBe(true);
+    expect(cardboardOverlay.hidden).toBe(false);
+
+    // Click Cardboard close control -> exits CardboardStereoSession -> dispatches REQUEST_EXIT
+    const exitBtn = root.querySelector(
+      '[data-action="cardboard-exit-vr"]',
+    ) as HTMLButtonElement;
+    exitBtn.click();
+
+    expect(stereoSession.isActive()).toBe(false);
+    expect(scene.exitVR).not.toHaveBeenCalled();
+    expect(dispatch).toHaveBeenCalledWith(NavigationAction.REQUEST_EXIT);
+
+    exp.unmount();
+    scene.remove();
   });
 });

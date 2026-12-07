@@ -226,6 +226,24 @@ export class LandscapeOrientationController {
     this.emit();
   }
 
+  /**
+   * Activates Portrait Guard monitoring for iOS/mobile Cardboard VR sessions
+   * without invoking unsupported Fullscreen or Screen Orientation lock APIs.
+   */
+  public activateVrFallback(): void {
+    this.active = true;
+    this.currentViewport = this.viewport.getState();
+
+    if (!this.unsubscribeViewport) {
+      this.unsubscribeViewport = this.viewport.subscribe((nextState) => {
+        this.currentViewport = nextState;
+        this.emit();
+      });
+    }
+
+    this.emit();
+  }
+
   public async deactivate(): Promise<void> {
     const wasActive = this.active;
     this.active = false;

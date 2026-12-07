@@ -23,6 +23,7 @@ const TRANSITIONS: TransitionMap = {
   },
   [ScreenId.TUTORIAL]: {
     [NavigationAction.CONFIRM_INSERTION]: ScreenId.EXPERIENCE_3D,
+    [NavigationAction.SELECT_2D]: ScreenId.TUTORIAL,
     [NavigationAction.BACK_TO_WELCOME]: ScreenId.WELCOME,
   },
   [ScreenId.EXPERIENCE_3D]: {

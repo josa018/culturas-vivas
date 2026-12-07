@@ -107,6 +107,12 @@ export const UI_CLASSES = {
   PORTRAIT_GUARD_TITLE: "cv-portrait-guard__title",
   PORTRAIT_GUARD_DESC: "cv-portrait-guard__desc",
   PORTRAIT_GUARD_EXIT_BTN: "cv-portrait-guard__exit-btn",
+  CARDBOARD_OVERLAY: "cv-cardboard-overlay",
+  CARDBOARD_DIVIDER: "cv-cardboard-divider",
+  CARDBOARD_EXIT_BTN: "cv-cardboard-exit-btn",
+  MOTION_ALERT_BOX: "cv-motion-alert",
+  MOTION_ALERT_TEXT: "cv-motion-alert__text",
+  MOTION_ALERT_ACTION: "cv-motion-alert__action",
   SURVEY_RATING_LABEL: "cv-survey-rating-label",
   SURVEY_FORM_BODY: "cv-survey-form-body",
   SURVEY_THANK_YOU: "cv-survey-thank-you",
@@ -267,8 +273,16 @@ export const UI_TEXT = {
   PORTRAIT_GUARD_TITLE: "Gira tu teléfono a posición horizontal",
   PORTRAIT_GUARD_DESC:
     "El recorrido requiere pantalla horizontal para ver las salas y usar los botones con comodidad.",
+  PORTRAIT_GUARD_VR_TITLE: "Gira tu teléfono en horizontal para el visor VR",
+  PORTRAIT_GUARD_VR_DESC:
+    "Coloca el teléfono en posición horizontal antes de insertarlo en el visor para ver el recorrido en estéreo.",
   PORTRAIT_GUARD_ICON_ALT: "Ilustración para girar el teléfono en horizontal",
   PORTRAIT_GUARD_EXIT_BTN: "Salir",
+  CARDBOARD_EXIT_ARIA: "Salir del modo VR",
+  MOTION_PERMISSION_DENIED_DESC:
+    "No se concedió permiso al giroscopio. Recarga la página para intentarlo de nuevo o continúa en modo táctil.",
+  MOTION_PERMISSION_INSECURE_DESC:
+    "El modo VR en este dispositivo requiere conexión segura (HTTPS). Puedes continuar en modo táctil.",
   EXPERIENCE_SETTINGS_BTN: "Ajustes",
   EXPERIENCE_SETTINGS_BTN_ARIA: "Abrir ajustes",
   SETTINGS_MODAL_TITLE: "Ajustes",
