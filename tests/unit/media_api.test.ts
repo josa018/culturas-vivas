@@ -1,92 +1,39 @@
-import fs from "node:fs";
-import path from "node:path";
-import { createClient, type Client } from "@libsql/client";
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import type { Client } from "@libsql/client";
+import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { signAdminToken } from "../../api/_auth";
-import type { MediaStorageProvider } from "../../api/_storage";
 import { MEDIA_STORAGE_LIMITS } from "../../api/_media-validation";
 import { createMediaGetHandler } from "../../api/media";
 import { createAdminMediaHandler } from "../../api/admin/media";
 import { createPresignMediaHandler } from "../../api/admin/media/presign";
 import { RoomId, StandId } from "../../src/shared/room-catalog";
+import {
+  TEST_JWT_SECRET,
+  TEST_PUBLIC_BASE_URL,
+  createInMemoryMigratedDb,
+  createMockApiResponse,
+  createMockStorageProvider,
+  seedTestAdminUser,
+  type MockStorageProvider,
+} from "../helpers/api-test-harness";
 
-const TEST_JWT_SECRET = "test-secret-minimum-32-bytes-long-for-hs256";
-const PUBLIC_BASE_URL = "https://pub-test-bucket.r2.dev";
-
-async function applyAllMigrations(client: Client): Promise<void> {
-  await client.execute("PRAGMA foreign_keys = ON;");
-  const migrationsDir = path.resolve(process.cwd(), "db/migrations");
-  const files = fs
-    .readdirSync(migrationsDir)
-    .filter((f) => f.endsWith(".sql"))
-    .sort();
-  for (const file of files) {
-    const sql = fs.readFileSync(path.join(migrationsDir, file), "utf-8");
-    await client.executeMultiple(sql);
-  }
-}
-
-function createMockResponse() {
-  let statusCode = 0;
-  let body: unknown = null;
-  const headers = new Map<string, string>();
-  return {
-    res: {
-      setHeader: (name: string, value: string) => {
-        headers.set(name.toLowerCase(), value);
-      },
-      status: (code: number) => {
-        statusCode = code;
-        return {
-          json: (payload: unknown) => {
-            body = payload;
-          },
-        };
-      },
-    },
-    getStatus: () => statusCode,
-    getBody: () => body,
-    getHeader: (name: string) => headers.get(name.toLowerCase()),
-  };
-}
-
-function createMockStorageProvider(): MediaStorageProvider & {
-  deletedKeys: string[];
-} {
-  const deletedKeys: string[] = [];
-  return {
-    deletedKeys,
-    getProviderId: () => "r2",
-    createPresignedUpload: vi.fn(async (input) => ({
-      key: input.objectKey,
-      uploadUrl: `https://acct123.r2.cloudflarestorage.com/bucket/${input.objectKey}?X-Amz-Signature=deadbeef`,
-      headers: {
-        "Content-Type": input.contentType,
-        "Content-Length": String(input.contentLength),
-      },
-      expiresInSeconds: MEDIA_STORAGE_LIMITS.PRESIGN_TTL_SECONDS,
-    })),
-    deleteObject: vi.fn(async (key: string) => {
-      deletedKeys.push(key);
-    }),
-  };
-}
+const PUBLIC_BASE_URL = TEST_PUBLIC_BASE_URL;
+const createMockResponse = () => createMockApiResponse<unknown>();
 
 describe("Media Catalog & Admin Media CMS API", () => {
   let db: Client;
-  let storageProvider: ReturnType<typeof createMockStorageProvider>;
+  let storageProvider: MockStorageProvider;
   let authHeader: string;
   let clockMs = 1_700_000_000_000;
 
   beforeEach(async () => {
     process.env.ADMIN_JWT_SECRET = TEST_JWT_SECRET;
     process.env.MEDIA_PUBLIC_BASE_URL = PUBLIC_BASE_URL;
-    db = createClient({ url: ":memory:" });
-    await applyAllMigrations(db);
-    await db.execute({
-      sql: `INSERT INTO users_admin (id, username, password_hash, role, is_active, permissions_json, updated_at)
-            VALUES (1, 'curator', 'hash', 'admin', 1, '["telemetry","media","audio","users"]', datetime('now'))`,
-      args: [],
+    db = await createInMemoryMigratedDb();
+    await seedTestAdminUser(db, {
+      id: 1,
+      username: "curator",
+      role: "admin",
+      passwordHash: "hash",
     });
     storageProvider = createMockStorageProvider();
     const token = await signAdminToken(

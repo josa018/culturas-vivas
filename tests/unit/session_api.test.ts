@@ -1,7 +1,9 @@
-import fs from "node:fs";
-import path from "node:path";
-import { createClient, type Client } from "@libsql/client";
+import type { Client } from "@libsql/client";
 import { describe, it, expect, beforeEach, afterEach, vi } from "vitest";
+import {
+  createInMemoryMigratedDb,
+  createMockApiResponse,
+} from "../helpers/api-test-harness";
 
 let activeClient: Client;
 
@@ -20,42 +22,11 @@ import {
   resolveRecordId,
 } from "../../api/_http";
 
-async function applyAllMigrations(client: Client): Promise<void> {
-  await client.execute("PRAGMA foreign_keys = ON;");
-  const migrationsDir = path.resolve(process.cwd(), "db/migrations");
-  const files = fs
-    .readdirSync(migrationsDir)
-    .filter((f) => f.endsWith(".sql"))
-    .sort();
-  for (const file of files) {
-    const sql = fs.readFileSync(path.join(migrationsDir, file), "utf-8");
-    await client.executeMultiple(sql);
-  }
-}
-
-function createMockResponse() {
-  let statusCode = 0;
-  let body: unknown = null;
-  return {
-    res: {
-      status: (code: number) => {
-        statusCode = code;
-        return {
-          json: (payload: unknown) => {
-            body = payload;
-          },
-        };
-      },
-    },
-    getStatus: () => statusCode,
-    getBody: () => body,
-  };
-}
+const createMockResponse = () => createMockApiResponse<unknown>();
 
 describe("Visitor Session Serverless API (/api/session/start & /api/session/ping)", () => {
   beforeEach(async () => {
-    activeClient = createClient({ url: ":memory:" });
-    await applyAllMigrations(activeClient);
+    activeClient = await createInMemoryMigratedDb();
   });
 
   afterEach(() => {

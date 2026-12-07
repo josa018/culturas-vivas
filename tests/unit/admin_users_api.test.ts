@@ -1,6 +1,4 @@
-import fs from "node:fs";
-import path from "node:path";
-import { createClient, type Client } from "@libsql/client";
+import type { Client } from "@libsql/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
   authorizeAdminRequest,
@@ -15,84 +13,22 @@ import {
   createAdminAuditLogsHandler,
   createAdminUsersHandler,
 } from "../../api/admin/users";
+import { ROLE_DEFAULT_PERMISSIONS } from "../../src/shared/admin-permissions";
 import {
-  ROLE_DEFAULT_PERMISSIONS,
-  type AdminPermission,
-} from "../../src/shared/admin-permissions";
+  TEST_JWT_SECRET,
+  createInMemoryMigratedDb,
+  createMockApiResponse,
+  seedTestAdminUser,
+} from "../helpers/api-test-harness";
 
-const TEST_JWT_SECRET = "test-secret-minimum-32-bytes-long-for-hs256";
-
-async function applyAllMigrations(client: Client): Promise<void> {
-  await client.execute("PRAGMA foreign_keys = ON;");
-  const migrationsDir = path.resolve(process.cwd(), "db/migrations");
-  const files = fs
-    .readdirSync(migrationsDir)
-    .filter((f) => f.endsWith(".sql"))
-    .sort();
-  for (const file of files) {
-    const sql = fs.readFileSync(path.join(migrationsDir, file), "utf-8");
-    await client.executeMultiple(sql);
-  }
-}
-
-function createMockResponse() {
-  let statusCode = 0;
-  let body: unknown = null;
-  const headers: Record<string, string> = {};
-  return {
-    res: {
-      setHeader: (name: string, value: string) => {
-        headers[name.toLowerCase()] = value;
-      },
-      status: (code: number) => {
-        statusCode = code;
-        return {
-          json: (payload: unknown) => {
-            body = payload;
-          },
-        };
-      },
-    },
-    getStatus: () => statusCode,
-    getBody: () => body as Record<string, unknown>,
-    getHeader: (name: string) => headers[name.toLowerCase()],
-  };
-}
-
-async function seedTestUser(
-  db: Client,
-  params: {
-    username: string;
-    password: string;
-    role: "admin" | "librarian";
-    isActive?: 0 | 1;
-    permissions?: readonly AdminPermission[];
-  },
-): Promise<number> {
-  const hash = await hashPassword(params.password);
-  const perms =
-    params.permissions ?? [...ROLE_DEFAULT_PERMISSIONS[params.role]];
-  const res = await db.execute({
-    sql: `INSERT INTO users_admin (username, password_hash, role, is_active, permissions_json, updated_at)
-          VALUES (?, ?, ?, ?, ?, datetime('now'))
-          RETURNING id`,
-    args: [
-      params.username,
-      hash,
-      params.role,
-      params.isActive ?? 1,
-      JSON.stringify(perms),
-    ],
-  });
-  return Number(res.rows[0].id);
-}
+const createMockResponse = createMockApiResponse;
+const seedTestUser = seedTestAdminUser;
 
 describe("Task 2.1: DB-backed Authorization & Login Audit", () => {
   let db: Client;
 
   beforeEach(async () => {
-    db = createClient({ url: ":memory:" });
-    await applyAllMigrations(db);
+    db = await createInMemoryMigratedDb();
   });
 
   afterEach(() => {
@@ -275,8 +211,7 @@ describe("Tasks 3.1 & 3.2: Admin Users CRUD & Audit Logs API", () => {
   let db: Client;
 
   beforeEach(async () => {
-    db = createClient({ url: ":memory:" });
-    await applyAllMigrations(db);
+    db = await createInMemoryMigratedDb();
   });
 
   afterEach(() => {

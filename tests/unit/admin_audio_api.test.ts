@@ -1,69 +1,33 @@
-import fs from "node:fs";
-import path from "node:path";
-import { createClient, type Client } from "@libsql/client";
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import type { Client } from "@libsql/client";
+import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { createAdminAudioHandler } from "../../api/admin/audio";
 import { ADMIN_AUDIT_ACTIONS } from "../../api/_audit";
 import { MEDIA_STORAGE_LIMITS } from "../../api/_media-validation";
-import type { MediaStorageProvider } from "../../api/_storage";
 import { RoomId } from "../../src/shared/room-catalog";
+import {
+  TEST_PUBLIC_BASE_URL,
+  createInMemoryMigratedDb,
+  createMockApiResponse,
+  createMockStorageProvider,
+  type MockStorageProvider,
+} from "../helpers/api-test-harness";
 
-const PUBLIC_BASE_URL = "https://pub-test-bucket.r2.dev";
-
-async function applyAllMigrations(client: Client): Promise<void> {
-  const migrationsDir = path.resolve(process.cwd(), "db/migrations");
-  const files = fs
-    .readdirSync(migrationsDir)
-    .filter((f) => f.endsWith(".sql"))
-    .sort();
-  for (const file of files) {
-    const sql = fs.readFileSync(path.join(migrationsDir, file), "utf-8");
-    await client.executeMultiple(sql);
-  }
-}
-
-function createMockRes() {
-  let statusCode = 0;
-  let body: unknown = null;
-  const headers = new Map<string, string>();
-  return {
-    res: {
-      setHeader: (k: string, v: string) => {
-        headers.set(k.toLowerCase(), v);
-      },
-      status: (code: number) => {
-        statusCode = code;
-        return {
-          json: (payload: unknown) => {
-            body = payload;
-          },
-        };
-      },
-    },
-    getStatus: () => statusCode,
-    getBody: () => body as Record<string, unknown>,
-    getHeader: (k: string) => headers.get(k.toLowerCase()),
-  };
-}
+const PUBLIC_BASE_URL = TEST_PUBLIC_BASE_URL;
+const createMockRes = createMockApiResponse;
 
 describe("Admin Audio API (/api/admin/audio)", () => {
   let db: Client;
-  let storageMock: MediaStorageProvider;
-  let deleteSpy: ReturnType<typeof vi.fn>;
+  let storageMock: MockStorageProvider;
+  let deleteSpy: MockStorageProvider["deleteObject"];
   let clockMs: number;
   let seqId: number;
 
   beforeEach(async () => {
-    db = createClient({ url: ":memory:" });
-    await applyAllMigrations(db);
+    db = await createInMemoryMigratedDb();
     clockMs = 1_700_000_000_000;
     seqId = 0;
-    deleteSpy = vi.fn(async () => {});
-    storageMock = {
-      getProviderId: () => "r2",
-      createPresignedUpload: vi.fn(),
-      deleteObject: deleteSpy as unknown as MediaStorageProvider["deleteObject"],
-    };
+    storageMock = createMockStorageProvider();
+    deleteSpy = storageMock.deleteObject;
   });
 
   afterEach(() => {
