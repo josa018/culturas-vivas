@@ -1509,9 +1509,19 @@ body {
 
 /* Modal Backdrop (Screen 5) */
 .cv-modal-backdrop {
+  display: flex;
+  flex-direction: column;
+  justify-content: flex-start;
+  align-items: center;
+  padding: 20px;
+  overflow-y: auto;
   background-color: rgba(0, 0, 0, 0.82) !important;
   backdrop-filter: blur(6px);
   z-index: 200;
+}
+
+.cv-modal-backdrop > * {
+  margin-block: auto;
 }
 
 .cv-modal-backdrop .cv-title {
