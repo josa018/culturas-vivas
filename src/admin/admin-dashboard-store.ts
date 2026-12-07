@@ -26,6 +26,8 @@ export const ADMIN_DASHBOARD_CONSTANTS = {
   HTTP_STATUS: {
     UNAUTHORIZED: 401,
   },
+  INVALID_ACTIVE_SESSIONS_ERROR:
+    "Invalid activeSessions payload from telemetry API",
   DEFAULT_HOURLY_LABELS: buildHourlyLabels(),
   EMPTY_HOURLY_VALUES: Array.from({ length: HOURS_IN_DAY }, () => 0),
 } as const;
@@ -350,7 +352,9 @@ export class AdminDashboardStore {
 
       const count = Number(data.activeSessions);
       if (!Number.isFinite(count) || count < 0) {
-        throw new Error("Invalid activeSessions payload from telemetry API");
+        throw new Error(
+          ADMIN_DASHBOARD_CONSTANTS.INVALID_ACTIVE_SESSIONS_ERROR,
+        );
       }
 
       const rawLabels = Array.isArray(data.hourlyAttendance?.labels)

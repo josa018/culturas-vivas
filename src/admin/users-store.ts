@@ -2,10 +2,12 @@ import type {
   AdminPermission,
   AdminUserRole,
 } from "../shared/admin-permissions";
-import { mapAdminErrorMessage } from "./admin-error-mapper";
+import {
+  requireAdminAuthHeaders,
+  resolveAdminApiError,
+} from "./admin-store-helpers";
 import { AdminFeedbackTimer } from "./admin-feedback-timer";
 import {
-  AdminHttpError,
   createDefaultAdminFetcher,
   type AdminNetworkFetcher,
 } from "./admin-http-client";
@@ -15,8 +17,6 @@ import {
   ADMIN_USERS_LIMITS,
   ADMIN_UI_TEXT,
 } from "./constants";
-
-const HTTP_STATUS_UNAUTHORIZED = 401;
 
 export interface AdminAccountRecord {
   readonly id: number;
@@ -363,22 +363,16 @@ export class AdminUsersStore {
   }
 
   private requireAuthHeaders(): Record<string, string> | null {
-    const token = this.getToken();
-    if (!token) {
-      this.onUnauthorized?.();
-      return null;
-    }
-    return { Authorization: `Bearer ${token}` };
+    return requireAdminAuthHeaders(this.getToken, this.onUnauthorized);
   }
 
   private handleRequestError(error: unknown, fallbackMessage: string): string {
-    if (
-      error instanceof AdminHttpError &&
-      error.status === HTTP_STATUS_UNAUTHORIZED
-    ) {
-      this.onUnauthorized?.();
-    }
-    return mapAdminErrorMessage(error, fallbackMessage);
+    const resolved = resolveAdminApiError(
+      error,
+      fallbackMessage,
+      this.onUnauthorized,
+    );
+    return resolved.message ?? fallbackMessage;
   }
 
   private notify(): void {

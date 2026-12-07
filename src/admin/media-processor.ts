@@ -1,5 +1,9 @@
 import { PORTAL_COVER_DIMENSIONS } from "../shared/room-catalog";
-import { ADMIN_MEDIA_LIMITS } from "./constants";
+import {
+  ADMIN_MEDIA_LIMITS,
+  ADMIN_UI_TEXT,
+  formatMediaVideoTooLargeError,
+} from "./constants";
 import { relocateMp4MoovToStart } from "./mp4-faststart";
 
 export interface ScaledDimensions {
@@ -177,7 +181,7 @@ function defaultCreateCanvas(width: number, height: number): ProcessorCanvas {
         canvas.toBlob(
           (blob) => {
             if (!blob) {
-              reject(new Error("Hubo un error al procesar la imagen seleccionada."));
+              reject(new Error(ADMIN_UI_TEXT.MEDIA_ERROR_IMAGE_PROCESS));
               return;
             }
             resolve(blob);
@@ -203,11 +207,7 @@ function defaultDecodeImage(file: Blob): Promise<DecodedImageHandle> {
     };
     img.onerror = () => {
       URL.revokeObjectURL(objectUrl);
-      reject(
-        new Error(
-          "Hubo un error al abrir la imagen: es posible que el archivo esté dañado o no sea compatible.",
-        ),
-      );
+      reject(new Error(ADMIN_UI_TEXT.MEDIA_ERROR_IMAGE_OPEN));
     };
     img.src = objectUrl;
   });
@@ -229,10 +229,7 @@ function defaultExtractVideoFrame(
       reject(new Error(message));
     };
 
-    video.onerror = () =>
-      fail(
-        "Hubo un error al leer el video: el archivo parece estar dañado o no es compatible.",
-      );
+    video.onerror = () => fail(ADMIN_UI_TEXT.MEDIA_ERROR_VIDEO_READ);
 
     video.onloadedmetadata = () => {
       const requestedTime =
@@ -379,17 +376,13 @@ export class AdminMediaProcessor {
 
   private validateMp4File(file: Blob): void {
     if (file.type && file.type !== "video/mp4") {
-      throw new Error(
-        "Hubo un error con el formato: el video debe ser un archivo MP4.",
-      );
+      throw new Error(ADMIN_UI_TEXT.MEDIA_ERROR_VIDEO_FORMAT_MP4);
     }
     const maxMb = Math.round(
       ADMIN_MEDIA_LIMITS.MAX_VIDEO_BYTES / BYTES_PER_MIB,
     );
     if (file.size > ADMIN_MEDIA_LIMITS.MAX_VIDEO_BYTES) {
-      throw new Error(
-        `Hubo un error con el archivo: el video supera el peso máximo permitido (${maxMb} MB).`,
-      );
+      throw new Error(formatMediaVideoTooLargeError(maxMb));
     }
   }
 

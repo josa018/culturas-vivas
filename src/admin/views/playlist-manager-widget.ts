@@ -9,48 +9,22 @@ import type {
   AdminAudioPlaybackMode,
   AdminAudioState,
   AdminAudioStore,
-  AdminAudioTrackRecord,
 } from "../audio-store";
 import {
   createCounterField,
   createFormSectionGroup,
-  createInlineEditHeader,
   createInlineErrorBanner,
-  createItemActionMenu,
   createLabeledField,
   createListContextHeader,
   createListLoadingSkeleton,
   createListPaginationBar,
   createModernFileInput,
   createStatusBanners,
+  createStorageQuotaBar,
   createUploadProgressBar,
   paginateSlice,
 } from "./admin-form-helpers";
-
-const BYTES_PER_MIB = 1_048_576;
-const PERCENT_MAX = 100;
-const MS_PER_SECOND = 1000;
-const SECONDS_PER_MINUTE = 60;
-
-function formatMegabytes(bytes: number): number {
-  return Math.round(bytes / BYTES_PER_MIB);
-}
-
-function formatDuration(durationMs: number | null): string | null {
-  if (durationMs === null || !Number.isFinite(durationMs) || durationMs <= 0) {
-    return null;
-  }
-  const totalSeconds = Math.round(durationMs / MS_PER_SECOND);
-  const minutes = Math.floor(totalSeconds / SECONDS_PER_MINUTE);
-  const seconds = totalSeconds % SECONDS_PER_MINUTE;
-  return `${minutes}:${String(seconds).padStart(2, "0")}`;
-}
-
-function getFriendlyAudioFormatLabel(mimeType: string): string {
-  return mimeType.toLowerCase().includes("mp4")
-    ? ADMIN_UI_TEXT.AUDIO_FORMAT_M4A
-    : ADMIN_UI_TEXT.AUDIO_FORMAT_MP3;
-}
+import { createPlaylistTrackCard } from "./playlist-track-card";
 
 /**
  * Interactive /admin panel widget for managing, previewing, and downloading per-room music playlists.
@@ -58,8 +32,8 @@ function getFriendlyAudioFormatLabel(mimeType: string): string {
 export class PlaylistManagerWidget {
   private readonly store: AdminAudioStore;
   private container: HTMLElement | null = null;
-  private quotaLabelEl: HTMLElement | null = null;
-  private quotaFillEl: HTMLElement | null = null;
+  private updateQuotaFn: ((usedBytes: number, maxBytes: number) => void) | null =
+    null;
   private roomSelectEl: HTMLSelectElement | null = null;
   private modeSelectEl: HTMLSelectElement | null = null;
   private syncProgressFn: ((progress: UploadProgressState | null) => void) | null =
@@ -109,17 +83,9 @@ export class PlaylistManagerWidget {
 
     titleGroup.append(title, subtitle);
 
-    const quotaContainer = document.createElement("div");
-    quotaContainer.className = ADMIN_UI_CLASSES.MEDIA_QUOTA_BAR;
-    const quotaLabel = document.createElement("span");
-    quotaLabel.className = ADMIN_UI_CLASSES.MEDIA_QUOTA_LABEL;
-    const quotaTrack = document.createElement("div");
-    quotaTrack.className = "cv-admin-media-quota-track";
-    const quotaFill = document.createElement("div");
-    quotaFill.className = ADMIN_UI_CLASSES.MEDIA_QUOTA_FILL;
-    quotaTrack.appendChild(quotaFill);
-    quotaContainer.append(quotaLabel, quotaTrack);
-    header.append(titleGroup, quotaContainer);
+    const quotaBar = createStorageQuotaBar();
+    this.updateQuotaFn = quotaBar.update;
+    header.append(titleGroup, quotaBar.element);
 
     const { toastRegion, syncBanners } = createStatusBanners({
       onDismissError: () => this.store.clearFeedback(),
@@ -368,8 +334,6 @@ export class PlaylistManagerWidget {
     parent.appendChild(section);
 
     this.container = section;
-    this.quotaLabelEl = quotaLabel;
-    this.quotaFillEl = quotaFill;
     this.roomSelectEl = roomSelect;
     this.modeSelectEl = modeSelect;
     this.submitBtnEl = submitBtn;
@@ -381,24 +345,7 @@ export class PlaylistManagerWidget {
   }
 
   private renderState(state: AdminAudioState): void {
-    const usedMb = formatMegabytes(state.storageUsageBytes);
-    const maxMb = formatMegabytes(state.maxStorageBytes);
-    const percent =
-      state.maxStorageBytes > 0
-        ? Math.min(
-            PERCENT_MAX,
-            Math.round(
-              (state.storageUsageBytes / state.maxStorageBytes) * PERCENT_MAX,
-            ),
-          )
-        : 0;
-
-    if (this.quotaLabelEl) {
-      this.quotaLabelEl.textContent = `${usedMb} MB / ${maxMb} MB (${percent}%)`;
-    }
-    if (this.quotaFillEl) {
-      this.quotaFillEl.style.width = `${percent}%`;
-    }
+    this.updateQuotaFn?.(state.storageUsageBytes, state.maxStorageBytes);
 
     if (this.roomSelectEl) {
       this.roomSelectEl.value = state.selectedRoomId;
@@ -475,219 +422,53 @@ export class PlaylistManagerWidget {
     this.syncPaginationFn?.(page, totalPages);
 
     const cards = pageItems.map((track, idx) =>
-      this.buildTrackCard(
+      createPlaylistTrackCard({
         track,
-        startIndex + idx === 0,
-        startIndex + idx === sorted.length - 1,
-      ),
+        isFirst: startIndex + idx === 0,
+        isLast: startIndex + idx === sorted.length - 1,
+        isEditing: this.editingTrackId === track.id,
+        isConfirmingDelete: this.confirmingDeleteId === track.id,
+        onMoveUp: () => {
+          void this.store.moveTrack(track.id, "up");
+        },
+        onMoveDown: () => {
+          void this.store.moveTrack(track.id, "down");
+        },
+        onDownload: () => {
+          void this.store.requestDownload(track.id);
+        },
+        onToggleEdit: () => {
+          this.confirmingDeleteId = null;
+          this.editingTrackId = this.editingTrackId === track.id ? null : track.id;
+          this.renderTrackList(this.store.getState());
+        },
+        onRequestDelete: () => {
+          this.confirmingDeleteId = track.id;
+          this.renderTrackList(this.store.getState());
+        },
+        onConfirmDelete: () => {
+          this.confirmingDeleteId = null;
+          void this.store.deleteTrack(track.id);
+        },
+        onCancelDelete: () => {
+          this.confirmingDeleteId = null;
+          this.renderTrackList(this.store.getState());
+        },
+        onSaveEdit: (input) => this.store.updateTrackMetadata(input),
+        onCancelEdit: () => {
+          this.editingTrackId = null;
+          this.renderTrackList(this.store.getState());
+        },
+        onEditComplete: () => {
+          this.editingTrackId = null;
+          this.renderTrackList(this.store.getState());
+        },
+        onCleanup: (fn) => {
+          this.cardCleanupFns.push(fn);
+        },
+      }),
     );
     this.listEl.replaceChildren(...cards);
-  }
-
-  private buildTrackCard(
-    track: AdminAudioTrackRecord,
-    isFirst: boolean,
-    isLast: boolean,
-  ): HTMLElement {
-    const isEditing = this.editingTrackId === track.id;
-    const card = document.createElement("article");
-    card.className = isEditing
-      ? `${ADMIN_UI_CLASSES.MEDIA_ITEM_CARD} ${ADMIN_UI_CLASSES.AUDIO_TRACK_CARD} ${ADMIN_UI_CLASSES.MEDIA_ITEM_EDITING}`
-      : `${ADMIN_UI_CLASSES.MEDIA_ITEM_CARD} ${ADMIN_UI_CLASSES.AUDIO_TRACK_CARD}`;
-    card.setAttribute("data-track-id", track.id);
-
-    const preview = document.createElement("audio");
-    preview.controls = true;
-    preview.preload = "none";
-    preview.className = ADMIN_UI_CLASSES.AUDIO_PLAYER_PREVIEW;
-    preview.src = track.mediaUrl;
-
-    const info = document.createElement("div");
-    info.className = "cv-admin-media-item-info";
-
-    const titleEl = document.createElement("strong");
-    const durationLabel = formatDuration(track.durationMs);
-    titleEl.textContent = durationLabel
-      ? `${track.title} (${durationLabel})`
-      : track.title;
-
-    const mimeChip = document.createElement("span");
-    mimeChip.className = ADMIN_UI_CLASSES.MEDIA_FORMAT_CHIP;
-    mimeChip.textContent = getFriendlyAudioFormatLabel(track.mimeType);
-    info.append(titleEl, mimeChip);
-
-    const artistCredit = (track.artistCredit ?? "").trim();
-    if (artistCredit.length > 0) {
-      const creditEl = document.createElement("span");
-      creditEl.textContent = `${ADMIN_UI_TEXT.AUDIO_CREDIT_PREFIX}${artistCredit}`;
-      info.appendChild(creditEl);
-    }
-    const licenseNote = (track.licenseNote ?? "").trim();
-    if (licenseNote.length > 0) {
-      const licenseEl = document.createElement("span");
-      licenseEl.textContent = `${ADMIN_UI_TEXT.AUDIO_LICENSE_PREFIX}${licenseNote}`;
-      info.appendChild(licenseEl);
-    }
-
-    const actions = createItemActionMenu({
-      itemId: track.id,
-      isFirst,
-      isLast,
-      isConfirmingDelete: this.confirmingDeleteId === track.id,
-      actionAttr: "data-audio-action",
-      idAttr: "data-track-id",
-      onMoveUp: () => {
-        void this.store.moveTrack(track.id, "up");
-      },
-      onMoveDown: () => {
-        void this.store.moveTrack(track.id, "down");
-      },
-      onDownload: () => {
-        void this.store.requestDownload(track.id);
-      },
-      onEdit: () => {
-        this.confirmingDeleteId = null;
-        this.editingTrackId = this.editingTrackId === track.id ? null : track.id;
-        this.renderTrackList(this.store.getState());
-      },
-      deletePromptText: ADMIN_UI_TEXT.AUDIO_DELETE_CONFIRM_PROMPT,
-      onRequestDelete: () => {
-        this.confirmingDeleteId = track.id;
-        this.renderTrackList(this.store.getState());
-      },
-      onConfirmDelete: () => {
-        this.confirmingDeleteId = null;
-        void this.store.deleteTrack(track.id);
-      },
-      onCancelDelete: () => {
-        this.confirmingDeleteId = null;
-        this.renderTrackList(this.store.getState());
-      },
-      onCleanup: (fn) => {
-        this.cardCleanupFns.push(fn);
-      },
-    });
-    card.append(preview, info, actions);
-
-    if (this.editingTrackId === track.id) {
-      card.appendChild(this.buildInlineEditForm(track));
-    }
-
-    return card;
-  }
-
-  private buildInlineEditForm(track: AdminAudioTrackRecord): HTMLFormElement {
-    const form = document.createElement("form");
-    form.className = ADMIN_UI_CLASSES.MEDIA_EDIT_FORM;
-    form.noValidate = true;
-
-    const titleInput = document.createElement("input");
-    titleInput.type = "text";
-    titleInput.value = track.title;
-    titleInput.placeholder = ADMIN_UI_TEXT.AUDIO_TITLE_PLACEHOLDER;
-    titleInput.required = true;
-    titleInput.className = ADMIN_UI_CLASSES.INPUT_TEXT;
-    const titleField = createCounterField({
-      id: `cv-audio-edit-title-${track.id}`,
-      labelText: ADMIN_UI_TEXT.AUDIO_TITLE_LABEL,
-      input: titleInput,
-      counterAttrName: "data-audio-counter",
-      counterAttrValue: "edit-title",
-      maxLength: ADMIN_AUDIO_LIMITS.MAX_TITLE_LENGTH,
-    });
-
-    const creditInput = document.createElement("input");
-    creditInput.type = "text";
-    creditInput.value = track.artistCredit ?? "";
-    creditInput.placeholder = ADMIN_UI_TEXT.AUDIO_CREDIT_PLACEHOLDER;
-    creditInput.className = ADMIN_UI_CLASSES.INPUT_TEXT;
-    const creditField = createCounterField({
-      id: `cv-audio-edit-credit-${track.id}`,
-      labelText: ADMIN_UI_TEXT.AUDIO_CREDIT_LABEL,
-      input: creditInput,
-      counterAttrName: "data-audio-counter",
-      counterAttrValue: "edit-artistCredit",
-      maxLength: ADMIN_AUDIO_LIMITS.MAX_CREDIT_LENGTH,
-    });
-
-    const licenseInput = document.createElement("input");
-    licenseInput.type = "text";
-    licenseInput.value = track.licenseNote ?? "";
-    licenseInput.placeholder = ADMIN_UI_TEXT.AUDIO_LICENSE_PLACEHOLDER;
-    licenseInput.className = ADMIN_UI_CLASSES.INPUT_TEXT;
-    const licenseField = createCounterField({
-      id: `cv-audio-edit-license-${track.id}`,
-      labelText: ADMIN_UI_TEXT.AUDIO_LICENSE_LABEL,
-      input: licenseInput,
-      counterAttrName: "data-audio-counter",
-      counterAttrValue: "edit-licenseNote",
-      maxLength: ADMIN_AUDIO_LIMITS.MAX_LICENSE_LENGTH,
-      fullWidth: true,
-    });
-
-    const editInlineError = createInlineErrorBanner();
-    titleInput.addEventListener("input", () => editInlineError.setError(null));
-
-    const editActions = document.createElement("div");
-    editActions.className = `${ADMIN_UI_CLASSES.MEDIA_ITEM_ACTIONS} ${ADMIN_UI_CLASSES.MEDIA_FORM_FULL}`;
-
-    const saveBtn = document.createElement("button");
-    saveBtn.type = "submit";
-    saveBtn.className = "cv-btn cv-btn--primary cv-admin-btn-inline";
-    saveBtn.textContent = ADMIN_UI_TEXT.MEDIA_SAVE_BTN;
-
-    const cancelBtn = document.createElement("button");
-    cancelBtn.type = "button";
-    cancelBtn.className = ADMIN_UI_CLASSES.BUTTON_INLINE;
-    cancelBtn.textContent = ADMIN_UI_TEXT.MEDIA_CANCEL_BTN;
-    cancelBtn.addEventListener("click", () => {
-      this.editingTrackId = null;
-      this.renderTrackList(this.store.getState());
-    });
-
-    editActions.append(cancelBtn, saveBtn);
-
-    form.append(
-      createInlineEditHeader(ADMIN_UI_TEXT.AUDIO_EDIT_FORM_HEADING),
-      titleField.wrapper,
-      creditField.wrapper,
-      licenseField.wrapper,
-      editInlineError.element,
-      editActions,
-    );
-
-    form.addEventListener("keydown", (event) => {
-      if (event.key === "Escape") {
-        this.editingTrackId = null;
-        this.renderTrackList(this.store.getState());
-      }
-    });
-
-    form.addEventListener("submit", (event) => {
-      event.preventDefault();
-      if (!titleInput.value.trim()) {
-        editInlineError.setError(ADMIN_UI_TEXT.AUDIO_MISSING_TITLE_ERROR);
-        return;
-      }
-      editInlineError.setError(null);
-      saveBtn.disabled = true;
-      void this.store
-        .updateTrackMetadata({
-          id: track.id,
-          title: titleInput.value,
-          artistCredit: creditInput.value,
-          licenseNote: licenseInput.value,
-        })
-        .then((ok) => {
-          saveBtn.disabled = false;
-          if (ok) {
-            this.editingTrackId = null;
-            this.renderTrackList(this.store.getState());
-          }
-        });
-    });
-
-    return form;
   }
 
   public unmount(): void {
@@ -700,8 +481,7 @@ export class PlaylistManagerWidget {
       this.container.remove();
       this.container = null;
     }
-    this.quotaLabelEl = null;
-    this.quotaFillEl = null;
+    this.updateQuotaFn = null;
     this.roomSelectEl = null;
     this.modeSelectEl = null;
     this.syncProgressFn = null;
