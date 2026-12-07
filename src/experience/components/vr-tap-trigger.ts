@@ -184,7 +184,8 @@ function resolveSceneEl(
       ? (document.querySelector("a-scene") as
           | VrTapTriggerEntity["sceneEl"]
           | null)
-      : null)
+      : null) ??
+    null
   );
 }
 

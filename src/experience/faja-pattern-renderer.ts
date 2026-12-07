@@ -1,5 +1,4 @@
 import {
-  RENDERER_QUALITY_TOKENS,
   VR_HUD_COLORS,
   type PerformanceMode,
 } from "./constants";

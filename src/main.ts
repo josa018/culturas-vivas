@@ -146,7 +146,9 @@ function neutralizeSceneWakeLock(): void {
 
 function bootstrap(): void {
   neutralizeSceneWakeLock();
-  void registerPwaServiceWorker();
+  if (import.meta.env.PROD) {
+    void registerPwaServiceWorker();
+  }
   const root = document.getElementById("app");
   if (!root) {
     throw new Error(

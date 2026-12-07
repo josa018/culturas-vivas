@@ -4,10 +4,7 @@ import {
   renderCanvasTextBlock,
   type CanvasContext2DLike,
 } from "../canvas-text-renderer";
-import {
-  CANVAS_TEXT_DEFAULTS,
-  RENDERER_QUALITY_TOKENS,
-} from "../constants";
+import { CANVAS_TEXT_DEFAULTS } from "../constants";
 import {
   getSharedPerformancePreferencesStore,
   type PerformancePreferencesStore,

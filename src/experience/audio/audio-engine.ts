@@ -10,7 +10,6 @@ import {
   type AmbiencePlayerPort,
   type AudioBusTarget,
   type AudioContextLike,
-  type DynamicsCompressorNodeLike,
   type GainNodeLike,
   type MusicPlayerPort,
 } from "./audio-types";
@@ -60,9 +59,7 @@ export class AudioEngine {
   private context: AudioContextLike | null = null;
   private musicGain: GainNodeLike | null = null;
   private sfxGain: GainNodeLike | null = null;
-  private ambientMasterGain: GainNodeLike | null = null;
   private mediaGain: GainNodeLike | null = null;
-  private compressor: DynamicsCompressorNodeLike | null = null;
 
   private unlocked = false;
   private experienceActive = false;
@@ -350,9 +347,7 @@ export class AudioEngine {
     this.context = ctx;
     this.musicGain = musicGain;
     this.sfxGain = sfxGain;
-    this.ambientMasterGain = ambientMasterGain;
     this.mediaGain = mediaGain;
-    this.compressor = compressor;
 
     this.ensureMusicBusConnected();
     this.syncBuses();

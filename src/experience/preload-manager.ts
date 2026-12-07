@@ -40,7 +40,9 @@ export function getCriticalRoomAssets(
       continue;
     }
     const coverUrl =
-      coverItem.posterUrl && coverItem.posterUrl.trim().length > 0
+      "posterUrl" in coverItem &&
+      coverItem.posterUrl &&
+      coverItem.posterUrl.trim().length > 0
         ? coverItem.posterUrl.trim()
         : !isVideoMediaType(coverItem.mediaType)
           ? coverItem.mediaUrl.trim()

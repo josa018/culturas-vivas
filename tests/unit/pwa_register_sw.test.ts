@@ -52,7 +52,8 @@ describe("PWA shell metadata & ServiceWorkerRegistrar", () => {
         path.resolve(rootDir, "public/assets/icons/pwa/apple-touch-icon.png"),
       ),
     ).toBe(true);
-    expect(fs.existsSync(path.resolve(rootDir, "public/sw.js"))).toBe(true);
+    expect(fs.existsSync(path.resolve(rootDir, "src/pwa/sw.ts"))).toBe(true);
+    expect(fs.existsSync(path.resolve(rootDir, "public/sw.js"))).toBe(false);
 
     const indexHtml = fs.readFileSync(
       path.resolve(rootDir, "index.html"),

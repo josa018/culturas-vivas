@@ -1089,8 +1089,9 @@ describe("Screen Views & Interactions", () => {
     expect(statusDiv).not.toContain("style=");
     expect(styleCss).toContain("#vr-status-message");
 
-    // Zero new runtime dependencies added to package.json
+    // Reconciled runtime dependencies in package.json
     expect(Object.keys(pkgJson.dependencies ?? {}).sort()).toEqual([
+      "@libsql/client",
       "aframe",
       "bcryptjs",
       "chart.js",

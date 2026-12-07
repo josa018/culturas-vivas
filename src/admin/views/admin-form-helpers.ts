@@ -298,7 +298,7 @@ export function createFieldHelpPopover(
   btn.addEventListener("click", (event) => {
     event.preventDefault();
     event.stopPropagation();
-    setOpen(popover.hidden);
+    setOpen(Boolean(popover.hidden));
   });
 
   wrapper.addEventListener("keydown", (event) => {
@@ -693,56 +693,6 @@ function formatFileSizeLabel(bytes: number): string {
     return ` (${(bytes / BYTES_PER_MIB).toFixed(1)} MB)`;
   }
   return ` (${Math.max(1, Math.round(bytes / BYTES_PER_KIB))} KB)`;
-}
-
-export interface CompactActionFileButtonOptions {
-  readonly id: string;
-  readonly accept: string;
-  readonly buttonLabel: string;
-  readonly dataAttrName: string;
-  readonly dataAttrValue: string;
-  readonly disabled?: boolean;
-  readonly onSelect: (file: File) => void;
-}
-
-export function createCompactActionFileButton(
-  options: CompactActionFileButtonOptions,
-): { wrapper: HTMLElement; input: HTMLInputElement; button: HTMLButtonElement } {
-  const wrapper = document.createElement("div");
-  wrapper.className = ADMIN_UI_CLASSES.ACTION_MENU_WRAPPER;
-
-  const input = document.createElement("input");
-  input.type = "file";
-  input.id = options.id;
-  input.accept = options.accept;
-  input.className = ADMIN_UI_CLASSES.FILE_PICKER_INPUT;
-  input.disabled = Boolean(options.disabled);
-  input.setAttribute(options.dataAttrName, options.dataAttrValue);
-
-  const button = document.createElement("button");
-  button.type = "button";
-  button.className = `${ADMIN_UI_CLASSES.FILE_PICKER_BTN} ${ADMIN_UI_CLASSES.PORTAL_COVER_ACTION_BTN}`;
-  button.disabled = Boolean(options.disabled);
-  const labelSpan = document.createElement("span");
-  labelSpan.textContent = options.buttonLabel;
-  button.append(createUploadIconSvg(), labelSpan);
-
-  button.addEventListener("click", (event) => {
-    event.preventDefault();
-    input.click();
-  });
-
-  input.addEventListener("change", () => {
-    const file = input.files?.[0];
-    if (!file) {
-      return;
-    }
-    options.onSelect(file);
-    input.value = "";
-  });
-
-  wrapper.append(input, button);
-  return { wrapper, input, button };
 }
 
 export function createModernFileInput(options: ModernFileInputOptions): {
