@@ -4440,3 +4440,58 @@ a-scene canvas.a-canvas {
     width: auto;
   }
 }
+
+/* Offline Library Preparation Panel (2D Ajustes modal) */
+.cv-offline-prep {
+  margin-top: 14px;
+  padding-top: 14px;
+  border-top: 1px solid rgba(255, 255, 255, 0.14);
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.cv-offline-prep__title {
+  margin: 0;
+  font-size: 0.95rem;
+  font-weight: 600;
+  color: var(--md-sys-color-on-surface, #f8fafc);
+}
+
+.cv-offline-prep__desc {
+  margin: 0;
+  font-size: 0.82rem;
+  line-height: 1.4;
+  color: rgba(248, 250, 252, 0.78);
+}
+
+.cv-offline-prep__progress-track {
+  width: 100%;
+  height: 6px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.14);
+  overflow: hidden;
+}
+
+.cv-offline-prep__progress-bar {
+  width: 0%;
+  height: 100%;
+  background: var(--md-sys-color-primary, #f59e0b);
+  transition: width 180ms ease;
+}
+
+.cv-offline-prep__status {
+  margin: 0;
+  font-size: 0.8rem;
+  color: rgba(248, 250, 252, 0.9);
+}
+
+.cv-offline-prep__actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.cv-offline-prep__actions button[hidden] {
+  display: none;
+}

@@ -2,10 +2,130 @@ import fs from "node:fs";
 import type { IncomingMessage, ServerResponse } from "node:http";
 import path from "node:path";
 import dotenv from "dotenv";
-import { defineConfig, type Plugin } from "vite";
+import { build, defineConfig, type Plugin } from "vite";
 
 const API_PREFIX = "/api/";
 const MAX_BODY_BYTES = 64 * 1024;
+const PWA_BUILD_TOKENS = {
+  ROOT_PATH: "/",
+  INDEX_HTML_PATH: "/index.html",
+  PRECACHE_MANIFEST_FILENAME: "precache-manifest.json",
+  SERVICE_WORKER_SOURCE: "src/pwa/sw.ts",
+  SERVICE_WORKER_FILENAME: "sw.js",
+  SERVICE_WORKER_IIFE_NAME: "CulturasVivasSw",
+  EXCLUDED_PRECACHE_PATHS: new Set<string>([
+    "/sw.js",
+    "/precache-manifest.json",
+  ]),
+} as const;
+
+function normalizePublicUrlPath(rawPath: string): string {
+  const forwardSlashes = rawPath.replace(/\\/g, "/").replace(/^\/+/, "");
+  return `/${forwardSlashes}`;
+}
+
+export function buildPrecacheAssetList(
+  bundleFiles: readonly string[],
+  publicFiles: readonly string[],
+): string[] {
+  const unique = new Set<string>([
+    PWA_BUILD_TOKENS.ROOT_PATH,
+    PWA_BUILD_TOKENS.INDEX_HTML_PATH,
+  ]);
+
+  for (const file of [...bundleFiles, ...publicFiles]) {
+    const trimmed = file.trim();
+    if (!trimmed) {
+      continue;
+    }
+    const normalized = normalizePublicUrlPath(trimmed);
+    if (PWA_BUILD_TOKENS.EXCLUDED_PRECACHE_PATHS.has(normalized)) {
+      continue;
+    }
+    if (normalized.endsWith(".map")) {
+      continue;
+    }
+    unique.add(normalized);
+  }
+
+  return Array.from(unique);
+}
+
+function listFilesRecursively(baseDir: string, currentDir = baseDir): string[] {
+  if (!fs.existsSync(currentDir)) {
+    return [];
+  }
+  const results: string[] = [];
+  for (const entry of fs.readdirSync(currentDir, { withFileTypes: true })) {
+    const fullPath = path.join(currentDir, entry.name);
+    if (entry.isDirectory()) {
+      results.push(...listFilesRecursively(baseDir, fullPath));
+    } else if (entry.isFile()) {
+      results.push(path.relative(baseDir, fullPath));
+    }
+  }
+  return results;
+}
+
+function pwaBuildPlugin(): Plugin {
+  let rootDir = process.cwd();
+  let outDir = path.resolve(rootDir, "dist");
+  let publicDir = path.resolve(rootDir, "public");
+  let isBuildCommand = false;
+
+  return {
+    name: "culturas-vivas-pwa-build",
+    configResolved(config) {
+      rootDir = config.root;
+      outDir = path.resolve(config.root, config.build.outDir);
+      publicDir = config.publicDir
+        ? path.resolve(config.root, config.publicDir)
+        : path.resolve(config.root, "public");
+      isBuildCommand = config.command === "build";
+    },
+    async closeBundle() {
+      if (!isBuildCommand) {
+        return;
+      }
+
+      const distFiles = listFilesRecursively(outDir);
+      const publicFiles = listFilesRecursively(publicDir);
+      const assets = buildPrecacheAssetList(distFiles, publicFiles);
+
+      const manifestPath = path.join(
+        outDir,
+        PWA_BUILD_TOKENS.PRECACHE_MANIFEST_FILENAME,
+      );
+      fs.writeFileSync(
+        manifestPath,
+        `${JSON.stringify({ assets }, null, 2)}\n`,
+        "utf8",
+      );
+
+      await build({
+        configFile: false,
+        root: rootDir,
+        publicDir: false,
+        logLevel: "silent",
+        build: {
+          outDir,
+          emptyOutDir: false,
+          sourcemap: false,
+          minify: true,
+          lib: {
+            entry: path.resolve(
+              rootDir,
+              PWA_BUILD_TOKENS.SERVICE_WORKER_SOURCE,
+            ),
+            formats: ["iife"],
+            name: PWA_BUILD_TOKENS.SERVICE_WORKER_IIFE_NAME,
+            fileName: () => PWA_BUILD_TOKENS.SERVICE_WORKER_FILENAME,
+          },
+        },
+      });
+    },
+  };
+}
 
 function loadLocalEnv(): void {
   dotenv.config({ path: ".env.local", quiet: true });
@@ -160,5 +280,5 @@ function localApiServerlessPlugin(): Plugin {
 }
 
 export default defineConfig({
-  plugins: [localApiServerlessPlugin()],
+  plugins: [localApiServerlessPlugin(), pwaBuildPlugin()],
 });

@@ -23,6 +23,7 @@ import {
   type SceneWakeLockHost,
 } from "./experience/screen-wakelock-adapter";
 import { registerPwaServiceWorker } from "./pwa/register-sw";
+import { SurveySubmissionService } from "./survey/survey-submission-service";
 
 // Defensive runtime guard for A-Frame look-controls on mobile devices
 if (
@@ -167,6 +168,12 @@ function bootstrap(): void {
     (
       window as unknown as { __CV_SESSION__?: VisitorSessionManager }
     ).__CV_SESSION__ = sessionManager;
+
+    const surveySubmissionService = new SurveySubmissionService();
+    void surveySubmissionService.flushPending();
+    window.addEventListener("online", () => {
+      void surveySubmissionService.flushPending();
+    });
   }
 }
 

@@ -5,7 +5,11 @@ import {
   type SessionNetworkFetcher,
   type SessionStorageAdapter,
 } from "../session/visitor-session-manager";
-import { SURVEY_CONSTANTS } from "./constants";
+import {
+  SURVEY_CONSTANTS,
+  SURVEY_OFFLINE_QUEUE_TOKENS,
+} from "./constants";
+import { SurveyOfflineQueue } from "./survey-offline-queue";
 
 export interface SurveySubmissionInput {
   readonly rating: number;
@@ -14,6 +18,7 @@ export interface SurveySubmissionInput {
 
 export type SurveySubmissionStatus =
   | "submitted"
+  | "queued_offline"
   | "skipped_no_session"
   | "failed";
 
@@ -49,13 +54,17 @@ function extractHttpStatus(error: unknown): number | undefined {
 export class SurveySubmissionService {
   private readonly storage: SessionStorageAdapter;
   private readonly fetcher: SessionNetworkFetcher;
+  private readonly offlineQueue?: SurveyOfflineQueue;
 
   constructor(
     storage: SessionStorageAdapter = createBrowserStorageAdapter(),
     fetcher: SessionNetworkFetcher = createDefaultFetcher(),
+    offlineQueue?: SurveyOfflineQueue,
   ) {
     this.storage = storage;
     this.fetcher = fetcher;
+    this.offlineQueue =
+      arguments.length === 0 ? new SurveyOfflineQueue() : offlineQueue;
   }
 
   public async submit(
@@ -107,10 +116,40 @@ export class SurveySubmissionService {
         httpStatus: SURVEY_CONSTANTS.HTTP_STATUS.CREATED,
       };
     } catch (error) {
+      const httpStatus = extractHttpStatus(error);
+      if (httpStatus === undefined && this.offlineQueue) {
+        this.offlineQueue.enqueue(payload);
+        return {
+          status: "queued_offline",
+        };
+      }
       return {
         status: "failed",
-        httpStatus: extractHttpStatus(error),
+        httpStatus,
       };
+    }
+  }
+
+  public async flushPending(): Promise<void> {
+    if (!this.offlineQueue) {
+      return;
+    }
+    const pending = this.offlineQueue.list();
+    for (const entry of pending) {
+      try {
+        await this.fetcher.post(SURVEY_CONSTANTS.ENDPOINTS.SUBMIT, entry);
+        this.offlineQueue.removeBySessionId(entry.sessionId);
+      } catch (error) {
+        const httpStatus = extractHttpStatus(error);
+        if (
+          httpStatus !== undefined &&
+          SURVEY_OFFLINE_QUEUE_TOKENS.TERMINAL_HTTP_STATUSES.includes(
+            httpStatus,
+          )
+        ) {
+          this.offlineQueue.removeBySessionId(entry.sessionId);
+        }
+      }
     }
   }
 }

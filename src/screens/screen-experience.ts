@@ -39,6 +39,12 @@ import {
   IosOrientationSync,
   type MagicWindowControlsLike,
 } from "../experience/ios-orientation-sync";
+import { getSharedOfflineMediaSyncController } from "../pwa/offline-media-sync";
+import {
+  createOfflinePrepPanel,
+  type OfflinePrepControllerPort,
+  type OfflinePrepPanelHandle,
+} from "../pwa/offline-prep-widget";
 import { isMobileUserAgent } from "../experience/renderer-quality";
 import {
   detectVrPresentationMode,
@@ -200,6 +206,8 @@ export class ExperienceScreenView implements ScreenView {
   private readonly vrPresentationResolver?: VrPresentationResolverFn;
   private readonly cardboardStereoSession: CardboardStereoSession;
   private iosOrientationSync: IosOrientationSync | null = null;
+  private readonly offlineMediaSyncController: OfflinePrepControllerPort;
+  private offlinePrepPanelHandle: OfflinePrepPanelHandle | null = null;
   private lastSyncedViewportSize: { width: number; height: number } | null = null;
   private perfTransitionEpoch = 0;
 
@@ -218,6 +226,7 @@ export class ExperienceScreenView implements ScreenView {
     vrPresentationResolver?: VrPresentationResolverFn,
     cardboardStereoSession?: CardboardStereoSession,
     iosOrientationSync?: IosOrientationSync,
+    offlineMediaSyncController?: OfflinePrepControllerPort,
   ) {
     this.dispatch = dispatch;
     this.viewMode = viewMode;
@@ -239,6 +248,8 @@ export class ExperienceScreenView implements ScreenView {
     this.cardboardStereoSession =
       cardboardStereoSession ?? new CardboardStereoSession();
     this.iosOrientationSync = iosOrientationSync ?? null;
+    this.offlineMediaSyncController =
+      offlineMediaSyncController ?? getSharedOfflineMediaSyncController();
   }
 
   public getTransitionStateMachine(): RoomTransitionStateMachine {
@@ -1449,12 +1460,18 @@ export class ExperienceScreenView implements ScreenView {
       },
     });
 
+    const offlinePrepPanel = createOfflinePrepPanel(
+      this.offlineMediaSyncController,
+    );
+    this.offlinePrepPanelHandle = offlinePrepPanel;
+
     card.append(
       header,
       masterBtn,
       musicGroup.groupEl,
       effectsGroup.groupEl,
       perfRow.rowEl,
+      offlinePrepPanel.panelEl,
     );
     backdrop.appendChild(card);
 
@@ -1725,6 +1742,8 @@ export class ExperienceScreenView implements ScreenView {
     this.unsubscribeAudioPrefs = null;
     this.unsubscribePerfPrefs?.();
     this.unsubscribePerfPrefs = null;
+    this.offlinePrepPanelHandle?.dispose();
+    this.offlinePrepPanelHandle = null;
     this.settingsBtnEl = null;
     this.settingsModalEl = null;
     this.perfConfirmModalEl = null;

@@ -113,6 +113,13 @@ export const UI_CLASSES = {
   MOTION_ALERT_BOX: "cv-motion-alert",
   MOTION_ALERT_TEXT: "cv-motion-alert__text",
   MOTION_ALERT_ACTION: "cv-motion-alert__action",
+  OFFLINE_PREP_PANEL: "cv-offline-prep",
+  OFFLINE_PREP_TITLE: "cv-offline-prep__title",
+  OFFLINE_PREP_DESC: "cv-offline-prep__desc",
+  OFFLINE_PREP_STATUS: "cv-offline-prep__status",
+  OFFLINE_PREP_PROGRESS_TRACK: "cv-offline-prep__progress-track",
+  OFFLINE_PREP_PROGRESS_BAR: "cv-offline-prep__progress-bar",
+  OFFLINE_PREP_ACTIONS: "cv-offline-prep__actions",
   SURVEY_RATING_LABEL: "cv-survey-rating-label",
   SURVEY_FORM_BODY: "cv-survey-form-body",
   SURVEY_THANK_YOU: "cv-survey-thank-you",
@@ -295,6 +302,19 @@ export const UI_TEXT = {
   EXPERIENCE_SOUND_PERCENT_SUFFIX: "%",
   SETTINGS_VOLUME_DECREASE: "−",
   SETTINGS_VOLUME_INCREASE: "+",
+  SETTINGS_OFFLINE_TITLE: "Modo sin conexión (Biblioteca)",
+  SETTINGS_OFFLINE_DESC:
+    "Descarga las fotos, audios y videos de todas las salas en este dispositivo para usar el museo sin internet.",
+  SETTINGS_OFFLINE_BTN_PREPARE: "Preparar para uso sin conexión",
+  SETTINGS_OFFLINE_BTN_CANCEL: "Cancelar",
+  SETTINGS_OFFLINE_BTN_CLEAR: "Limpiar caché",
+  SETTINGS_OFFLINE_STATUS_IDLE: "Sin contenido multimedia descargado.",
+  SETTINGS_OFFLINE_STATUS_SYNCING_PREFIX: "Descargando multimedia:",
+  SETTINGS_OFFLINE_STATUS_READY: "Dispositivo listo para uso sin conexión.",
+  SETTINGS_OFFLINE_STATUS_CANCELLED: "Descarga cancelada.",
+  SETTINGS_OFFLINE_STATUS_ERROR: "No se pudo completar la descarga.",
+  SETTINGS_OFFLINE_STATUS_QUOTA:
+    "Espacio insuficiente en el dispositivo para guardar todo el contenido.",
 
   EXIT_MODAL_TITLE: "¿Deseas salir?",
   EXIT_MODAL_SUBTITLE:
