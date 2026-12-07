@@ -292,13 +292,13 @@ describe("Admin Audio API (/api/admin/audio)", () => {
       licenseNote: "CC BY 4.0",
     });
 
-    // Delete t1 invokes R2 deleteObject before removing DB row
+    // Delete t1 removes DB row first before best-effort R2 deleteObject cleanup
     const callOrder: string[] = [];
     deleteSpy.mockImplementationOnce(async () => {
       const check = await db.execute({
         sql: "SELECT id FROM room_audio_tracks WHERE id = 't1'",
       });
-      expect(check.rows.length).toBe(1);
+      expect(check.rows.length).toBe(0);
       callOrder.push("r2-delete");
     });
 

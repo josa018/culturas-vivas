@@ -7,10 +7,15 @@ import {
 } from "../../api/_media-validation";
 import {
   R2StorageProvider,
+  buildSafeDownloadFilename,
   resolvePublicMediaUrl,
 } from "../../api/_storage";
 import { ExhibitMediaType } from "../../src/experience/constants";
-import { RoomId, StandId } from "../../src/shared/room-catalog";
+import {
+  RoomId,
+  StandId,
+  isSafePortalCoverObjectKey,
+} from "../../src/shared/room-catalog";
 
 describe("api/_storage & api/_media-validation", () => {
   it("resolves relative media keys consistently across trailing slashes and custom base paths", () => {
@@ -87,6 +92,7 @@ describe("api/_storage & api/_media-validation", () => {
     expect(fetchSpy).toHaveBeenCalledTimes(3);
     const firstCallInit = fetchSpy.mock.calls[0]?.[1];
     expect(firstCallInit?.method).toBe("DELETE");
+    expect(firstCallInit?.signal).toBeInstanceOf(AbortSignal);
   });
 
   it("validates room/stand membership, MIME types, and file size caps accurately", () => {
@@ -233,5 +239,19 @@ describe("api/_storage & api/_media-validation", () => {
     if (!badPosterPresign.ok) {
       expect(badPosterPresign.status).toBe(400);
     }
+  });
+
+  it("uses English fallback download filenames and rejects malformed portal cover object keys", () => {
+    expect(buildSafeDownloadFilename("!!!", "mp3")).toBe("file.mp3");
+    expect(buildSafeDownloadFilename("!!!", "mp3", "track")).toBe("track.mp3");
+    expect(
+      isSafePortalCoverObjectKey("portals/wixarika/", RoomId.WIXARIKA),
+    ).toBe(false);
+    expect(
+      isSafePortalCoverObjectKey("portals/wixarika/a?b=1", RoomId.WIXARIKA),
+    ).toBe(false);
+    expect(
+      isSafePortalCoverObjectKey("portals/wixarika/cover.webp", RoomId.WIXARIKA),
+    ).toBe(true);
   });
 });

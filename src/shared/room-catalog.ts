@@ -362,10 +362,19 @@ export function isSafePortalCoverObjectKey(
   key: string,
   roomId: RoomId,
 ): boolean {
-  if (key.includes("..") || key.startsWith("/")) {
+  if (
+    key.includes("..") ||
+    key.startsWith("/") ||
+    /[\\?#\u0000-\u001f\u007f]/.test(key)
+  ) {
     return false;
   }
-  return key.startsWith(buildPortalCoverKeyPrefix(roomId));
+  const prefix = buildPortalCoverKeyPrefix(roomId);
+  if (!key.startsWith(prefix)) {
+    return false;
+  }
+  const suffix = key.slice(prefix.length);
+  return suffix.length > 0 && !suffix.endsWith("/") && !suffix.startsWith("/");
 }
 
 export type StandPresentationMode = "CAROUSEL" | "STATIC_SINGLE";

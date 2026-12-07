@@ -1,3 +1,4 @@
+import { API_HTTP_STATUS } from "./_http.js";
 import { MEDIA_STORAGE_LIMITS } from "./_media-validation.js";
 import {
   normalizeObjectKey,
@@ -5,6 +6,15 @@ import {
   signAwsV4PresignedDownloadUrl,
   signAwsV4PresignedUrl,
 } from "./_r2-signer.js";
+
+export const STORAGE_DEFAULTS = {
+  DEFAULT_DRIVER: "r2",
+  FALLBACK_FILE_BASE: "file",
+  FALLBACK_TRACK_BASE: "track",
+  FALLBACK_EXTENSION: "bin",
+  MAX_FILENAME_BASE_LENGTH: 64,
+  DELETE_TIMEOUT_MS: 10_000,
+} as const;
 
 export interface PresignedUploadTarget {
   readonly key: string;
@@ -59,7 +69,7 @@ export interface R2StorageProviderConfig {
 export function buildSafeDownloadFilename(
   title: string,
   extension: string,
-  fallbackBase: string = "archivo",
+  fallbackBase: string = STORAGE_DEFAULTS.FALLBACK_FILE_BASE,
 ): string {
   const normalizedBase = title
     .normalize("NFD")
@@ -67,8 +77,10 @@ export function buildSafeDownloadFilename(
     .toLowerCase()
     .replace(/[^a-z0-9]+/g, "-")
     .replace(/^-+|-+$/g, "")
-    .slice(0, 64);
-  const cleanExt = extension.replace(/^\.+/, "").toLowerCase() || "bin";
+    .slice(0, STORAGE_DEFAULTS.MAX_FILENAME_BASE_LENGTH);
+  const cleanExt =
+    extension.replace(/^\.+/, "").toLowerCase() ||
+    STORAGE_DEFAULTS.FALLBACK_EXTENSION;
   return `${normalizedBase || fallbackBase}.${cleanExt}`;
 }
 
@@ -134,7 +146,7 @@ export class R2StorageProvider implements MediaStorageProvider {
   }
 
   public getProviderId(): string {
-    return "r2";
+    return STORAGE_DEFAULTS.DEFAULT_DRIVER;
   }
 
   public async createPresignedUpload(
@@ -204,9 +216,10 @@ export class R2StorageProvider implements MediaStorageProvider {
     const response = await this.fetchImpl(signed.url, {
       method: "DELETE",
       headers: signed.headers,
+      signal: AbortSignal.timeout(STORAGE_DEFAULTS.DELETE_TIMEOUT_MS),
     });
 
-    if (response.status === 404 || response.ok) {
+    if (response.status === API_HTTP_STATUS.NOT_FOUND || response.ok) {
       return;
     }
 
@@ -230,8 +243,12 @@ function readRequiredEnv(
 export function createMediaStorageProviderFromEnv(
   env: Record<string, string | undefined> = process.env,
 ): MediaStorageProvider {
-  const driver = (env.MEDIA_STORAGE_DRIVER ?? "r2").trim().toLowerCase();
-  if (driver !== "r2") {
+  const driver = (
+    env.MEDIA_STORAGE_DRIVER ?? STORAGE_DEFAULTS.DEFAULT_DRIVER
+  )
+    .trim()
+    .toLowerCase();
+  if (driver !== STORAGE_DEFAULTS.DEFAULT_DRIVER) {
     throw new Error(
       `Unsupported MEDIA_STORAGE_DRIVER '${driver}'. Expected 'r2'.`,
     );

@@ -14,30 +14,36 @@ import { getDb } from "../_db.js";
 import {
   API_HTTP_STATUS,
   extractQueryParam,
+  isUniqueConstraintError,
+  logApiError,
   parseJsonObjectBody,
+  setNoStoreHeader,
   type ServerlessRequest,
   type ServerlessResponse,
 } from "../_http.js";
+import { fetchCombinedStorageUsageBytes } from "../_media-catalog.js";
 import {
   MEDIA_STORAGE_LIMITS,
   validateQuotaCapacity,
 } from "../_media-validation.js";
 import {
-  AUDIO_MIME_TO_EXTENSION,
-  fetchCombinedStorageUsageBytes,
   fetchRoomAudioTracks,
   fetchRoomPlaybackMode,
   serializeAudioTrackRow,
+  type AudioTrackRow,
+} from "../_audio-catalog.js";
+import {
+  AUDIO_MIME_TO_EXTENSION,
   validateAudioPlaybackModeUpdate,
   validateAudioReorderPatch,
   validateAudioTrackCreate,
   validateAudioTrackMetadataPatch,
-  type AudioTrackRow,
 } from "../_audio-validation.js";
 import {
   buildSafeDownloadFilename,
   createMediaStorageProviderFromEnv,
   resolveDownloadTargetPayload,
+  STORAGE_DEFAULTS,
   type MediaStorageProvider,
 } from "../_storage.js";
 import { isValidRoomId } from "../../src/shared/room-catalog.js";
@@ -54,7 +60,6 @@ export interface AdminAudioHandlerDeps {
 }
 
 const MAX_TRACK_ID_LENGTH = 64;
-const ADMIN_AUDIO_CACHE_HEADER = "no-store";
 
 function resolveTrackId(
   rawId: unknown,
@@ -122,7 +127,7 @@ export function createAdminAudioHandler(deps: AdminAudioHandlerDeps = {}) {
       const filename = buildSafeDownloadFilename(
         String(row.title ?? ""),
         ext,
-        "pista",
+        STORAGE_DEFAULTS.FALLBACK_TRACK_BASE,
       );
       const payload = await resolveDownloadTargetPayload({
         storage: resolveStorage(),
@@ -132,7 +137,6 @@ export function createAdminAudioHandler(deps: AdminAudioHandlerDeps = {}) {
         expiresInSeconds: MEDIA_STORAGE_LIMITS.PRESIGN_TTL_SECONDS,
       });
 
-      res.setHeader?.("Cache-Control", ADMIN_AUDIO_CACHE_HEADER);
       res.status(API_HTTP_STATUS.OK).json(payload);
       return;
     }
@@ -208,27 +212,37 @@ export function createAdminAudioHandler(deps: AdminAudioHandlerDeps = {}) {
     const timestamp = now();
     const storageProvider = resolveStorage().getProviderId();
 
-    await db.execute({
-      sql: `INSERT INTO room_audio_tracks (
-        id, room_id, title, artist_credit, license_note, storage_provider,
-        media_key, mime_type, file_size_bytes, duration_ms, sort_order, created_at, updated_at
-      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-      args: [
-        id,
-        validated.value.roomId,
-        validated.value.title,
-        validated.value.artistCredit,
-        validated.value.licenseNote,
-        storageProvider,
-        validated.value.mediaKey,
-        validated.value.mimeType,
-        validated.value.fileSizeBytes,
-        validated.value.durationMs,
-        nextOrder,
-        timestamp,
-        timestamp,
-      ],
-    });
+    try {
+      await db.execute({
+        sql: `INSERT INTO room_audio_tracks (
+          id, room_id, title, artist_credit, license_note, storage_provider,
+          media_key, mime_type, file_size_bytes, duration_ms, sort_order, created_at, updated_at
+        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+        args: [
+          id,
+          validated.value.roomId,
+          validated.value.title,
+          validated.value.artistCredit,
+          validated.value.licenseNote,
+          storageProvider,
+          validated.value.mediaKey,
+          validated.value.mimeType,
+          validated.value.fileSizeBytes,
+          validated.value.durationMs,
+          nextOrder,
+          timestamp,
+          timestamp,
+        ],
+      });
+    } catch (error) {
+      if (isUniqueConstraintError(error)) {
+        res.status(API_HTTP_STATUS.CONFLICT).json({
+          error: "Audio track ID or storage object key already exists.",
+        });
+        return;
+      }
+      throw error;
+    }
 
     const row: AudioTrackRow = {
       id,
@@ -436,14 +450,22 @@ export function createAdminAudioHandler(deps: AdminAudioHandlerDeps = {}) {
     }
 
     const mediaKey = String(rowRes.rows[0]?.media_key ?? "");
-    if (mediaKey) {
-      await resolveStorage().deleteObject(mediaKey);
-    }
-
+    // Delete DB row first so storage cleanup errors never leave broken DB pointers
     await db.execute({
       sql: "DELETE FROM room_audio_tracks WHERE id = ?",
       args: [id],
     });
+
+    if (mediaKey) {
+      try {
+        await resolveStorage().deleteObject(mediaKey);
+      } catch (error) {
+        logApiError("/api/admin/audio#delete", error, {
+          objectKey: mediaKey,
+          phase: "r2_cleanup",
+        });
+      }
+    }
 
     await recordAuditLog({
       db,
@@ -512,20 +534,20 @@ export function createAdminAudioHandler(deps: AdminAudioHandlerDeps = {}) {
     req: ServerlessRequest,
     res: ServerlessResponse,
   ): Promise<void> {
-    res.setHeader?.("Cache-Control", ADMIN_AUDIO_CACHE_HEADER);
-
-    const auth = await authorizeAdminRequest({
-      headers: req.headers,
-      requiredPermission: "audio",
-      resolveDb,
-      verifyToken: deps.verifyToken,
-    });
-    if (!auth.ok) {
-      res.status(auth.status).json({ error: auth.error });
-      return;
-    }
+    setNoStoreHeader(res);
 
     try {
+      const auth = await authorizeAdminRequest({
+        headers: req.headers,
+        requiredPermission: "audio",
+        resolveDb,
+        verifyToken: deps.verifyToken,
+      });
+      if (!auth.ok) {
+        res.status(auth.status).json({ error: auth.error });
+        return;
+      }
+
       switch (req.method) {
         case "GET":
           await handleGet(req, res);
@@ -548,7 +570,7 @@ export function createAdminAudioHandler(deps: AdminAudioHandlerDeps = {}) {
           });
       }
     } catch (error) {
-      console.error("[/api/admin/audio] Error:", error);
+      logApiError("/api/admin/audio", error);
       res.status(API_HTTP_STATUS.INTERNAL_SERVER_ERROR).json({
         error: "Failed to process audio request.",
       });

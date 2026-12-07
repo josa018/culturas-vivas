@@ -2,6 +2,7 @@ import type { Client } from "@libsql/client";
 import { getDb } from "../_db.js";
 import {
   API_HTTP_STATUS,
+  logApiError,
   normalizeUuid,
   parseJsonObjectBody,
   type ServerlessRequest,
@@ -13,8 +14,13 @@ const ACCESS_LIMITS = {
   ALLOWED_MODES: ["vr", "2d"] as const,
 } as const;
 
-function parseMode(value: unknown): "vr" | "2d" | null {
-  return value === "vr" || value === "2d" ? value : null;
+type AccessMode = (typeof ACCESS_LIMITS.ALLOWED_MODES)[number];
+
+function parseMode(value: unknown): AccessMode | null {
+  return typeof value === "string" &&
+    (ACCESS_LIMITS.ALLOWED_MODES as readonly string[]).includes(value)
+    ? (value as AccessMode)
+    : null;
 }
 
 function parseDeviceType(value: unknown): string | null {
@@ -94,7 +100,8 @@ export function createSessionAccessHandler(resolveDb: () => Client = getDb) {
       }
 
       res.status(API_HTTP_STATUS.CREATED).json({ ok: true });
-    } catch {
+    } catch (error) {
+      logApiError("/api/session/access", error);
       res.status(API_HTTP_STATUS.INTERNAL_SERVER_ERROR).json({
         error: "Could not record session access.",
       });

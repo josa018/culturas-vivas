@@ -12,8 +12,13 @@ vi.mock("../../api/_db", () => ({
   },
 }));
 
-import startHandler from "../../api/session/start";
-import pingHandler from "../../api/session/ping";
+import startHandler, { createSessionStartHandler } from "../../api/session/start";
+import pingHandler, { createSessionPingHandler } from "../../api/session/ping";
+import {
+  isSafeObjectKey,
+  parsePositiveInt,
+  resolveRecordId,
+} from "../../api/_http";
 
 async function applyAllMigrations(client: Client): Promise<void> {
   await client.execute("PRAGMA foreign_keys = ON;");
@@ -134,5 +139,79 @@ describe("Visitor Session Serverless API (/api/session/start & /api/session/ping
     });
     expect(Number(updated.rows[0].ping_count)).toBe(1);
     expect(Number(updated.rows[0].last_ping)).toBeGreaterThan(1000);
+  });
+
+  it("DI session factories inject clock/ID boundaries and mask internal DB error messages", async () => {
+    const startDi = createSessionStartHandler({
+      resolveDb: () => activeClient,
+      now: () => 1700000000000,
+      generateId: () => "3f2b8c1e-5a4d-4e7b-9c12-8d6f0a1b2c3d",
+    });
+    const okRes = createMockResponse();
+    await startDi({ method: "POST" }, okRes.res);
+    expect(okRes.getStatus()).toBe(201);
+    expect(okRes.getBody()).toEqual({
+      sessionId: "3f2b8c1e-5a4d-4e7b-9c12-8d6f0a1b2c3d",
+    });
+
+    const failingDb = () => {
+      throw new Error("TURSO_DATABASE_URL is not defined in environment");
+    };
+    const errorSpy = vi.spyOn(console, "error").mockImplementation(() => {});
+    try {
+      const startFail = createSessionStartHandler({ resolveDb: failingDb });
+      const startFailRes = createMockResponse();
+      await startFail({ method: "POST" }, startFailRes.res);
+      expect(startFailRes.getStatus()).toBe(500);
+      expect(JSON.stringify(startFailRes.getBody())).not.toContain(
+        "TURSO_DATABASE_URL",
+      );
+
+      const pingFail = createSessionPingHandler({ resolveDb: failingDb });
+      const pingFailRes = createMockResponse();
+      await pingFail(
+        {
+          method: "POST",
+          body: { sessionId: "3f2b8c1e-5a4d-4e7b-9c12-8d6f0a1b2c3d" },
+        },
+        pingFailRes.res,
+      );
+      expect(pingFailRes.getStatus()).toBe(500);
+      expect(JSON.stringify(pingFailRes.getBody())).not.toContain(
+        "TURSO_DATABASE_URL",
+      );
+    } finally {
+      errorSpy.mockRestore();
+    }
+  });
+
+  it("shared HTTP helpers validate object keys, positive integers, and record IDs", () => {
+    expect(
+      isSafeObjectKey("rooms/wixarika/arte/photo-1.webp", "rooms/wixarika/arte/"),
+    ).toBe(true);
+    expect(
+      isSafeObjectKey("rooms/wixarika/arte/", "rooms/wixarika/arte/"),
+    ).toBe(false);
+    expect(
+      isSafeObjectKey("rooms/wixarika/arte/a?b=1", "rooms/wixarika/arte/"),
+    ).toBe(false);
+    expect(
+      isSafeObjectKey("rooms/wixarika/arte/a#frag", "rooms/wixarika/arte/"),
+    ).toBe(false);
+    expect(
+      isSafeObjectKey("rooms/wixarika/arte/..\\evil", "rooms/wixarika/arte/"),
+    ).toBe(false);
+
+    expect(parsePositiveInt("12", 1, 50)).toBe(12);
+    expect(parsePositiveInt("99", 1, 50)).toBe(50);
+    expect(parsePositiveInt("0", 5)).toBe(5);
+    expect(parsePositiveInt(null, 5)).toBe(5);
+
+    expect(resolveRecordId({ query: { id: " rec-1 " } }, null)).toBe("rec-1");
+    expect(resolveRecordId({ url: "/api/admin/media?id=rec-2" }, null)).toBe(
+      "rec-2",
+    );
+    expect(resolveRecordId({}, { id: "rec-3" })).toBe("rec-3");
+    expect(resolveRecordId({}, {})).toBeNull();
   });
 });

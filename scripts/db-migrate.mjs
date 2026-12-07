@@ -86,11 +86,20 @@ export async function runMigrations({
         continue;
       }
       const sql = readFileSync(join(migrationsDir, file), "utf8");
-      await db.executeMultiple(sql);
-      await db.execute({
-        sql: "INSERT INTO _migrations (name) VALUES (?)",
-        args: [file],
-      });
+      const tx = await db.transaction("write");
+      try {
+        await tx.executeMultiple(sql);
+        await tx.execute({
+          sql: "INSERT INTO _migrations (name) VALUES (?)",
+          args: [file],
+        });
+        await tx.commit();
+      } catch (error) {
+        await tx.rollback();
+        throw error;
+      } finally {
+        tx.close();
+      }
       log(`+ ${file} applied`);
       appliedCount++;
     }

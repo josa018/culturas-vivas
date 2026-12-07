@@ -221,7 +221,7 @@ export function signAwsV4PresignedDownloadUrl(
   input: PresignDownloadUrlInput,
 ): PresignedDownloadResult {
   const host = getR2Host(input.accountId);
-  const safeFilename = input.filename.replace(/["\r\n\\/]/g, "_").trim() || "archivo";
+  const safeFilename = input.filename.replace(/["\r\n\\/]/g, "_").trim() || "file";
   const url = buildPresignedUrlCore({
     credentials: input,
     method: "GET",

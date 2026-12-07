@@ -42,6 +42,8 @@ export interface RecordAuditLogInput {
   readonly details?: Record<string, unknown> | null;
 }
 
+const MAX_SANITIZE_DEPTH = 6;
+
 const SENSITIVE_DETAIL_KEYS = new Set([
   "password",
   "passwordhash",
@@ -52,26 +54,40 @@ const SENSITIVE_DETAIL_KEYS = new Set([
   "authorization",
 ]);
 
+function sanitizeAuditValue(value: unknown, depth: number): unknown {
+  if (depth >= MAX_SANITIZE_DEPTH || value === null || value === undefined) {
+    return value;
+  }
+  if (Array.isArray(value)) {
+    return value.map((item) => sanitizeAuditValue(item, depth + 1));
+  }
+  if (typeof value === "object") {
+    const safeObj: Record<string, unknown> = {};
+    for (const [key, entry] of Object.entries(value as Record<string, unknown>)) {
+      if (SENSITIVE_DETAIL_KEYS.has(key.toLowerCase())) {
+        continue;
+      }
+      safeObj[key] = sanitizeAuditValue(entry, depth + 1);
+    }
+    return safeObj;
+  }
+  return value;
+}
+
 function sanitizeAuditDetails(
   details: Record<string, unknown> | null | undefined,
 ): string | null {
   if (!details) {
     return null;
   }
-  const safeEntries: Record<string, unknown> = {};
-  for (const [key, value] of Object.entries(details)) {
-    if (SENSITIVE_DETAIL_KEYS.has(key.toLowerCase())) {
-      continue;
-    }
-    safeEntries[key] = value;
-  }
+  const safeEntries = sanitizeAuditValue(details, 0) as Record<string, unknown>;
   return Object.keys(safeEntries).length > 0
     ? JSON.stringify(safeEntries)
     : null;
 }
 
 /**
- * Appends an immutable entry to `admin_audit_logs`, stripping any sensitive credential keys.
+ * Appends an immutable entry to `admin_audit_logs`, recursively stripping sensitive credential keys.
  */
 export async function recordAuditLog(input: RecordAuditLogInput): Promise<void> {
   const targetId =

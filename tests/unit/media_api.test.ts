@@ -739,7 +739,10 @@ describe("Media Catalog & Admin Media CMS API", () => {
             ) VALUES ('WIXARIKA', 'r2', 'portals/wixarika/heavy.webp', 'image/webp', 8580000000, 720, 1476, 1000)`,
       args: [],
     });
-    const combinedBytes = await audioValidation.fetchCombinedStorageUsageBytes(db);
+    const { fetchCombinedStorageUsageBytes } = await import(
+      "../../api/_media-catalog"
+    );
+    const combinedBytes = await fetchCombinedStorageUsageBytes(db);
     expect(combinedBytes).toBe(8_580_000_000);
   });
 
@@ -914,5 +917,196 @@ describe("Media Catalog & Admin Media CMS API", () => {
     expect((afterGet.getBody() as { portalCovers: unknown[] }).portalCovers).toEqual(
       [],
     );
+  });
+
+  it("GET /api/media and GET /api/admin/media sum room_media_items, room_portal_covers, and room_audio_tracks into storageUsageBytes", async () => {
+    await db.execute({
+      sql: `INSERT INTO room_media_items (id, room_id, stand_id, media_kind, title, creator_name, description, storage_provider, media_key, poster_key, mime_type, file_size_bytes, sort_order, created_at, updated_at)
+            VALUES ('q-m1', 'WIXARIKA', 'arte', 'IMAGE_2D', 'A', '', '', 'r2', 'rooms/wixarika/arte/q-m1.webp', NULL, 'image/webp', 1000, 0, 1, 1)`,
+      args: [],
+    });
+    await db.execute({
+      sql: `INSERT INTO room_portal_covers (room_id, storage_provider, image_key, mime_type, file_size_bytes, width, height, updated_at)
+            VALUES ('WIXARIKA', 'r2', 'portals/wixarika/q-c1.webp', 'image/webp', 2000, 720, 1476, 1)`,
+      args: [],
+    });
+    await db.execute({
+      sql: `INSERT INTO room_audio_tracks (id, room_id, title, artist_credit, license_note, storage_provider, media_key, mime_type, file_size_bytes, sort_order, created_at, updated_at)
+            VALUES ('q-a1', 'LOBBY', 'Track', '', '', 'r2', 'audio/lobby/q-a1.m4a', 'audio/mp4', 3000, 0, 1, 1)`,
+      args: [],
+    });
+
+    const publicMedia = createMediaGetHandler({
+      resolveDb: () => db,
+      resolvePublicBaseUrl: () => PUBLIC_BASE_URL,
+    });
+    const adminMedia = createAdminMediaHandler({
+      resolveDb: () => db,
+      resolveStorage: () => storageProvider,
+      resolvePublicBaseUrl: () => PUBLIC_BASE_URL,
+    });
+
+    const pubRes = createMockResponse();
+    await publicMedia({ method: "GET" }, pubRes.res);
+    expect(pubRes.getStatus()).toBe(200);
+    expect((pubRes.getBody() as { storageUsageBytes: number }).storageUsageBytes).toBe(6000);
+
+    const admRes = createMockResponse();
+    await adminMedia(
+      { method: "GET", headers: { authorization: authHeader } },
+      admRes.res,
+    );
+    expect(admRes.getStatus()).toBe(200);
+    expect((admRes.getBody() as { storageUsageBytes: number }).storageUsageBytes).toBe(6000);
+  });
+
+  it("enforces DB-first DELETE resilience, reorder guardrails (LOBBY/foreign IDs), 409 on duplicate mediaKey, no-store on presign, and 403 without media permission", async () => {
+    await db.execute({
+      sql: `INSERT INTO room_media_items (id, room_id, stand_id, media_kind, title, creator_name, description, storage_provider, media_key, poster_key, mime_type, file_size_bytes, sort_order, created_at, updated_at)
+            VALUES ('h-m1', 'WIXARIKA', 'arte', 'IMAGE_2D', 'Item 1', '', '', 'r2', 'rooms/wixarika/arte/h-m1.webp', NULL, 'image/webp', 1000, 0, 1, 1)`,
+      args: [],
+    });
+
+    const presignHandler = createPresignMediaHandler({
+      resolveDb: () => db,
+      resolveStorage: () => storageProvider,
+      generateId: () => "presign-no-store",
+    });
+    const presignRes = createMockResponse();
+    await presignHandler(
+      {
+        method: "POST",
+        headers: { authorization: authHeader },
+        body: {
+          roomId: RoomId.WIXARIKA,
+          standId: StandId.ARTE,
+          mediaKind: "IMAGE_2D",
+          mimeType: "image/webp",
+          fileSizeBytes: 1024,
+        },
+      },
+      presignRes.res,
+    );
+    expect(presignRes.getStatus()).toBe(200);
+    expect(presignRes.getHeader("cache-control")).toBe("no-store");
+
+    const adminMedia = createAdminMediaHandler({
+      resolveDb: () => db,
+      resolveStorage: () => storageProvider,
+      resolvePublicBaseUrl: () => PUBLIC_BASE_URL,
+    });
+
+    // Duplicate mediaKey -> 409
+    const dupRes = createMockResponse();
+    await adminMedia(
+      {
+        method: "POST",
+        headers: { authorization: authHeader },
+        body: {
+          roomId: RoomId.WIXARIKA,
+          standId: StandId.ARTE,
+          mediaKind: "IMAGE_2D",
+          title: "Dup",
+          creatorName: "",
+          description: "",
+          mediaKey: "rooms/wixarika/arte/h-m1.webp",
+          mimeType: "image/webp",
+          fileSizeBytes: 1000,
+        },
+      },
+      dupRes.res,
+    );
+    expect(dupRes.getStatus()).toBe(409);
+    expect(dupRes.getHeader("cache-control")).toBe("no-store");
+
+    // Reorder rejects LOBBY stand and foreign IDs
+    const lobbyReorder = createMockResponse();
+    await adminMedia(
+      {
+        method: "PATCH",
+        headers: { authorization: authHeader },
+        body: {
+          roomId: RoomId.LOBBY,
+          standId: StandId.BIENVENIDA,
+          orderedIds: ["h-m1"],
+        },
+      },
+      lobbyReorder.res,
+    );
+    expect(lobbyReorder.getStatus()).toBe(400);
+
+    const foreignReorder = createMockResponse();
+    await adminMedia(
+      {
+        method: "PATCH",
+        headers: { authorization: authHeader },
+        body: {
+          roomId: RoomId.WIXARIKA,
+          standId: StandId.ARTE,
+          orderedIds: ["h-m1", "nonexistent-id"],
+        },
+      },
+      foreignReorder.res,
+    );
+    expect(foreignReorder.getStatus()).toBe(400);
+
+    // DB-first DELETE succeeds even if R2 deleteObject fails
+    const failingStorage: MediaStorageProvider = {
+      ...storageProvider,
+      getProviderId: () => "r2",
+      createPresignedUpload: (input) => storageProvider.createPresignedUpload(input),
+      deleteObject: async () => {
+        throw new Error("R2 timeout");
+      },
+    };
+    const warnSpy = vi.spyOn(console, "error").mockImplementation(() => {});
+    try {
+      const resilientMedia = createAdminMediaHandler({
+        resolveDb: () => db,
+        resolveStorage: () => failingStorage,
+        resolvePublicBaseUrl: () => PUBLIC_BASE_URL,
+      });
+      const delRes = createMockResponse();
+      await resilientMedia(
+        {
+          method: "DELETE",
+          url: "/api/admin/media?id=h-m1",
+          headers: { authorization: authHeader },
+        },
+        delRes.res,
+      );
+      expect(delRes.getStatus()).toBe(200);
+      const remaining = await db.execute(
+        "SELECT id FROM room_media_items WHERE id = 'h-m1'",
+      );
+      expect(remaining.rows).toHaveLength(0);
+    } finally {
+      warnSpy.mockRestore();
+    }
+
+    // Missing "media" permission -> 403
+    const audioOnlyUser = await db.execute({
+      sql: `INSERT INTO users_admin (username, password_hash, role, is_active, permissions_json, updated_at)
+            VALUES ('audio_only', 'hash', 'librarian', 1, '["audio"]', datetime('now'))
+            RETURNING id`,
+      args: [],
+    });
+    const audioOnlyToken = await signAdminToken(
+      {
+        id: Number(audioOnlyUser.rows[0].id),
+        username: "audio_only",
+        role: "librarian",
+      },
+      TEST_JWT_SECRET,
+    );
+    const forbiddenRes = createMockResponse();
+    await adminMedia(
+      {
+        method: "GET",
+        headers: { authorization: `Bearer ${audioOnlyToken}` },
+      },
+      forbiddenRes.res,
+    );
+    expect(forbiddenRes.getStatus()).toBe(403);
   });
 });

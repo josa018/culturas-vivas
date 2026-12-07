@@ -1,15 +1,16 @@
 import type { Client } from "@libsql/client";
+import {
+  fetchRoomAudioTracks,
+  fetchRoomPlaybackMode,
+} from "./_audio-catalog.js";
 import { getDb } from "./_db.js";
 import {
   API_HTTP_STATUS,
   extractQueryParam,
+  logApiError,
   type ServerlessRequest,
   type ServerlessResponse,
 } from "./_http.js";
-import {
-  fetchRoomAudioTracks,
-  fetchRoomPlaybackMode,
-} from "./_audio-validation.js";
 import { isValidRoomId, RoomId } from "../src/shared/room-catalog.js";
 
 const PUBLIC_AUDIO_CACHE_HEADER =
@@ -20,6 +21,10 @@ export interface AudioGetHandlerDeps {
   readonly resolvePublicBaseUrl?: () => string | undefined;
 }
 
+/**
+ * Public read-only room music playlist endpoint.
+ * Falls back to `RoomId.LOBBY` tracks when a cultural room has no dedicated tracks configured.
+ */
 export function createAudioGetHandler(deps: AudioGetHandlerDeps = {}) {
   const resolveDb = deps.resolveDb ?? getDb;
   const resolvePublicBaseUrl =
@@ -76,7 +81,7 @@ export function createAudioGetHandler(deps: AudioGetHandlerDeps = {}) {
         tracks,
       });
     } catch (error) {
-      console.error("[/api/audio] Database read failure:", error);
+      logApiError("/api/audio", error);
       res.status(API_HTTP_STATUS.INTERNAL_SERVER_ERROR).json({
         error: "Failed to load room playlist.",
       });
