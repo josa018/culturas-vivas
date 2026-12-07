@@ -1060,6 +1060,18 @@ describe("Screen Views & Interactions", () => {
       )?.[0] ?? "";
     expect(fajaRule).not.toContain("position: absolute");
 
+    // Modal backdrops (ExitModalScreenView in VR & Touch) center their dialog with safe scroll padding
+    const modalBackdropRules = [
+      ...styleCss.matchAll(/\.cv-modal-backdrop\s*\{[\s\S]*?\}/g),
+    ]
+      .map((m) => m[0])
+      .join("\n");
+    expect(modalBackdropRules).toMatch(/padding:\s*20px/);
+    expect(modalBackdropRules).toMatch(/align-items:\s*center/);
+    expect(styleCss).toMatch(
+      /\.cv-modal-backdrop\s*>\s*\*\s*\{[^}]*margin-block:\s*auto/,
+    );
+
     // Self-hosted local woff2 fonts with @font-face
     expect(styleCss).toContain('font-family: "Atkinson Hyperlegible Next"');
     expect(styleCss).toContain('font-family: "Bricolage Grotesque"');
