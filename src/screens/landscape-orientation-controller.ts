@@ -151,8 +151,8 @@ export function createBrowserViewportSource(): ViewportOrientationSource {
 
 /**
  * Composed hybrid landscape controller for 2D touch experience:
- * attempts native fullscreen + landscape lock where supported (Android)
- * and tracks Portrait Guard visibility for iOS and non-fullscreen fallbacks.
+ * attempts a best-effort landscape lock (never forces native fullscreen)
+ * and tracks Portrait Guard visibility for iOS and non-locking fallbacks.
  */
 export class LandscapeOrientationController {
   private readonly fullscreen: FullscreenAdapter;
@@ -211,15 +211,9 @@ export class LandscapeOrientationController {
     this.emit();
 
     try {
-      await Promise.resolve(this.fullscreen.requestFullscreen());
-    } catch {
-      // Best-effort: iOS Safari or non-gesture contexts may reject fullscreen
-    }
-
-    try {
       await Promise.resolve(this.orientation.lockLandscape());
     } catch {
-      // Best-effort: iOS Safari does not support screen.orientation.lock
+      // Best-effort: iOS Safari and non-fullscreen contexts reject screen.orientation.lock
     }
 
     this.currentViewport = this.viewport.getState();
