@@ -248,9 +248,9 @@ describe("ExperienceSettingsModal & createPerformanceSwitchRow", () => {
     modal.close();
     expect(modal.isOpen()).toBe(false);
     expect(triggerBtn.getAttribute("aria-expanded")).toBe("false");
+    expect(settingsEl.querySelector('[data-offline-prep="true"]')).toBeNull();
 
     modal.teardown();
-    expect(offlineStub.unsubscribeSpy).toHaveBeenCalledTimes(1);
   });
 
   it("toggles PerformancePreferencesStore directly when onRequestToggle is omitted", () => {

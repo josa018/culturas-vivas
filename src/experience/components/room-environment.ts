@@ -114,7 +114,14 @@ export function createRoomEnvironmentComponentDefinition(
   };
 }
 
-registerAFrameComponent(
-  "cv-room-environment",
-  createRoomEnvironmentComponentDefinition(),
-);
+export function registerRoomEnvironmentComponent(
+  deps?: RoomEnvironmentBuildDependencies,
+): void {
+  registerAFrameComponent(
+    "cv-room-environment",
+    createRoomEnvironmentComponentDefinition(deps),
+    { skipIfRegistered: true },
+  );
+}
+
+registerRoomEnvironmentComponent();

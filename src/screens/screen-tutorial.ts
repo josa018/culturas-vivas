@@ -267,12 +267,32 @@ export class TutorialScreenView implements ScreenView {
         : UI_TEXT.TUTORIAL_TITLE;
     }
     if (this.illustrationImgEl) {
-      this.illustrationImgEl.src = isTouch
+      const nextSrc = isTouch
         ? CULTURAL_ASSETS.TUTORIAL_TOUCH_ICON
         : CULTURAL_ASSETS.TUTORIAL_VR_ICON;
       this.illustrationImgEl.alt = isTouch
         ? UI_TEXT.TUTORIAL_ILLUSTRATION_2D_ALT
         : UI_TEXT.TUTORIAL_ILLUSTRATION_VR_ALT;
+      if (this.illustrationImgEl.getAttribute("src") !== nextSrc) {
+        const img = this.illustrationImgEl;
+        // Clear previous decoded bitmap before switching src so VR glasses never flash in Touch mode.
+        img.style.visibility = "hidden";
+        img.removeAttribute("src");
+        img.onload = () => {
+          if (img.getAttribute("src") === nextSrc) {
+            img.style.visibility = "";
+          }
+        };
+        img.onerror = () => {
+          if (img.getAttribute("src") === nextSrc) {
+            img.style.visibility = "";
+          }
+        };
+        img.src = nextSrc;
+        if (img.complete && img.naturalWidth > 0) {
+          img.style.visibility = "";
+        }
+      }
     }
     if (this.stepsListEl) {
       const steps = isTouch

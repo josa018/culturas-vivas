@@ -1,18 +1,21 @@
 import "aframe";
-import "./components/lambert-shader";
-import "./components/canvas-text";
-import "./components/gaze-reticle";
-import "./components/glb-model";
-import "./components/inspectable";
-import "./components/interactive-feedback";
-import "./components/media-stand";
-import "./components/renderer-quality";
-import "./components/room-environment";
-import "./components/spatial-audio-listener";
-import "./components/stereo-media";
-import "./components/touch-raycaster";
-import "./components/vr-hologram-hud";
-import "./components/vr-tap-trigger";
+import { registerLambertShaderAndSurface } from "./components/lambert-shader";
+import { registerCameraCurtainComponent } from "./components/camera-curtain";
+import { registerCanvasTextComponent } from "./components/canvas-text";
+import { registerGazeReticleComponent } from "./components/gaze-reticle";
+import { registerGlbModelComponent } from "./components/glb-model";
+import { registerInspectableComponent } from "./components/inspectable";
+import { registerInteractiveFeedbackComponent } from "./components/interactive-feedback";
+import { registerMediaStandComponent } from "./components/media-stand";
+import { registerPortalComponent } from "./components/portal-waypoint";
+import { registerRendererQualityComponent } from "./components/renderer-quality";
+import { registerRoomEnvironmentComponent } from "./components/room-environment";
+import { registerSpatialAudioListenerComponent } from "./components/spatial-audio-listener";
+import { registerStereoMediaComponent } from "./components/stereo-media";
+import { registerTouchRaycasterComponent } from "./components/touch-raycaster";
+import { registerVrHologramHudComponent } from "./components/vr-hologram-hud";
+import { registerVrMenuPedestalComponent } from "./components/vr-menu-pedestal";
+import { registerVrTapTriggerComponent } from "./components/vr-tap-trigger";
 
 interface LookControlsSceneLike {
   components?: Record<
@@ -139,4 +142,58 @@ export function applyAFrameLookControlsGuard(
   };
 }
 
-applyAFrameLookControlsGuard();
+/**
+ * Explicitly registers all custom A-Frame shaders and components after `aframe`
+ * has initialized `globalThis.AFRAME`.
+ *
+ * Production bundlers (Vite/Rolldown) hoist shared component modules into vendor
+ * chunks that evaluate BEFORE `import "aframe"` runs inside this chunk, so
+ * relying on module-evaluation side effects leaves components unregistered in
+ * production builds. Calling each registration function explicitly here guarantees
+ * deterministic registration in both dev and split production bundles.
+ */
+export function registerAllExperienceComponents(): void {
+  registerLambertShaderAndSurface();
+  registerCameraCurtainComponent();
+  registerCanvasTextComponent();
+  registerGazeReticleComponent();
+  registerGlbModelComponent();
+  registerInspectableComponent();
+  registerInteractiveFeedbackComponent();
+  registerMediaStandComponent();
+  registerPortalComponent();
+  registerRendererQualityComponent();
+  registerRoomEnvironmentComponent();
+  registerSpatialAudioListenerComponent();
+  registerStereoMediaComponent();
+  registerTouchRaycasterComponent();
+  registerVrHologramHudComponent();
+  registerVrMenuPedestalComponent();
+  registerVrTapTriggerComponent();
+  applyAFrameLookControlsGuard();
+
+  // If <a-scene> or <a-cursor> in index.html upgraded during `import "aframe"`
+  // before our custom components were registered above, ensure they initialize.
+  if (typeof document !== "undefined") {
+    const sceneEl = document.querySelector("a-scene") as
+      | (HTMLElement & { components?: Record<string, unknown> })
+      | null;
+    if (
+      sceneEl?.hasAttribute("cv-renderer-quality") &&
+      !sceneEl.components?.["cv-renderer-quality"]
+    ) {
+      sceneEl.setAttribute("cv-renderer-quality", "");
+    }
+    const cursorEl = sceneEl?.querySelector("a-cursor") as
+      | (HTMLElement & { components?: Record<string, unknown> })
+      | null;
+    if (
+      cursorEl?.hasAttribute("cv-gaze-reticle") &&
+      !cursorEl.components?.["cv-gaze-reticle"]
+    ) {
+      cursorEl.setAttribute("cv-gaze-reticle", "");
+    }
+  }
+}
+
+registerAllExperienceComponents();

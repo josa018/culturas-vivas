@@ -1,4 +1,7 @@
-import { registerAFrameComponent } from "../aframe-runtime";
+import {
+  registerAFrameComponent,
+  resolveThreeRuntime,
+} from "../aframe-runtime";
 import { RETICLE_TOKENS, STAND_MEDIA_WAKE_EVENT } from "../constants";
 import {
   computeNormalizedDeviceCoords,
@@ -81,7 +84,7 @@ function pickLiveElementAtPoint(
   if (!sceneEl?.camera) {
     return null;
   }
-  const threeGlobal = (globalThis as unknown as { THREE?: ThreeRaycasterModule }).THREE;
+  const threeGlobal = resolveThreeRuntime<ThreeRaycasterModule>();
   if (!threeGlobal?.Raycaster) {
     return null;
   }

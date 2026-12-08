@@ -39,7 +39,7 @@ export function registerAFrameComponent(
 ): boolean {
   const globalAframe = (globalThis as unknown as GlobalAFrameRuntime).AFRAME;
   if (globalAframe && typeof globalAframe.registerComponent === "function") {
-    if (options?.skipIfRegistered && globalAframe.components?.[name]) {
+    if (options?.skipIfRegistered !== false && globalAframe.components?.[name]) {
       return false;
     }
     globalAframe.registerComponent(name, definition);

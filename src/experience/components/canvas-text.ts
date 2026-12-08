@@ -1,4 +1,7 @@
-import { registerAFrameComponent } from "../aframe-runtime";
+import {
+  registerAFrameComponent,
+  resolveThreeRuntime,
+} from "../aframe-runtime";
 import {
   drawMeasuredBillboard,
   measureBillboardLayout,
@@ -91,14 +94,10 @@ function defaultCreateCanvas(
 function defaultCreateTexture(
   canvas: HTMLCanvasElement,
 ): DisposableCanvasTextureLike | null {
-  const threeGlobal = (
-    globalThis as unknown as {
-      THREE?: {
-        CanvasTexture?: new (c: HTMLCanvasElement) => DisposableCanvasTextureLike;
-        SRGBColorSpace?: string;
-      };
-    }
-  ).THREE;
+  const threeGlobal = resolveThreeRuntime<{
+    CanvasTexture?: new (c: HTMLCanvasElement) => DisposableCanvasTextureLike;
+    SRGBColorSpace?: string;
+  }>();
 
   if (!threeGlobal?.CanvasTexture) {
     return null;

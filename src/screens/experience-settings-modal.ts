@@ -8,11 +8,7 @@ import {
 } from "../experience/audio/volume-bars";
 import { PERFORMANCE_MODE, type PerformanceMode } from "../experience/constants";
 import type { PerformancePreferencesStore } from "../experience/performance-preferences-store";
-import type {
-  OfflinePrepControllerPort,
-  OfflinePrepPanelHandle,
-} from "../pwa/offline-prep-widget";
-import { createOfflinePrepPanel } from "../pwa/offline-prep-widget";
+import type { OfflinePrepControllerPort } from "../pwa/offline-prep-widget";
 import { UI_CLASSES, UI_TEXT } from "./constants";
 import { createPerformanceSwitchRow } from "./performance-switch";
 
@@ -20,14 +16,13 @@ export interface ExperienceSettingsModalDeps {
   readonly audioPreferencesStore: AudioPreferencesStore;
   readonly performancePreferencesStore: PerformancePreferencesStore;
   readonly audioEngine: AudioEngine;
-  readonly offlineMediaSyncController: OfflinePrepControllerPort;
+  readonly offlineMediaSyncController?: OfflinePrepControllerPort;
   readonly onPerformanceModeConfirmed: () => void;
 }
 
 /**
  * Composable controller owning the 2D Experience Settings modal (master sound,
- * 5-step music/effects bars, Performance Mode confirmation dialog, and offline
- * library preparation panel).
+ * 5-step music/effects bars, and Performance Mode confirmation dialog).
  */
 export class ExperienceSettingsModal {
   private readonly deps: ExperienceSettingsModalDeps;
@@ -43,7 +38,6 @@ export class ExperienceSettingsModal {
   private pendingPerfMode: PerformanceMode | null = null;
   private unsubscribeAudioPrefs: (() => void) | null = null;
   private unsubscribePerfPrefs: (() => void) | null = null;
-  private offlinePrepPanelHandle: OfflinePrepPanelHandle | null = null;
 
   constructor(deps: ExperienceSettingsModalDeps) {
     this.deps = deps;
@@ -271,18 +265,12 @@ export class ExperienceSettingsModal {
       },
     });
 
-    const offlinePrepPanel = createOfflinePrepPanel(
-      this.deps.offlineMediaSyncController,
-    );
-    this.offlinePrepPanelHandle = offlinePrepPanel;
-
     card.append(
       header,
       masterBtn,
       musicGroup.groupEl,
       effectsGroup.groupEl,
       perfRow.rowEl,
-      offlinePrepPanel.panelEl,
     );
     backdrop.appendChild(card);
 
@@ -444,8 +432,6 @@ export class ExperienceSettingsModal {
     this.unsubscribeAudioPrefs = null;
     this.unsubscribePerfPrefs?.();
     this.unsubscribePerfPrefs = null;
-    this.offlinePrepPanelHandle?.dispose();
-    this.offlinePrepPanelHandle = null;
     this.triggerBtnEl = null;
     this.settingsModalEl = null;
     this.perfConfirmModalEl = null;
