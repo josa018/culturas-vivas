@@ -12,6 +12,7 @@ import {
 import type { RoomEnvironmentPreset } from "../room-environment-presets";
 import { createMonumentalPortalParts } from "../station-architecture";
 import type { RoomId, RoomPortalConfig } from "../types";
+import { registerAFrameComponent } from "../aframe-runtime";
 import { createCanvasTextPlane } from "./canvas-text";
 
 export const PORTAL_ACTIVATED_EVENT = "cv-portal-activated";
@@ -30,6 +31,7 @@ export interface PortalComponentData {
 export interface PortalComponentInstance {
   el: HTMLElement;
   data: PortalComponentData;
+  clickHandler?: ((evt?: Event) => void) | null;
   init: () => void;
   trigger: () => void;
   remove: () => void;
@@ -55,6 +57,7 @@ export function createPortalComponentDefinition() {
         this.trigger();
       };
 
+      this.clickHandler = clickHandler;
       this.el.addEventListener("click", clickHandler);
     },
 
@@ -89,23 +92,16 @@ export function createPortalComponentDefinition() {
     },
 
     remove: function (this: PortalComponentInstance) {
-      // Cleanup
+      if (this.clickHandler) {
+        this.el.removeEventListener("click", this.clickHandler);
+        this.clickHandler = null;
+      }
     },
   };
 }
 
 export function registerPortalComponent(): void {
-  const globalAframe = (
-    globalThis as unknown as {
-      AFRAME?: { registerComponent: (name: string, def: unknown) => void };
-    }
-  ).AFRAME;
-  if (globalAframe && typeof globalAframe.registerComponent === "function") {
-    globalAframe.registerComponent(
-      "cv-portal",
-      createPortalComponentDefinition(),
-    );
-  }
+  registerAFrameComponent("cv-portal", createPortalComponentDefinition());
 }
 
 let cachedPortalVignetteDataUrl: string | null | undefined;

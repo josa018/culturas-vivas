@@ -1,6 +1,7 @@
 import { ScreenId, NavigationAction, ViewMode } from "../navigation/index";
 import type { ScreenView, NavigationDispatcher } from "./base-screen";
 import { CULTURAL_ASSETS, UI_CLASSES, UI_TEXT } from "./constants";
+import { IosMotionAlertController } from "./ios-motion-alert";
 import {
   getSharedVideoController,
   type SharedVideoController,
@@ -13,7 +14,6 @@ import {
   AudioEngine,
   getSharedAudioEngine,
 } from "../experience/audio/audio-engine";
-import { MOTION_PERMISSION_STATE } from "../experience/constants";
 import {
   getSharedMotionPermissionController,
   isMotionPermissionAllowed,
@@ -71,8 +71,7 @@ export class TutorialScreenView implements ScreenView {
   private titleEl: HTMLHeadingElement | null = null;
   private illustrationImgEl: HTMLImageElement | null = null;
   private stepsListEl: HTMLOListElement | null = null;
-  private motionAlertEl: HTMLElement | null = null;
-  private motionAlertTextEl: HTMLElement | null = null;
+  private motionAlert: IosMotionAlertController | null = null;
   private viewMode: string = ViewMode.VR;
 
   constructor(
@@ -183,35 +182,17 @@ export class TutorialScreenView implements ScreenView {
     btnLabel.textContent = UI_TEXT.TUTORIAL_BTN_START;
     startButton.appendChild(btnLabel);
 
-    const motionAlert = document.createElement("div");
-    motionAlert.className = UI_CLASSES.MOTION_ALERT_BOX;
-    motionAlert.setAttribute("data-motion-permission-alert", "true");
-    motionAlert.setAttribute("role", "alert");
-    motionAlert.hidden = true;
-
-    const motionAlertText = document.createElement("p");
-    motionAlertText.className = UI_CLASSES.MOTION_ALERT_TEXT;
-    motionAlertText.textContent = UI_TEXT.MOTION_PERMISSION_DENIED_DESC;
-
-    const motionFallbackBtn = document.createElement("button");
-    motionFallbackBtn.type = "button";
-    motionFallbackBtn.className = `${UI_CLASSES.BUTTON_SECONDARY} ${UI_CLASSES.MOTION_ALERT_ACTION}`;
-    motionFallbackBtn.setAttribute("data-action", "motion-fallback-touch");
-    motionFallbackBtn.textContent = UI_TEXT.EXIT_MODAL_BTN_SWITCH_TOUCH;
-    motionFallbackBtn.addEventListener("click", (event) => {
-      event.stopPropagation();
-      this.hideMotionAlert();
-      this.dispatch(NavigationAction.SELECT_2D);
-      this.dispatch(NavigationAction.CONFIRM_INSERTION);
+    const motionAlert = new IosMotionAlertController({
+      onFallbackToTouch: () => {
+        this.dispatch(NavigationAction.SELECT_2D);
+        this.dispatch(NavigationAction.CONFIRM_INSERTION);
+      },
     });
-
-    motionAlert.append(motionAlertText, motionFallbackBtn);
-    this.motionAlertEl = motionAlert;
-    this.motionAlertTextEl = motionAlertText;
+    this.motionAlert = motionAlert;
 
     startButton.addEventListener("click", (event) => {
       event.stopPropagation();
-      this.hideMotionAlert();
+      this.motionAlert?.hide();
       void this.audioEngine.unlockFromUserGesture();
       void this.videoController.unlockFromUserGesture();
 
@@ -226,11 +207,7 @@ export class TutorialScreenView implements ScreenView {
             if (isMotionPermissionAllowed(state)) {
               this.dispatch(NavigationAction.CONFIRM_INSERTION);
             } else {
-              this.showMotionAlert(
-                state === MOTION_PERMISSION_STATE.INSECURE_CONTEXT
-                  ? UI_TEXT.MOTION_PERMISSION_INSECURE_DESC
-                  : UI_TEXT.MOTION_PERMISSION_DENIED_DESC,
-              );
+              this.motionAlert?.showForPermissionState(state);
             }
           });
         return;
@@ -244,7 +221,7 @@ export class TutorialScreenView implements ScreenView {
       illustration,
       list,
       soundSection,
-      motionAlert,
+      motionAlert.element,
       startButton,
     );
     element.appendChild(card);
@@ -264,8 +241,8 @@ export class TutorialScreenView implements ScreenView {
     this.titleEl = null;
     this.illustrationImgEl = null;
     this.stepsListEl = null;
-    this.motionAlertEl = null;
-    this.motionAlertTextEl = null;
+    this.motionAlert?.destroy();
+    this.motionAlert = null;
     if (this.container) {
       this.container.remove();
       this.container = null;
@@ -273,27 +250,12 @@ export class TutorialScreenView implements ScreenView {
   }
 
   public show(): void {
-    this.hideMotionAlert();
+    this.motionAlert?.hide();
     this.syncModeContent();
     this.syncSoundSelector();
     if (this.container) {
       this.container.classList.add(UI_CLASSES.SCREEN_ACTIVE);
       this.container.classList.remove(UI_CLASSES.SCREEN_HIDDEN);
-    }
-  }
-
-  private showMotionAlert(message: string): void {
-    if (this.motionAlertTextEl) {
-      this.motionAlertTextEl.textContent = message;
-    }
-    if (this.motionAlertEl) {
-      this.motionAlertEl.hidden = false;
-    }
-  }
-
-  private hideMotionAlert(): void {
-    if (this.motionAlertEl) {
-      this.motionAlertEl.hidden = true;
     }
   }
 
@@ -305,12 +267,32 @@ export class TutorialScreenView implements ScreenView {
         : UI_TEXT.TUTORIAL_TITLE;
     }
     if (this.illustrationImgEl) {
-      this.illustrationImgEl.src = isTouch
+      const nextSrc = isTouch
         ? CULTURAL_ASSETS.TUTORIAL_TOUCH_ICON
         : CULTURAL_ASSETS.TUTORIAL_VR_ICON;
       this.illustrationImgEl.alt = isTouch
         ? UI_TEXT.TUTORIAL_ILLUSTRATION_2D_ALT
         : UI_TEXT.TUTORIAL_ILLUSTRATION_VR_ALT;
+      if (this.illustrationImgEl.getAttribute("src") !== nextSrc) {
+        const img = this.illustrationImgEl;
+        // Clear previous decoded bitmap before switching src so VR glasses never flash in Touch mode.
+        img.style.visibility = "hidden";
+        img.removeAttribute("src");
+        img.onload = () => {
+          if (img.getAttribute("src") === nextSrc) {
+            img.style.visibility = "";
+          }
+        };
+        img.onerror = () => {
+          if (img.getAttribute("src") === nextSrc) {
+            img.style.visibility = "";
+          }
+        };
+        img.src = nextSrc;
+        if (img.complete && img.naturalWidth > 0) {
+          img.style.visibility = "";
+        }
+      }
     }
     if (this.stepsListEl) {
       const steps = isTouch

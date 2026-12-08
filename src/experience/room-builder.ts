@@ -3,7 +3,6 @@ import {
   EXHIBIT_ASSET_IDS,
   EXHIBIT_DIMENSIONS,
   ExhibitMediaType,
-  GLB_FALLBACK_COLORS,
   PORTAL_COVER_VIGNETTE_TOKENS,
   ROOM_DEFINITIONS,
   ROOM_LAYOUT_TOKENS,
@@ -17,11 +16,13 @@ import {
   RoomId as SharedRoomId,
 } from "../shared/room-catalog";
 import { PARTNER_LOGOS } from "../screens/constants";
+import { ViewMode } from "../navigation/types";
 import {
   createCultureRoomEntranceCanopyEntity,
   createVestibulePartnerCanopyEntity,
   createVestibulePortalsHeadingCanopyEntity,
 } from "./vestibule-canopy";
+import { appendFallbackSculptureParts } from "./fallback-sculpture";
 import { createPortalEntity } from "./components/portal-waypoint";
 import { getSharedInspectionController } from "./components/inspectable";
 import { emptyRoomMediaProvider, type RoomMediaProvider, type StandMediaItem } from "./media-types";
@@ -138,6 +139,16 @@ export class ExhibitRoomBuilder {
     this.activeRoomId = DEFAULT_ROOM_ID;
   }
 
+  /**
+   * Waits for the mounted room entity, portal cover textures, and two animation
+   * frames before triggering a single-pass PCF shadow map bake (`bakeRoomShadowMap`).
+   * Because real-time shadow `autoUpdate` is disabled to preserve mobile VR frame
+   * rate, baking once after geometry and textures settle avoids stale or missing shadows.
+   *
+   * Preserves the legacy 3-argument `(roomGroup, skyEl, timeoutMs)` signature for
+   * backwards compatibility with callers and tests; when the second argument is a
+   * number it is treated directly as `timeoutMs`.
+   */
   public static async waitForRoomReady(
     roomGroup: HTMLElement | null,
     skyElOrTimeout: HTMLElement | number | null = null,
@@ -262,29 +273,7 @@ export class ExhibitRoomBuilder {
             `src: ${resolvedModelUrl}; maxExtent: ${ROOM_LAYOUT_TOKENS.MODEL_MAX_EXTENT_M}`,
           );
         } else {
-          const sphere = document.createElement("a-sphere");
-          sphere.setAttribute("radius", "0.25");
-          sphere.setAttribute("position", "0 0.25 0");
-          sphere.setAttribute("color", GLB_FALLBACK_COLORS.PRIMARY);
-          sphere.setAttribute("material", "shader: lambert");
-
-          const cone = document.createElement("a-cone");
-          cone.setAttribute("radius-bottom", "0.28");
-          cone.setAttribute("radius-top", "0.1");
-          cone.setAttribute("height", "0.4");
-          cone.setAttribute("position", "0 -0.05 0");
-          cone.setAttribute("color", GLB_FALLBACK_COLORS.SECONDARY);
-          cone.setAttribute("material", "shader: lambert");
-
-          const ring = document.createElement("a-ring");
-          ring.setAttribute("radius-inner", "0.28");
-          ring.setAttribute("radius-outer", "0.34");
-          ring.setAttribute("position", "0 0.1 0");
-          ring.setAttribute("rotation", "90 0 0");
-          ring.setAttribute("color", GLB_FALLBACK_COLORS.RING);
-          ring.setAttribute("material", "shader: lambert; side: double");
-
-          modelGroup.append(sphere, cone, ring);
+          appendFallbackSculptureParts(modelGroup);
         }
 
         const contactShadow = createContactShadowDecal({
@@ -615,7 +604,7 @@ export class ExhibitRoomBuilder {
 
   public static ensureRoom(
     sceneEl: HTMLElement,
-    viewMode: string = "vr",
+    viewMode: string = ViewMode.VR,
     mediaProvider: RoomMediaProvider = emptyRoomMediaProvider,
   ): HTMLElement {
     const existing = sceneEl.querySelector(`#${this.ROOM_CONTAINER_ID}`);

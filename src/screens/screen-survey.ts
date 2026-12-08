@@ -1,7 +1,12 @@
 import { ScreenId, NavigationAction } from "../navigation/index";
 import type { SurveyAnswers } from "../navigation/types";
 import type { ScreenView, NavigationDispatcher } from "./base-screen";
-import { UI_CLASSES, UI_TEXT, CULTURAL_ASSETS } from "./constants";
+import {
+  UI_CLASSES,
+  UI_TEXT,
+  CULTURAL_ASSETS,
+  formatSurveyRatingAriaLabel,
+} from "./constants";
 import { SURVEY_CONSTANTS } from "../survey/constants";
 import { SurveySubmissionService } from "../survey/survey-submission-service";
 
@@ -88,12 +93,12 @@ export class SurveyScreenView implements ScreenView {
       starBtn.setAttribute("data-rating", star.toString());
       starBtn.setAttribute(
         "aria-label",
-        `${star} de ${SURVEY_CONSTANTS.RATING.MAX} flores sagradas`,
+        formatSurveyRatingAriaLabel(star, SURVEY_CONSTANTS.RATING.MAX),
       );
 
       const flowerIcon = document.createElement("img");
       flowerIcon.src = CULTURAL_ASSETS.HIKURI_FLOWER_ICON;
-      flowerIcon.alt = "Híkuri";
+      flowerIcon.alt = UI_TEXT.SURVEY_ICON_ALT_FLOWER;
       flowerIcon.className = "cv-rating-flower-img";
       starBtn.appendChild(flowerIcon);
 

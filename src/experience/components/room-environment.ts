@@ -1,4 +1,8 @@
 import { ROOM_CATALOG, RoomId } from "../../shared/room-catalog";
+import {
+  registerAFrameComponent,
+  resolveThreeRuntime,
+} from "../aframe-runtime";
 import { PERFORMANCE_BUDGET_TOKENS } from "../constants";
 import {
   buildRoomEnvironment,
@@ -36,12 +40,7 @@ export function createRoomEnvironmentComponentDefinition(
   deps: RoomEnvironmentBuildDependencies = {},
 ) {
   const resolveThree = (): RoomEnvironmentThreeLike | undefined =>
-    deps.three ??
-    (globalThis as unknown as {
-      AFRAME?: { THREE?: RoomEnvironmentThreeLike };
-      THREE?: RoomEnvironmentThreeLike;
-    }).AFRAME?.THREE ??
-    (globalThis as unknown as { THREE?: RoomEnvironmentThreeLike }).THREE;
+    deps.three ?? resolveThreeRuntime<RoomEnvironmentThreeLike>();
 
   const mountOrRebuild = function (this: RoomEnvironmentComponentContext) {
     this.cleanup?.();
@@ -115,15 +114,14 @@ export function createRoomEnvironmentComponentDefinition(
   };
 }
 
-const aframeGlobal = (
-  globalThis as unknown as {
-    AFRAME?: { registerComponent: (name: string, def: unknown) => void };
-  }
-).AFRAME;
-
-if (aframeGlobal) {
-  aframeGlobal.registerComponent(
+export function registerRoomEnvironmentComponent(
+  deps?: RoomEnvironmentBuildDependencies,
+): void {
+  registerAFrameComponent(
     "cv-room-environment",
-    createRoomEnvironmentComponentDefinition(),
+    createRoomEnvironmentComponentDefinition(deps),
+    { skipIfRegistered: true },
   );
 }
+
+registerRoomEnvironmentComponent();

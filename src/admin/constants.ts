@@ -115,6 +115,7 @@ export const ADMIN_UI_CLASSES = {
   TAB_PANEL_HIDDEN: "cv-admin-tab-panel--hidden",
   MEDIA_WIDGET: "cv-admin-media-widget",
   MEDIA_QUOTA_BAR: "cv-admin-media-quota",
+  MEDIA_QUOTA_TRACK: "cv-admin-media-quota-track",
   MEDIA_QUOTA_FILL: "cv-admin-media-quota-fill",
   MEDIA_QUOTA_LABEL: "cv-admin-media-quota-label",
   MEDIA_FILTERS: "cv-admin-media-filters",
@@ -584,7 +585,63 @@ export const ADMIN_UI_TEXT = {
     AUDIO_TRACK_DELETE: "Canción eliminada",
     AUDIO_PLAYLIST_UPDATE: "Modo de playlist cambiado",
   } as const,
+  MONTH_ABBREVIATIONS: [
+    "ene",
+    "feb",
+    "mar",
+    "abr",
+    "may",
+    "jun",
+    "jul",
+    "ago",
+    "sep",
+    "oct",
+    "nov",
+    "dic",
+  ] as const,
+  AUDIT_FAILURE_REASONS: {
+    unknown_user: "Usuario no encontrado",
+    invalid_password: "Contraseña incorrecta",
+    account_inactive: "Cuenta desactivada",
+  } as const,
+  AUDIO_ERROR_UNSUPPORTED_FORMAT:
+    "Formato no compatible. Usa únicamente archivos .mp3 o .m4a (AAC).",
+  AUDIO_ERROR_FILE_SIZE:
+    "El archivo de audio debe pesar entre 1 byte y 20 MiB.",
+  AUDIO_ERROR_TITLE_REQUIRED: "El título de la pista es obligatorio.",
+  AUDIO_ERROR_PLAYBACK_MODE_UPDATE:
+    "No se pudo actualizar el modo de reproducción.",
+  MEDIA_ERROR_CATALOG_LOAD: "No se pudo cargar el catálogo multimedia.",
+  MEDIA_ERROR_UPLOAD_GENERIC: "No se pudo subir el archivo multimedia.",
+  MEDIA_ERROR_POSTER_VIDEO_ONLY:
+    "Hubo un error: solo se puede cambiar la miniatura de los videos.",
+  MEDIA_ERROR_POSTER_UPDATE: "No se pudo actualizar la miniatura.",
+  MEDIA_ERROR_POSTER_PRESIGN:
+    "Hubo un error al preparar la subida de la miniatura. Inténtalo de nuevo.",
+  PORTAL_COVER_ERROR_UPLOAD: "No se pudo subir la portada del portal.",
+  PORTAL_COVER_ERROR_DELETE: "No se pudo eliminar la portada del portal.",
+  MEDIA_ERROR_IMAGE_PROCESS: "Hubo un error al procesar la imagen seleccionada.",
+  MEDIA_ERROR_IMAGE_OPEN:
+    "Hubo un error al abrir la imagen: es posible que el archivo esté dañado o no sea compatible.",
+  MEDIA_ERROR_VIDEO_READ:
+    "Hubo un error al leer el video: el archivo parece estar dañado o no es compatible.",
+  MEDIA_ERROR_VIDEO_FORMAT_MP4:
+    "Hubo un error con el formato: el video debe ser un archivo MP4.",
+  MP4_ERROR_INVALID_CONTAINER:
+    "Hubo un error con el video: el archivo seleccionado no es un video MP4 válido. Conviértelo a MP4 e inténtalo de nuevo.",
+  MP4_ERROR_TRUNCATED_ATOM:
+    "Hubo un error al leer el video: el archivo parece estar incompleto o dañado.",
+  MP4_ERROR_OFFSET_OVERFLOW:
+    "Hubo un error al preparar el video: no fue posible optimizar este archivo.",
 } as const;
+
+export function formatMediaVideoTooLargeError(maxMb: number): string {
+  return `Hubo un error con el archivo: el video supera el peso máximo permitido (${maxMb} MB).`;
+}
+
+export function formatAuditReorderCount(count: number): string {
+  return `${count} elementos`;
+}
 
 export const ADMIN_USERS_ENDPOINTS = {
   USERS: "/api/admin/users",
@@ -595,7 +652,7 @@ export const ADMIN_USERS_LIMITS = {
   MIN_USERNAME_LENGTH: 3,
   MAX_USERNAME_LENGTH: 40,
   MIN_PASSWORD_LENGTH: 8,
-  MAX_PASSWORD_LENGTH: 128,
+  MAX_PASSWORD_LENGTH: 72,
   AUDIT_PAGE_SIZE: 20,
 } as const;
 

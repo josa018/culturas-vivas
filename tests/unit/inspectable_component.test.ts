@@ -754,4 +754,28 @@ describe("A-Frame Inspectable Component", () => {
     expect(modelGroup.object3D.rotation.y).toBeGreaterThan(0);
     instance.remove();
   });
+
+  it("detaches host click listener on remove() so subsequent clicks do not trigger inspect()", () => {
+    const def = createInspectableComponentDefinition();
+    const mockEl = createMockEntity({ x: 0, y: 1.4, z: -2.8 });
+
+    const instance: InspectableComponentInstance = Object.create(def);
+    instance.el = mockEl as unknown as InspectableComponentInstance["el"];
+    instance.data = {
+      id: "cleanup-click-test",
+      focalDistance: 1.4,
+      autoRotate: false,
+      rotationSpeed: 0,
+      title: "Cleanup",
+      description: "Desc",
+      mediaType: ExhibitMediaType.IMAGE_2D,
+    };
+
+    const inspectSpy = vi.spyOn(instance, "inspect");
+    instance.init();
+    instance.remove();
+
+    mockEl.dispatchEvent(new Event("click"));
+    expect(inspectSpy).not.toHaveBeenCalled();
+  });
 });

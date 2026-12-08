@@ -8,10 +8,15 @@ pnpm-debug.log*
 lerna-debug.log*
 
 .env
+.env.*
+!.env.example
 assets/raw
 node_modules
 dist
 dist-ssr
+coverage
+.vercel
+*.tsbuildinfo
 *.local
 
 # Editor directories and files

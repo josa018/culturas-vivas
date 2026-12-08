@@ -1,8 +1,17 @@
-import { describe, it, expect, beforeEach, afterEach } from "vitest";
+import { describe, it, expect, beforeEach, afterEach, vi } from "vitest";
 import { AppRouter } from "../../src/app";
+import {
+  PORTAL_ACTIVATED_EVENT,
+  type PortalActivatedEventDetail,
+} from "../../src/experience/components/portal-waypoint";
+import { InspectionState } from "../../src/experience/constants";
 import { ExhibitRoomBuilder } from "../../src/experience/room-builder";
 import { RoomId } from "../../src/experience/types";
-import { setSharedInspectionController } from "../../src/experience/components/inspectable";
+import {
+  getSharedInspectionController,
+  setSharedInspectionController,
+} from "../../src/experience/components/inspectable";
+import { ScreenId } from "../../src/navigation/types";
 
 const MAX_ALLOWED_DURATION_MS = 15000;
 
@@ -15,6 +24,51 @@ type MockSceneElement = HTMLElement & {
   is?: (state: string) => boolean;
 };
 
+function createDeterministicApiFetch(): typeof fetch {
+  return vi.fn(async (input: RequestInfo | URL): Promise<Response> => {
+    const url = typeof input === "string" ? input : input instanceof URL ? input.toString() : input.url;
+    if (url.includes("/api/session/start")) {
+      return new Response(
+        JSON.stringify({ sessionId: "3f2b8c1e-5a4d-4e7b-9c12-8d6f0a1b2c3d" }),
+        { status: 201, headers: { "Content-Type": "application/json" } },
+      );
+    }
+    if (url.includes("/api/session/ping") || url.includes("/api/session/access")) {
+      return new Response(JSON.stringify({ ok: true }), {
+        status: 200,
+        headers: { "Content-Type": "application/json" },
+      });
+    }
+    if (url.includes("/api/survey/submit")) {
+      return new Response(JSON.stringify({ ok: true }), {
+        status: 201,
+        headers: { "Content-Type": "application/json" },
+      });
+    }
+    if (url.includes("/api/media")) {
+      return new Response(JSON.stringify({ items: [], portalCovers: {} }), {
+        status: 200,
+        headers: { "Content-Type": "application/json" },
+      });
+    }
+    if (url.includes("/api/audio")) {
+      return new Response(
+        JSON.stringify({
+          roomId: RoomId.LOBBY,
+          resolvedFromRoomId: RoomId.LOBBY,
+          playbackMode: "SEQUENTIAL",
+          tracks: [],
+        }),
+        { status: 200, headers: { "Content-Type": "application/json" } },
+      );
+    }
+    return new Response(JSON.stringify({ ok: true }), {
+      status: 200,
+      headers: { "Content-Type": "application/json" },
+    });
+  }) as unknown as typeof fetch;
+}
+
 describe("Full Flow Traversal Benchmark (DoD < 15s)", () => {
   let rootElement: HTMLElement;
   let mockScene: MockSceneElement;
@@ -24,6 +78,7 @@ describe("Full Flow Traversal Benchmark (DoD < 15s)", () => {
     if (typeof sessionStorage !== "undefined") {
       sessionStorage.clear();
     }
+    vi.stubGlobal("fetch", createDeterministicApiFetch());
 
     mockScene = document.createElement("a-scene") as MockSceneElement;
     mockScene.isPlaying = false;
@@ -53,7 +108,7 @@ describe("Full Flow Traversal Benchmark (DoD < 15s)", () => {
     document.body.innerHTML = "";
   });
 
-  it("traverses all screens and paths within performance bounds", () => {
+  it("traverses all screens, room transitions, exhibit inspection, and destroy teardown within performance bounds", () => {
     const router = new AppRouter(rootElement);
     const startTime = Date.now();
 
@@ -108,6 +163,47 @@ describe("Full Flow Traversal Benchmark (DoD < 15s)", () => {
     expect(roomGroupVR.getAttribute("data-room-id")).toBe(RoomId.LOBBY);
     expect(roomGroupVR.querySelectorAll(".cv-portal").length).toBe(4);
     expect(roomGroupVR.querySelectorAll(".cv-stand-slot").length).toBe(2);
+
+    // Multi-room traversal: LOBBY -> WIXARIKA -> Exhibit Inspection -> LOBBY
+    mockScene.dispatchEvent(
+      new CustomEvent<PortalActivatedEventDetail>(PORTAL_ACTIVATED_EVENT, {
+        detail: {
+          portalId: "portal-lobby-to-wixarika",
+          targetRoomId: RoomId.WIXARIKA,
+        },
+        bubbles: true,
+      }),
+    );
+    const wixarikaGroup = mockScene.querySelector(
+      "#cv-prototype-room-group",
+    ) as HTMLElement;
+    expect(wixarikaGroup).toBeTruthy();
+    expect(wixarikaGroup.getAttribute("data-room-id")).toBe(RoomId.WIXARIKA);
+
+    const inspectionController = getSharedInspectionController();
+    const firstExhibit = inspectionController.getAllExhibits()[0];
+    expect(firstExhibit).toBeTruthy();
+    expect(inspectionController.focus(firstExhibit!.id)).toBe(true);
+    expect(inspectionController.getState()).toBe(InspectionState.FOCUSING);
+    inspectionController.completeFocus();
+    expect(inspectionController.getState()).toBe(InspectionState.INSPECTING);
+    inspectionController.return();
+    inspectionController.completeReturn();
+    expect(inspectionController.getState()).toBe(InspectionState.IDLE);
+
+    mockScene.dispatchEvent(
+      new CustomEvent<PortalActivatedEventDetail>(PORTAL_ACTIVATED_EVENT, {
+        detail: {
+          portalId: "portal-wixarika-to-lobby",
+          targetRoomId: RoomId.LOBBY,
+        },
+        bubbles: true,
+      }),
+    );
+    const returnedLobbyGroup = mockScene.querySelector(
+      "#cv-prototype-room-group",
+    ) as HTMLElement;
+    expect(returnedLobbyGroup.getAttribute("data-room-id")).toBe(RoomId.LOBBY);
 
     const exitHudBtn = experienceEl.querySelector(
       '[data-action="request-exit"]',
@@ -218,6 +314,11 @@ describe("Full Flow Traversal Benchmark (DoD < 15s)", () => {
     const elapsedMs = Date.now() - startTime;
     expect(elapsedMs).toBeLessThan(MAX_ALLOWED_DURATION_MS);
 
+    // Verify router.destroy() silences subsequent scene events
+    const screenBeforeDestroy = router.getStateMachine().getCurrentScreen();
+    expect(screenBeforeDestroy).toBe(ScreenId.EXPERIENCE_3D);
     router.destroy();
+    mockScene.dispatchEvent(new CustomEvent("exit-vr"));
+    expect(router.getStateMachine().getCurrentScreen()).toBe(ScreenId.EXPERIENCE_3D);
   });
 });

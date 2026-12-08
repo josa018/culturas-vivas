@@ -7,16 +7,18 @@ import {
 import {
   CULTURE_ROOM_IDS,
   MEDIA_DIRTY_VERSION_STORAGE_KEY,
-  PORTAL_COVER_ASSET_KIND,
   ROOM_CATALOG,
   RoomId,
   StandId,
   isCultureRoom,
 } from "../shared/room-catalog";
-import { mapAdminErrorMessage } from "./admin-error-mapper";
 import { AdminFeedbackTimer } from "./admin-feedback-timer";
 import {
-  AdminHttpError,
+  computeReorderedIds,
+  requireAdminAuthHeaders,
+  resolveAdminApiError,
+} from "./admin-store-helpers";
+import {
   createDefaultAdminFetcher,
   type AdminNetworkFetcher,
   type UploadProgressState,
@@ -31,6 +33,12 @@ import {
   type AdminDownloadTrigger,
 } from "./download-trigger";
 import { AdminMediaProcessor } from "./media-processor";
+import {
+  deletePortalCoverOp,
+  replaceVideoPosterOp,
+  uploadPortalCoverOp,
+  type MediaStoreOpsContext,
+} from "./media-portal-cover-ops";
 
 export interface AdminMediaItemRecord extends StandMediaItem {
   readonly mediaKey?: string;
@@ -125,12 +133,6 @@ interface MediaCatalogResponsePayload {
   readonly maxStorageBytes?: number;
 }
 
-interface PortalCoverUpsertResponsePayload {
-  readonly portalCover: AdminPortalCoverRecord;
-  readonly storageUsageBytes?: number;
-  readonly maxStorageBytes?: number;
-}
-
 interface MediaCreateResponsePayload {
   readonly item: AdminMediaItemRecord;
   readonly storageUsageBytes?: number;
@@ -143,8 +145,6 @@ interface MediaDeleteResponsePayload {
 }
 
 export type AdminMediaListener = (state: AdminMediaState) => void;
-
-const HTTP_STATUS_UNAUTHORIZED = 401;
 
 const DEFAULT_EDITABLE_MEDIA_ROOM_ID: RoomId =
   CULTURE_ROOM_IDS[0] ?? RoomId.WIXARIKA;
@@ -232,6 +232,11 @@ export class AdminMediaStore {
     this.updateState({ error: null, successMessage: null, itemSuccess: null });
   }
 
+  public dispose(): void {
+    this.successTimer.clear();
+    this.listeners.clear();
+  }
+
   public getSelectedItems(): AdminMediaItemRecord[] {
     return this.state.items
       .filter(
@@ -265,7 +270,7 @@ export class AdminMediaStore {
         isLoading: false,
       });
     } catch (error) {
-      this.handleApiError(error, "No se pudo cargar el catálogo multimedia.", {
+      this.handleApiError(error, ADMIN_UI_TEXT.MEDIA_ERROR_CATALOG_LOAD, {
         isLoading: false,
       });
     }
@@ -473,7 +478,7 @@ export class AdminMediaStore {
         successMessage: ADMIN_UI_TEXT.MEDIA_SUCCESS_UPLOAD,
       });
     } catch (error) {
-      this.handleApiError(error, "No se pudo subir el archivo multimedia.", {
+      this.handleApiError(error, ADMIN_UI_TEXT.MEDIA_ERROR_UPLOAD_GENERIC, {
         isUploading: false,
         uploadProgress: null,
       });
@@ -495,92 +500,7 @@ export class AdminMediaStore {
   }
 
   public async replaceVideoPoster(id: string, posterFile: Blob): Promise<boolean> {
-    const headers = this.buildAuthHeaders();
-    if (!headers || !this.fetcher.putBinary || !this.fetcher.patch) {
-      return false;
-    }
-    const targetItem = this.state.items.find((item) => item.id === id);
-    if (!targetItem || !isVideoMediaType(targetItem.mediaType)) {
-      this.updateState({
-        error: "Hubo un error: solo se puede cambiar la miniatura de los videos.",
-      });
-      return false;
-    }
-
-    this.updateState({
-      isUploading: true,
-      error: null,
-      successMessage: null,
-      itemSuccess: null,
-    });
-    try {
-      let posterBlob: Blob;
-      let posterMimeType: typeof ADMIN_MEDIA_LIMITS.OUTPUT_IMAGE_MIME;
-      if (typeof this.processor.optimizePosterImage === "function") {
-        const optimizedPoster =
-          await this.processor.optimizePosterImage(posterFile);
-        posterBlob = optimizedPoster.posterBlob;
-        posterMimeType = optimizedPoster.posterMimeType;
-      } else {
-        const optimizedImg = await this.processor.optimizeImage(posterFile);
-        posterBlob = optimizedImg.blob;
-        posterMimeType = optimizedImg.mimeType;
-      }
-
-      const presign = await this.fetcher.post<{
-        poster?: PresignTargetPayload;
-      }>(
-        ADMIN_MEDIA_ENDPOINTS.PRESIGN,
-        {
-          posterOnly: true,
-          roomId: targetItem.roomId,
-          standId: targetItem.standId,
-          posterMimeType,
-          posterSizeBytes: posterBlob.size,
-        },
-        headers,
-      );
-
-      if (!presign.poster) {
-        throw new Error(
-          "Hubo un error al preparar la subida de la miniatura. Inténtalo de nuevo.",
-        );
-      }
-
-      await this.fetcher.putBinary(
-        presign.poster.uploadUrl,
-        posterBlob,
-        presign.poster.headers,
-      );
-
-      const response = await this.fetcher.patch<{ item: AdminMediaItemRecord }>(
-        ADMIN_MEDIA_ENDPOINTS.MEDIA,
-        {
-          id,
-          posterKey: presign.poster.key,
-        },
-        headers,
-      );
-
-      this.markCatalogDirty();
-      this.updateState({
-        items: this.state.items.map((item) =>
-          item.id === id && response?.item ? response.item : item,
-        ),
-        isUploading: false,
-        successMessage: null,
-        itemSuccess: {
-          itemId: id,
-          message: ADMIN_UI_TEXT.MEDIA_SUCCESS_POSTER,
-        },
-      });
-      return true;
-    } catch (error) {
-      this.handleApiError(error, "No se pudo actualizar la miniatura.", {
-        isUploading: false,
-      });
-      return false;
-    }
+    return replaceVideoPosterOp(this.createOpsContext(), id, posterFile);
   }
 
   public async updateItemMetadata(
@@ -620,27 +540,19 @@ export class AdminMediaStore {
   }
 
   public async moveItem(id: string, direction: "up" | "down"): Promise<void> {
-    const standItems = this.getSelectedItems();
-    const index = standItems.findIndex((item) => item.id === id);
-    if (index < 0) {
+    const orderedIds = computeReorderedIds(
+      this.getSelectedItems(),
+      id,
+      direction,
+    );
+    if (!orderedIds) {
       return;
     }
-    const targetIndex = direction === "up" ? index - 1 : index + 1;
-    if (targetIndex < 0 || targetIndex >= standItems.length) {
-      return;
-    }
-
-    const reordered = [...standItems];
-    const [moved] = reordered.splice(index, 1);
-    if (!moved) {
-      return;
-    }
-    reordered.splice(targetIndex, 0, moved);
 
     await this.reorderItems(
       this.state.selectedRoomId,
       this.state.selectedStandId,
-      reordered.map((item) => item.id),
+      orderedIds,
     );
   }
 
@@ -732,131 +644,24 @@ export class AdminMediaStore {
   }
 
   public async uploadPortalCover(roomId: RoomId, file: Blob): Promise<void> {
-    if (!isCultureRoom(roomId)) {
-      return;
-    }
-    const headers = this.buildAuthHeaders();
-    if (!headers || !this.fetcher.putBinary) {
-      return;
-    }
-
-    this.updateState({
-      isUploading: true,
-      uploadProgress: {
-        percent: 5,
-        stageLabel: ADMIN_UI_TEXT.UPLOAD_STAGE_PREPARING,
-      },
-      error: null,
-      successMessage: null,
-    });
-    const emitUploadPercent = (rawPercent: number) => {
-      const scaled = Math.min(
-        95,
-        Math.max(10, Math.round(10 + (rawPercent * 85) / 100)),
-      );
-      this.updateState({
-        uploadProgress: {
-          percent: scaled,
-          stageLabel: ADMIN_UI_TEXT.UPLOAD_STAGE_UPLOADING,
-        },
-      });
-    };
-
-    try {
-      const optimized =
-        typeof this.processor.optimizePortalCoverImage === "function"
-          ? await this.processor.optimizePortalCoverImage(file)
-          : await this.processor.optimizeImage(file);
-
-      const presign = await this.fetcher.post<PresignResponsePayload>(
-        ADMIN_MEDIA_ENDPOINTS.PRESIGN,
-        {
-          assetKind: PORTAL_COVER_ASSET_KIND,
-          roomId,
-          mimeType: optimized.mimeType,
-          fileSizeBytes: optimized.blob.size,
-        },
-        headers,
-      );
-
-      emitUploadPercent(0);
-      await this.fetcher.putBinary(
-        presign.media.uploadUrl,
-        optimized.blob,
-        presign.media.headers,
-        (progress) => emitUploadPercent(progress.percent),
-      );
-
-      this.updateState({
-        uploadProgress: {
-          percent: 96,
-          stageLabel: ADMIN_UI_TEXT.UPLOAD_STAGE_SAVING,
-        },
-      });
-      const saved = await this.fetcher.post<PortalCoverUpsertResponsePayload>(
-        ADMIN_MEDIA_ENDPOINTS.MEDIA,
-        {
-          assetKind: PORTAL_COVER_ASSET_KIND,
-          roomId,
-          imageKey: presign.media.key,
-          mimeType: optimized.mimeType,
-          fileSizeBytes: optimized.blob.size,
-          width: optimized.width,
-          height: optimized.height,
-        },
-        headers,
-      );
-
-      const remaining = this.state.portalCovers.filter(
-        (cover) => cover.roomId !== roomId,
-      );
-      this.markCatalogDirty();
-      this.updateState({
-        portalCovers: [...remaining, saved.portalCover],
-        storageUsageBytes:
-          saved.storageUsageBytes ?? this.state.storageUsageBytes,
-        maxStorageBytes: saved.maxStorageBytes ?? this.state.maxStorageBytes,
-        isUploading: false,
-        uploadProgress: null,
-        successMessage: ADMIN_UI_TEXT.PORTAL_COVER_SUCCESS_UPLOAD,
-      });
-    } catch (error) {
-      this.handleApiError(error, "No se pudo subir la portada del portal.", {
-        isUploading: false,
-        uploadProgress: null,
-      });
-    }
+    await uploadPortalCoverOp(this.createOpsContext(), roomId, file);
   }
 
   public async deletePortalCover(roomId: RoomId): Promise<void> {
-    if (!isCultureRoom(roomId)) {
-      return;
-    }
-    const headers = this.buildAuthHeaders();
-    if (!headers || !this.fetcher.delete) {
-      return;
-    }
+    await deletePortalCoverOp(this.createOpsContext(), roomId);
+  }
 
-    try {
-      const response = await this.fetcher.delete<MediaDeleteResponsePayload>(
-        `${ADMIN_MEDIA_ENDPOINTS.MEDIA}?portalRoomId=${encodeURIComponent(roomId)}`,
-        headers,
-      );
-      this.markCatalogDirty();
-      this.updateState({
-        portalCovers: this.state.portalCovers.filter(
-          (cover) => cover.roomId !== roomId,
-        ),
-        storageUsageBytes:
-          response?.storageUsageBytes ?? this.state.storageUsageBytes,
-        maxStorageBytes:
-          response?.maxStorageBytes ?? this.state.maxStorageBytes,
-        error: null,
-        successMessage: ADMIN_UI_TEXT.PORTAL_COVER_SUCCESS_DELETE,
-      });
-    } catch (error) {
-      this.handleApiError(error, "No se pudo eliminar la portada del portal.");
-    }
+  private createOpsContext(): MediaStoreOpsContext {
+    return {
+      fetcher: this.fetcher,
+      processor: this.processor,
+      getState: () => this.state,
+      buildAuthHeaders: () => this.buildAuthHeaders(),
+      updateState: (patch) => this.updateState(patch),
+      handleApiError: (error, fallback, extra) =>
+        this.handleApiError(error, fallback, extra),
+      markCatalogDirty: () => this.markCatalogDirty(),
+    };
   }
 
   private markCatalogDirty(): void {
@@ -873,12 +678,7 @@ export class AdminMediaStore {
   }
 
   private buildAuthHeaders(): Record<string, string> | null {
-    const token = this.getToken();
-    if (!token) {
-      this.onUnauthorized();
-      return null;
-    }
-    return { Authorization: `Bearer ${token}` };
+    return requireAdminAuthHeaders(this.getToken, this.onUnauthorized);
   }
 
   private handleApiError(
@@ -886,23 +686,14 @@ export class AdminMediaStore {
     fallbackMessage: string,
     extraPatch: Partial<AdminMediaState> = {},
   ): void {
-    if (
-      error instanceof AdminHttpError &&
-      error.status === HTTP_STATUS_UNAUTHORIZED
-    ) {
-      this.updateState({
-        ...extraPatch,
-        error: null,
-        successMessage: null,
-        itemSuccess: null,
-      });
-      this.onUnauthorized();
-      return;
-    }
-    const message = mapAdminErrorMessage(error, fallbackMessage);
+    const resolved = resolveAdminApiError(
+      error,
+      fallbackMessage,
+      this.onUnauthorized,
+    );
     this.updateState({
       ...extraPatch,
-      error: message,
+      error: resolved.isUnauthorized ? null : resolved.message,
       successMessage: null,
       itemSuccess: null,
     });

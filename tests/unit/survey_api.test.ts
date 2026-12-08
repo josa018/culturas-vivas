@@ -1,42 +1,13 @@
-import fs from "node:fs";
-import path from "node:path";
-import { createClient, type Client } from "@libsql/client";
+import type { Client } from "@libsql/client";
 import { describe, it, expect, beforeEach, afterEach } from "vitest";
 import { createSurveySubmitHandler } from "../../api/survey/submit";
 import { SURVEY_CONSTANTS } from "../../src/survey/constants";
+import {
+  createInMemoryMigratedDb,
+  createMockApiResponse,
+} from "../helpers/api-test-harness";
 
-async function applyMigrationsToClient(client: Client): Promise<void> {
-  await client.execute("PRAGMA foreign_keys = ON;");
-  const migrationsDir = path.resolve(process.cwd(), "db/migrations");
-  const files = fs
-    .readdirSync(migrationsDir)
-    .filter((f) => f.endsWith(".sql"))
-    .sort();
-
-  for (const file of files) {
-    const sql = fs.readFileSync(path.join(migrationsDir, file), "utf-8");
-    await client.executeMultiple(sql);
-  }
-}
-
-function createMockResponse() {
-  let statusCode = 0;
-  let body: unknown = null;
-  return {
-    res: {
-      status: (code: number) => {
-        statusCode = code;
-        return {
-          json: (payload: unknown) => {
-            body = payload;
-          },
-        };
-      },
-    },
-    getStatus: () => statusCode,
-    getBody: () => body,
-  };
-}
+const createMockResponse = () => createMockApiResponse<unknown>();
 
 const VALID_SESSION_ID = "3f2b8c1e-5a4d-4e7b-9c12-8d6f0a1b2c3d";
 const MISSING_SESSION_ID = "a1b2c3d4-e5f6-4a7b-8c9d-0e1f2a3b4c5d";
@@ -46,8 +17,7 @@ describe("POST /api/survey/submit & Schema Migrations", () => {
   let handler: ReturnType<typeof createSurveySubmitHandler>;
 
   beforeEach(async () => {
-    client = createClient({ url: ":memory:" });
-    await applyMigrationsToClient(client);
+    client = await createInMemoryMigratedDb();
     const now = Date.now();
     await client.execute({
       sql: "INSERT INTO visitor_sessions (id, created_at, last_ping, ping_count) VALUES (?, ?, ?, 0)",

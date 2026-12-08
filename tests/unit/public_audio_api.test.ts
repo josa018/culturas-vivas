@@ -1,54 +1,21 @@
-import fs from "node:fs";
-import path from "node:path";
-import { createClient, type Client } from "@libsql/client";
+import type { Client } from "@libsql/client";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { createAudioGetHandler } from "../../api/audio";
 import { RoomId } from "../../src/shared/room-catalog";
+import {
+  TEST_PUBLIC_BASE_URL,
+  createInMemoryMigratedDb,
+  createMockApiResponse,
+} from "../helpers/api-test-harness";
 
-const PUBLIC_BASE_URL = "https://pub-test-bucket.r2.dev";
-
-async function applyAllMigrations(client: Client): Promise<void> {
-  const migrationsDir = path.resolve(process.cwd(), "db/migrations");
-  const files = fs
-    .readdirSync(migrationsDir)
-    .filter((f) => f.endsWith(".sql"))
-    .sort();
-  for (const file of files) {
-    const sql = fs.readFileSync(path.join(migrationsDir, file), "utf-8");
-    await client.executeMultiple(sql);
-  }
-}
-
-function createMockRes() {
-  let statusCode = 0;
-  let body: unknown = null;
-  const headers = new Map<string, string>();
-  return {
-    res: {
-      setHeader: (k: string, v: string) => {
-        headers.set(k.toLowerCase(), v);
-      },
-      status: (code: number) => {
-        statusCode = code;
-        return {
-          json: (payload: unknown) => {
-            body = payload;
-          },
-        };
-      },
-    },
-    getStatus: () => statusCode,
-    getBody: () => body as Record<string, unknown>,
-    getHeader: (k: string) => headers.get(k.toLowerCase()),
-  };
-}
+const PUBLIC_BASE_URL = TEST_PUBLIC_BASE_URL;
+const createMockRes = createMockApiResponse;
 
 describe("Public Audio API (/api/audio)", () => {
   let db: Client;
 
   beforeEach(async () => {
-    db = createClient({ url: ":memory:" });
-    await applyAllMigrations(db);
+    db = await createInMemoryMigratedDb();
   });
 
   afterEach(() => {

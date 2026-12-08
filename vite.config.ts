@@ -17,6 +17,7 @@ const PWA_BUILD_TOKENS = {
     "/sw.js",
     "/precache-manifest.json",
   ]),
+  EXCLUDED_PRECACHE_EXTENSIONS: new Set<string>([".map", ".md"]),
 } as const;
 
 function normalizePublicUrlPath(rawPath: string): string {
@@ -42,7 +43,8 @@ export function buildPrecacheAssetList(
     if (PWA_BUILD_TOKENS.EXCLUDED_PRECACHE_PATHS.has(normalized)) {
       continue;
     }
-    if (normalized.endsWith(".map")) {
+    const extension = path.extname(normalized).toLowerCase();
+    if (PWA_BUILD_TOKENS.EXCLUDED_PRECACHE_EXTENSIONS.has(extension)) {
       continue;
     }
     unique.add(normalized);
@@ -232,10 +234,12 @@ function localApiServerlessPlugin(): Plugin {
             default?: (
               sReq: {
                 method?: string;
+                url?: string;
                 body?: unknown;
                 headers?: Record<string, string | string[] | undefined>;
               },
               sRes: {
+                setHeader?: (name: string, value: string) => void;
                 status: (code: number) => { json: (data: unknown) => void };
               },
             ) => Promise<void> | void;

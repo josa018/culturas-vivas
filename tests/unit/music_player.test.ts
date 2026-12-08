@@ -411,4 +411,48 @@ describe("RoomPlaylistClient & MusicPlayer", () => {
     player.stopAll();
     expect(player.isAudible()).toBe(false);
   });
+
+  it("MusicPlayer.dispose() detaches ended and error listeners and resets playback state", async () => {
+    const fakeEl = createFakeAudioElement();
+    const removeSpy = vi.spyOn(fakeEl, "removeEventListener");
+    const player = new MusicPlayer({
+      playlistClient: {
+        fetchRoomPlaylist: async () => ({
+          roomId: RoomId.LOBBY,
+          resolvedFromRoomId: RoomId.LOBBY,
+          playbackMode: "SEQUENTIAL",
+          tracks: [
+            {
+              id: "dispose-1",
+              roomId: RoomId.LOBBY,
+              title: "Lobby 1",
+              artistCredit: "",
+              licenseNote: "",
+              mediaKey: "audio/lobby/dispose-1.m4a",
+              mediaUrl: "https://cdn.example/audio/lobby/dispose-1.m4a",
+              mimeType: "audio/mp4",
+              fileSizeBytes: 1000,
+              durationMs: 60_000,
+              sortOrder: 0,
+              createdAt: 1,
+              updatedAt: 1,
+            },
+          ],
+        }),
+      } as unknown as RoomPlaylistClient,
+      createAudioElement: () => fakeEl,
+    });
+
+    player.setAudible(true);
+    player.setActiveRoom(RoomId.LOBBY);
+    await vi.waitFor(() => {
+      expect(fakeEl.src).toBe("https://cdn.example/audio/lobby/dispose-1.m4a");
+    });
+
+    player.dispose();
+    expect(removeSpy).toHaveBeenCalledWith("ended", expect.any(Function));
+    expect(removeSpy).toHaveBeenCalledWith("error", expect.any(Function));
+    expect(player.isAudible()).toBe(false);
+    expect(fakeEl.paused).toBe(true);
+  });
 });

@@ -1,10 +1,9 @@
+import { ADMIN_UI_TEXT } from "./constants";
+
 export const MP4_FASTSTART_ERRORS = {
-  INVALID_CONTAINER:
-    "Hubo un error con el video: el archivo seleccionado no es un video MP4 válido. Conviértelo a MP4 e inténtalo de nuevo.",
-  TRUNCATED_ATOM:
-    "Hubo un error al leer el video: el archivo parece estar incompleto o dañado.",
-  OFFSET_OVERFLOW:
-    "Hubo un error al preparar el video: no fue posible optimizar este archivo.",
+  INVALID_CONTAINER: ADMIN_UI_TEXT.MP4_ERROR_INVALID_CONTAINER,
+  TRUNCATED_ATOM: ADMIN_UI_TEXT.MP4_ERROR_TRUNCATED_ATOM,
+  OFFSET_OVERFLOW: ADMIN_UI_TEXT.MP4_ERROR_OFFSET_OVERFLOW,
 } as const;
 
 export interface Mp4AtomInfo {

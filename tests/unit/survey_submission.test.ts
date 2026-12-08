@@ -202,4 +202,38 @@ describe("SurveySubmissionService", () => {
 
     expect(offlineQueue.list()).toEqual([{ sessionId: secondId, rating: 4 }]);
   });
+
+  it("extracts numeric status directly from typed HttpStatusError thrown by createDefaultFetcher", async () => {
+    const { HttpStatusError, createDefaultFetcher } = await import(
+      "../../src/session/visitor-session-manager"
+    );
+
+    const err = new HttpStatusError(409, "/api/survey/submit");
+    expect(err).toBeInstanceOf(Error);
+    expect(err.status).toBe(409);
+    expect(err.url).toBe("/api/survey/submit");
+
+    const storage = new InMemorySessionStorage();
+    storage.setItem(SESSION_CONSTANTS.STORAGE_KEY, VALID_LOWERCASE_UUID);
+    const fetcher = new StubSurveyFetcher();
+    fetcher.errorToThrow = err;
+    const service = new SurveySubmissionService(storage, fetcher);
+
+    expect(await service.submit({ rating: 5 })).toEqual({
+      status: "failed",
+      httpStatus: 409,
+    });
+
+    const origFetch = globalThis.fetch;
+    globalThis.fetch = (async () =>
+      ({ ok: false, status: 400 }) as Response) as typeof fetch;
+    try {
+      const defaultFetcher = createDefaultFetcher();
+      await expect(
+        defaultFetcher.post("/api/survey/submit", { rating: 5 }),
+      ).rejects.toMatchObject({ name: "HttpStatusError", status: 400 });
+    } finally {
+      globalThis.fetch = origFetch;
+    }
+  });
 });

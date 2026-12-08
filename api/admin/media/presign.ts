@@ -1,13 +1,12 @@
 import { randomUUID } from "node:crypto";
 import type { Client } from "@libsql/client";
-import {
-  authorizeAdminRequest,
-  type AdminTokenClaims,
-} from "../../_auth.js";
+import { authorizeAdminRequest, type AdminTokenClaims } from "../../_auth.js";
 import { getDb } from "../../_db.js";
 import {
   API_HTTP_STATUS,
+  logApiError,
   parseJsonObjectBody,
+  setNoStoreHeader,
   type ServerlessRequest,
   type ServerlessResponse,
 } from "../../_http.js";
@@ -16,10 +15,11 @@ import {
   AUDIO_PRESIGN_ASSET_KIND,
   AUDIO_STORAGE_LIMITS,
   buildAudioKeyPrefix,
-  fetchCombinedStorageUsageBytes,
   validateAudioPresignRequest,
 } from "../../_audio-validation.js";
+import { fetchCombinedStorageUsageBytes } from "../../_media-catalog.js";
 import {
+  buildMediaKeyPrefix,
   MEDIA_STORAGE_LIMITS,
   MIME_TO_EXTENSION,
   validatePortalCoverPresignRequest,
@@ -33,8 +33,13 @@ import {
 } from "../../../src/shared/room-catalog.js";
 import {
   createMediaStorageProviderFromEnv,
+  STORAGE_DEFAULTS,
   type MediaStorageProvider,
+  type PresignedUploadTarget,
 } from "../../_storage.js";
+
+const DEFAULT_IMAGE_EXTENSION = "webp";
+const DEFAULT_AUDIO_EXTENSION = "mp3";
 
 export interface PresignMediaHandlerDeps {
   readonly resolveDb?: () => Client;
@@ -45,6 +50,66 @@ export interface PresignMediaHandlerDeps {
   readonly generateId?: () => string;
 }
 
+interface PresignJob {
+  readonly incomingBytes: number;
+  readonly errorScope: string;
+  readonly errorMessage: string;
+  readonly signTargets: (
+    storage: MediaStorageProvider,
+    itemId: string,
+  ) => Promise<{
+    readonly media?: PresignedUploadTarget;
+    readonly poster?: PresignedUploadTarget;
+  }>;
+}
+
+async function executePresignedUpload(
+  job: PresignJob,
+  res: ServerlessResponse,
+  resolveDb: () => Client,
+  resolveStorage: () => MediaStorageProvider,
+  generateId: () => string,
+): Promise<void> {
+  try {
+    const db = resolveDb();
+    const storageUsageBytes = await fetchCombinedStorageUsageBytes(db);
+    const quotaCheck = validateQuotaCapacity(
+      storageUsageBytes,
+      job.incomingBytes,
+    );
+    if (!quotaCheck.ok) {
+      res.status(quotaCheck.status).json({
+        error: quotaCheck.error,
+        storageUsageBytes,
+        maxStorageBytes: MEDIA_STORAGE_LIMITS.MAX_TOTAL_BYTES,
+      });
+      return;
+    }
+
+    const storage = resolveStorage();
+    const itemId = generateId();
+    const signed = await job.signTargets(storage, itemId);
+
+    res.status(API_HTTP_STATUS.OK).json({
+      itemId,
+      storageProvider: storage.getProviderId(),
+      ...(signed.media ? { media: signed.media } : {}),
+      ...(signed.poster ? { poster: signed.poster } : {}),
+      storageUsageBytes,
+      maxStorageBytes: MEDIA_STORAGE_LIMITS.MAX_TOTAL_BYTES,
+    });
+  } catch (error) {
+    logApiError(job.errorScope, error);
+    res.status(API_HTTP_STATUS.INTERNAL_SERVER_ERROR).json({
+      error: job.errorMessage,
+    });
+  }
+}
+
+/**
+ * Issues AWS SigV4 presigned R2 upload URLs for stand media, standalone video posters,
+ * portal covers (`media` permission), and room audio tracks (`audio` permission).
+ */
 export function createPresignMediaHandler(deps: PresignMediaHandlerDeps = {}) {
   const resolveDb = deps.resolveDb ?? getDb;
   const resolveStorage =
@@ -55,6 +120,8 @@ export function createPresignMediaHandler(deps: PresignMediaHandlerDeps = {}) {
     req: ServerlessRequest,
     res: ServerlessResponse,
   ): Promise<void> {
+    setNoStoreHeader(res);
+
     if (req.method !== "POST") {
       res.status(API_HTTP_STATUS.METHOD_NOT_ALLOWED).json({
         error: "Method not allowed. Use POST.",
@@ -62,11 +129,21 @@ export function createPresignMediaHandler(deps: PresignMediaHandlerDeps = {}) {
       return;
     }
 
-    const auth = await authorizeAdminRequest({
-      headers: req.headers,
-      resolveDb,
-      verifyToken: deps.verifyToken,
-    });
+    let auth;
+    try {
+      auth = await authorizeAdminRequest({
+        headers: req.headers,
+        resolveDb,
+        verifyToken: deps.verifyToken,
+      });
+    } catch (error) {
+      logApiError("/api/admin/media/presign#auth", error);
+      res.status(API_HTTP_STATUS.INTERNAL_SERVER_ERROR).json({
+        error: "Failed to verify administrative session.",
+      });
+      return;
+    }
+
     if (!auth.ok) {
       res.status(auth.status).json({ error: auth.error });
       return;
@@ -110,48 +187,28 @@ export function createPresignMediaHandler(deps: PresignMediaHandlerDeps = {}) {
           .json({ error: coverValidation.error });
         return;
       }
-
-      const validatedCover = coverValidation.value;
-      try {
-        const db = resolveDb();
-        const storageUsageBytes = await fetchCombinedStorageUsageBytes(db);
-        const quotaCheck = validateQuotaCapacity(
-          storageUsageBytes,
-          validatedCover.fileSizeBytes,
-        );
-        if (!quotaCheck.ok) {
-          res.status(quotaCheck.status).json({
-            error: quotaCheck.error,
-            storageUsageBytes,
-            maxStorageBytes: MEDIA_STORAGE_LIMITS.MAX_TOTAL_BYTES,
-          });
-          return;
-        }
-
-        const storage = resolveStorage();
-        const itemId = generateId();
-        const coverExt = MIME_TO_EXTENSION[validatedCover.mimeType] ?? "webp";
-        const coverKey = `${buildPortalCoverKeyPrefix(validatedCover.roomId)}${itemId}.${coverExt}`;
-        const media = await storage.createPresignedUpload({
-          objectKey: coverKey,
-          contentType: validatedCover.mimeType,
-          contentLength: validatedCover.fileSizeBytes,
-          expiresInSeconds: MEDIA_STORAGE_LIMITS.PRESIGN_TTL_SECONDS,
-        });
-
-        res.status(API_HTTP_STATUS.OK).json({
-          itemId,
-          storageProvider: storage.getProviderId(),
-          media,
-          storageUsageBytes,
-          maxStorageBytes: MEDIA_STORAGE_LIMITS.MAX_TOTAL_BYTES,
-        });
-      } catch (error) {
-        console.error("[/api/admin/media/presign] Portal cover Error:", error);
-        res.status(API_HTTP_STATUS.INTERNAL_SERVER_ERROR).json({
-          error: "Failed to generate portal cover upload signature.",
-        });
-      }
+      const v = coverValidation.value;
+      await executePresignedUpload(
+        {
+          incomingBytes: v.fileSizeBytes,
+          errorScope: "/api/admin/media/presign#portal-cover",
+          errorMessage: "Failed to generate portal cover upload signature.",
+          signTargets: async (storage, itemId) => {
+            const ext = MIME_TO_EXTENSION[v.mimeType] ?? DEFAULT_IMAGE_EXTENSION;
+            const media = await storage.createPresignedUpload({
+              objectKey: `${buildPortalCoverKeyPrefix(v.roomId)}${itemId}.${ext}`,
+              contentType: v.mimeType,
+              contentLength: v.fileSizeBytes,
+              expiresInSeconds: MEDIA_STORAGE_LIMITS.PRESIGN_TTL_SECONDS,
+            });
+            return { media };
+          },
+        },
+        res,
+        resolveDb,
+        resolveStorage,
+        generateId,
+      );
       return;
     }
 
@@ -167,50 +224,29 @@ export function createPresignMediaHandler(deps: PresignMediaHandlerDeps = {}) {
           .json({ error: audioValidation.error });
         return;
       }
-
-      const validatedAudio = audioValidation.value;
-      try {
-        const db = resolveDb();
-        const storageUsageBytes = await fetchCombinedStorageUsageBytes(db);
-        const quotaCheck = validateQuotaCapacity(
-          storageUsageBytes,
-          validatedAudio.fileSizeBytes,
-        );
-        if (!quotaCheck.ok) {
-          res.status(quotaCheck.status).json({
-            error: quotaCheck.error,
-            storageUsageBytes,
-            maxStorageBytes: MEDIA_STORAGE_LIMITS.MAX_TOTAL_BYTES,
-          });
-          return;
-        }
-
-        const storage = resolveStorage();
-        const itemId = generateId();
-        const audioExt =
-          AUDIO_MIME_TO_EXTENSION[validatedAudio.mimeType] ?? "mp3";
-        const audioKey = `${buildAudioKeyPrefix(validatedAudio.roomId)}${itemId}.${audioExt}`;
-
-        const media = await storage.createPresignedUpload({
-          objectKey: audioKey,
-          contentType: validatedAudio.mimeType,
-          contentLength: validatedAudio.fileSizeBytes,
-          expiresInSeconds: AUDIO_STORAGE_LIMITS.PRESIGN_TTL_SECONDS,
-        });
-
-        res.status(API_HTTP_STATUS.OK).json({
-          itemId,
-          storageProvider: storage.getProviderId(),
-          media,
-          storageUsageBytes,
-          maxStorageBytes: MEDIA_STORAGE_LIMITS.MAX_TOTAL_BYTES,
-        });
-      } catch (error) {
-        console.error("[/api/admin/media/presign] Audio Error:", error);
-        res.status(API_HTTP_STATUS.INTERNAL_SERVER_ERROR).json({
-          error: "Failed to generate audio upload signature.",
-        });
-      }
+      const v = audioValidation.value;
+      await executePresignedUpload(
+        {
+          incomingBytes: v.fileSizeBytes,
+          errorScope: "/api/admin/media/presign#audio",
+          errorMessage: "Failed to generate audio upload signature.",
+          signTargets: async (storage, itemId) => {
+            const ext =
+              AUDIO_MIME_TO_EXTENSION[v.mimeType] ?? DEFAULT_AUDIO_EXTENSION;
+            const media = await storage.createPresignedUpload({
+              objectKey: `${buildAudioKeyPrefix(v.roomId)}${itemId}.${ext}`,
+              contentType: v.mimeType,
+              contentLength: v.fileSizeBytes,
+              expiresInSeconds: AUDIO_STORAGE_LIMITS.PRESIGN_TTL_SECONDS,
+            });
+            return { media };
+          },
+        },
+        res,
+        resolveDb,
+        resolveStorage,
+        generateId,
+      );
       return;
     }
 
@@ -227,51 +263,29 @@ export function createPresignMediaHandler(deps: PresignMediaHandlerDeps = {}) {
           .json({ error: posterValidation.error });
         return;
       }
-
-      const validatedPoster = posterValidation.value;
-      try {
-        const db = resolveDb();
-        const storageUsageBytes = await fetchCombinedStorageUsageBytes(db);
-        const quotaCheck = validateQuotaCapacity(
-          storageUsageBytes,
-          validatedPoster.posterSizeBytes,
-        );
-        if (!quotaCheck.ok) {
-          res.status(quotaCheck.status).json({
-            error: quotaCheck.error,
-            storageUsageBytes,
-            maxStorageBytes: MEDIA_STORAGE_LIMITS.MAX_TOTAL_BYTES,
-          });
-          return;
-        }
-
-        const storage = resolveStorage();
-        const itemId = generateId();
-        const roomSegment = validatedPoster.roomId.toLowerCase();
-        const standSegment = validatedPoster.standId.toLowerCase();
-        const posterExt =
-          MIME_TO_EXTENSION[validatedPoster.posterMimeType] ?? "webp";
-        const posterKey = `rooms/${roomSegment}/${standSegment}/${itemId}-poster.${posterExt}`;
-        const poster = await storage.createPresignedUpload({
-          objectKey: posterKey,
-          contentType: validatedPoster.posterMimeType,
-          contentLength: validatedPoster.posterSizeBytes,
-          expiresInSeconds: MEDIA_STORAGE_LIMITS.PRESIGN_TTL_SECONDS,
-        });
-
-        res.status(API_HTTP_STATUS.OK).json({
-          itemId,
-          storageProvider: storage.getProviderId(),
-          poster,
-          storageUsageBytes,
-          maxStorageBytes: MEDIA_STORAGE_LIMITS.MAX_TOTAL_BYTES,
-        });
-      } catch (error) {
-        console.error("[/api/admin/media/presign] Poster-only Error:", error);
-        res.status(API_HTTP_STATUS.INTERNAL_SERVER_ERROR).json({
-          error: "Failed to generate poster upload signature.",
-        });
-      }
+      const v = posterValidation.value;
+      await executePresignedUpload(
+        {
+          incomingBytes: v.posterSizeBytes,
+          errorScope: "/api/admin/media/presign#poster-only",
+          errorMessage: "Failed to generate poster upload signature.",
+          signTargets: async (storage, itemId) => {
+            const ext =
+              MIME_TO_EXTENSION[v.posterMimeType] ?? DEFAULT_IMAGE_EXTENSION;
+            const poster = await storage.createPresignedUpload({
+              objectKey: `${buildMediaKeyPrefix(v.roomId, v.standId)}${itemId}-poster.${ext}`,
+              contentType: v.posterMimeType,
+              contentLength: v.posterSizeBytes,
+              expiresInSeconds: MEDIA_STORAGE_LIMITS.PRESIGN_TTL_SECONDS,
+            });
+            return { poster };
+          },
+        },
+        res,
+        resolveDb,
+        resolveStorage,
+        generateId,
+      );
       return;
     }
 
@@ -284,76 +298,46 @@ export function createPresignMediaHandler(deps: PresignMediaHandlerDeps = {}) {
       posterMimeType: body.posterMimeType,
       posterSizeBytes: body.posterSizeBytes,
     });
-
     if (!validation.ok) {
       res.status(validation.status).json({ error: validation.error });
       return;
     }
-
-    const validated = validation.value;
-
-    try {
-      const db = resolveDb();
-      const storageUsageBytes = await fetchCombinedStorageUsageBytes(db);
-      const totalIncomingBytes =
-        validated.fileSizeBytes + (validated.posterSizeBytes ?? 0);
-
-      const quotaCheck = validateQuotaCapacity(
-        storageUsageBytes,
-        totalIncomingBytes,
-      );
-      if (!quotaCheck.ok) {
-        res.status(quotaCheck.status).json({
-          error: quotaCheck.error,
-          storageUsageBytes,
-          maxStorageBytes: MEDIA_STORAGE_LIMITS.MAX_TOTAL_BYTES,
-        });
-        return;
-      }
-
-      const storage = resolveStorage();
-      const itemId = generateId();
-      const roomSegment = validated.roomId.toLowerCase();
-      const standSegment = validated.standId.toLowerCase();
-      const mediaExt = MIME_TO_EXTENSION[validated.mimeType] ?? "bin";
-      const mediaKey = `rooms/${roomSegment}/${standSegment}/${itemId}.${mediaExt}`;
-
-      const media = await storage.createPresignedUpload({
-        objectKey: mediaKey,
-        contentType: validated.mimeType,
-        contentLength: validated.fileSizeBytes,
-        expiresInSeconds: MEDIA_STORAGE_LIMITS.PRESIGN_TTL_SECONDS,
-      });
-
-      let poster:
-        | Awaited<ReturnType<MediaStorageProvider["createPresignedUpload"]>>
-        | undefined;
-
-      if (validated.posterMimeType && validated.posterSizeBytes) {
-        const posterExt = MIME_TO_EXTENSION[validated.posterMimeType] ?? "webp";
-        const posterKey = `rooms/${roomSegment}/${standSegment}/${itemId}-poster.${posterExt}`;
-        poster = await storage.createPresignedUpload({
-          objectKey: posterKey,
-          contentType: validated.posterMimeType,
-          contentLength: validated.posterSizeBytes,
-          expiresInSeconds: MEDIA_STORAGE_LIMITS.PRESIGN_TTL_SECONDS,
-        });
-      }
-
-      res.status(API_HTTP_STATUS.OK).json({
-        itemId,
-        storageProvider: storage.getProviderId(),
-        media,
-        ...(poster ? { poster } : {}),
-        storageUsageBytes,
-        maxStorageBytes: MEDIA_STORAGE_LIMITS.MAX_TOTAL_BYTES,
-      });
-    } catch (error) {
-      console.error("[/api/admin/media/presign] Error:", error);
-      res.status(API_HTTP_STATUS.INTERNAL_SERVER_ERROR).json({
-        error: "Failed to generate upload signature.",
-      });
-    }
+    const v = validation.value;
+    await executePresignedUpload(
+      {
+        incomingBytes: v.fileSizeBytes + (v.posterSizeBytes ?? 0),
+        errorScope: "/api/admin/media/presign",
+        errorMessage: "Failed to generate upload signature.",
+        signTargets: async (storage, itemId) => {
+          const prefix = buildMediaKeyPrefix(v.roomId, v.standId);
+          const mediaExt =
+            MIME_TO_EXTENSION[v.mimeType] ??
+            STORAGE_DEFAULTS.FALLBACK_EXTENSION;
+          const media = await storage.createPresignedUpload({
+            objectKey: `${prefix}${itemId}.${mediaExt}`,
+            contentType: v.mimeType,
+            contentLength: v.fileSizeBytes,
+            expiresInSeconds: MEDIA_STORAGE_LIMITS.PRESIGN_TTL_SECONDS,
+          });
+          let poster: PresignedUploadTarget | undefined;
+          if (v.posterMimeType && v.posterSizeBytes) {
+            const posterExt =
+              MIME_TO_EXTENSION[v.posterMimeType] ?? DEFAULT_IMAGE_EXTENSION;
+            poster = await storage.createPresignedUpload({
+              objectKey: `${prefix}${itemId}-poster.${posterExt}`,
+              contentType: v.posterMimeType,
+              contentLength: v.posterSizeBytes,
+              expiresInSeconds: MEDIA_STORAGE_LIMITS.PRESIGN_TTL_SECONDS,
+            });
+          }
+          return { media, poster };
+        },
+      },
+      res,
+      resolveDb,
+      resolveStorage,
+      generateId,
+    );
   };
 }
 

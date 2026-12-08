@@ -1,6 +1,4 @@
-import fs from "node:fs";
-import path from "node:path";
-import { createClient, type Client } from "@libsql/client";
+import type { Client } from "@libsql/client";
 import { describe, it, expect, beforeEach, afterEach } from "vitest";
 import {
   extractBearerToken,
@@ -16,44 +14,18 @@ import { createPresignMediaHandler } from "../../api/admin/media/presign";
 import { createAdminStatsHandler } from "../../api/admin/stats";
 import { createSessionAccessHandler } from "../../api/session/access";
 import { ADMIN_AUDIT_ACTIONS } from "../../api/_audit";
+import {
+  TEST_JWT_SECRET,
+  createInMemoryMigratedDb,
+  createMockApiResponse,
+} from "../helpers/api-test-harness";
 
-const TEST_JWT_SECRET = "test-secret-minimum-32-bytes-long-for-hs256";
 const SESSION_A = "3f2b8c1e-5a4d-4e7b-9c12-8d6f0a1b2c3d";
 const SESSION_B = "a1b2c3d4-e5f6-4a7b-8c9d-0e1f2a3b4c5d";
 const SESSION_C = "b2c3d4e5-f6a7-4b8c-9d0e-1f2a3b4c5d6e";
 const MISSING_SESSION = "99999999-1111-4222-8333-444444444444";
 
-async function applyAllMigrations(client: Client): Promise<void> {
-  await client.execute("PRAGMA foreign_keys = ON;");
-  const migrationsDir = path.resolve(process.cwd(), "db/migrations");
-  const files = fs
-    .readdirSync(migrationsDir)
-    .filter((f) => f.endsWith(".sql"))
-    .sort();
-  for (const file of files) {
-    const sql = fs.readFileSync(path.join(migrationsDir, file), "utf-8");
-    await client.executeMultiple(sql);
-  }
-}
-
-function createMockResponse() {
-  let statusCode = 0;
-  let body: unknown = null;
-  return {
-    res: {
-      status: (code: number) => {
-        statusCode = code;
-        return {
-          json: (payload: unknown) => {
-            body = payload;
-          },
-        };
-      },
-    },
-    getStatus: () => statusCode,
-    getBody: () => body,
-  };
-}
+const createMockResponse = () => createMockApiResponse<unknown>();
 
 describe("Admin Auth Helpers (_auth.ts)", () => {
   it("hashes passwords with bcryptjs and verifies matching vs non-matching passwords", async () => {
@@ -106,8 +78,7 @@ describe("Admin Login, Access Logs & Stats API", () => {
   let client: Client;
 
   beforeEach(async () => {
-    client = createClient({ url: ":memory:" });
-    await applyAllMigrations(client);
+    client = await createInMemoryMigratedDb();
   });
 
   afterEach(() => {

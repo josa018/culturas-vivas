@@ -7,6 +7,9 @@ import {
 import {
   API_HTTP_STATUS,
   extractQueryParam,
+  logApiError,
+  parsePositiveInt,
+  setNoStoreHeader,
   type ServerlessRequest,
   type ServerlessResponse,
 } from "../_http.js";
@@ -31,7 +34,6 @@ export const ADMIN_STATS_CONFIG = {
   DEFAULT_SURVEY_PAGE: 1,
   DEFAULT_SURVEY_PAGE_SIZE: 10,
   MAX_SURVEY_PAGE_SIZE: 50,
-  RECENT_SURVEYS_LIMIT: 50,
   DEFAULT_RANGE: "day" as AdminStatsRange,
   WEEKDAYS_ES: ["Dom", "Lun", "Mar", "Mié", "Jue", "Vie", "Sáb"] as const,
   MONTHS_ES: [
@@ -129,18 +131,6 @@ function parseSurveySort(raw: string | null): SurveySortOption {
   return "newest";
 }
 
-function parsePositiveInt(
-  raw: string | null,
-  fallback: number,
-  max?: number,
-): number {
-  const parsed = Number(raw);
-  if (!Number.isInteger(parsed) || parsed < 1) {
-    return fallback;
-  }
-  return max !== undefined ? Math.min(parsed, max) : parsed;
-}
-
 function buildAttendanceWindow(
   nowMs: number,
   range: AdminStatsRange,
@@ -211,7 +201,8 @@ function buildAttendanceWindow(
 
 /**
  * Authenticated telemetry endpoint returning live visitor concurrency,
- * 24-hour (`UTC-7`) session buckets, SQL average rating, and persisted surveys.
+ * selectable (`day` | `week` | `month` | `year`) `UTC-7` session buckets,
+ * SQL average rating, and filtered/paginated visitor surveys.
  */
 export function createAdminStatsHandler(deps: AdminStatsHandlerDeps = {}) {
   const resolveDb = deps.resolveDb ?? getDb;
@@ -221,6 +212,8 @@ export function createAdminStatsHandler(deps: AdminStatsHandlerDeps = {}) {
     req: ServerlessRequest,
     res: ServerlessResponse,
   ): Promise<void> {
+    setNoStoreHeader(res);
+
     if (req.method !== "GET") {
       res.status(API_HTTP_STATUS.METHOD_NOT_ALLOWED).json({
         error: "Method not allowed. Use GET.",
@@ -228,18 +221,18 @@ export function createAdminStatsHandler(deps: AdminStatsHandlerDeps = {}) {
       return;
     }
 
-    const auth = await authorizeAdminRequest({
-      headers: req.headers,
-      requiredPermission: "telemetry",
-      resolveDb,
-      verifyToken: deps.verifyToken,
-    });
-    if (!auth.ok) {
-      res.status(auth.status).json({ error: auth.error });
-      return;
-    }
-
     try {
+      const auth = await authorizeAdminRequest({
+        headers: req.headers,
+        requiredPermission: "telemetry",
+        resolveDb,
+        verifyToken: deps.verifyToken,
+      });
+      if (!auth.ok) {
+        res.status(auth.status).json({ error: auth.error });
+        return;
+      }
+
       const nowMs = now();
       const range = parseStatsRange(extractQueryParam(req, "range"));
       const surveyMode = parseSurveyMode(extractQueryParam(req, "surveyMode"));
@@ -393,7 +386,8 @@ export function createAdminStatsHandler(deps: AdminStatsHandlerDeps = {}) {
         totalSurveys,
         timestamp: nowMs,
       });
-    } catch {
+    } catch (error) {
+      logApiError("/api/admin/stats", error);
       res.status(API_HTTP_STATUS.INTERNAL_SERVER_ERROR).json({
         error: "Could not retrieve administrative telemetry.",
       });

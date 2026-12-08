@@ -1,3 +1,4 @@
+import { registerAFrameComponent } from "../aframe-runtime";
 import {
   CAMERA_CURTAIN_RADIUS_M,
   CURTAIN_RENDER_ORDER,
@@ -250,17 +251,10 @@ export function createCameraCurtainComponentDefinition() {
 }
 
 export function registerCameraCurtainComponent(): void {
-  const globalAframe = (
-    globalThis as unknown as {
-      AFRAME?: { registerComponent: (name: string, def: unknown) => void };
-    }
-  ).AFRAME;
-  if (globalAframe && typeof globalAframe.registerComponent === "function") {
-    globalAframe.registerComponent(
-      "cv-camera-curtain",
-      createCameraCurtainComponentDefinition(),
-    );
-  }
+  registerAFrameComponent(
+    "cv-camera-curtain",
+    createCameraCurtainComponentDefinition(),
+  );
 }
 
 export function ensureCameraCurtain(cameraEl: HTMLElement): HTMLElement {

@@ -1,3 +1,7 @@
+import {
+  registerAFrameComponent,
+  resolveThreeRuntime,
+} from "../aframe-runtime";
 import { RETICLE_TOKENS, STAND_MEDIA_WAKE_EVENT } from "../constants";
 import {
   computeNormalizedDeviceCoords,
@@ -80,7 +84,7 @@ function pickLiveElementAtPoint(
   if (!sceneEl?.camera) {
     return null;
   }
-  const threeGlobal = (globalThis as unknown as { THREE?: ThreeRaycasterModule }).THREE;
+  const threeGlobal = resolveThreeRuntime<ThreeRaycasterModule>();
   if (!threeGlobal?.Raycaster) {
     return null;
   }
@@ -383,25 +387,11 @@ export function ensureTouchRaycaster(
 export function registerTouchRaycasterComponent(
   deps?: TouchRaycasterDependencies,
 ): void {
-  const globalAFrame = (
-    globalThis as unknown as {
-      AFRAME?: {
-        components?: Record<string, unknown>;
-        registerComponent: (name: string, def: unknown) => void;
-      };
-    }
-  ).AFRAME;
-
-  if (
-    globalAFrame &&
-    typeof globalAFrame.registerComponent === "function" &&
-    !globalAFrame.components?.["cv-touch-raycaster"]
-  ) {
-    globalAFrame.registerComponent(
-      "cv-touch-raycaster",
-      createTouchRaycasterComponentDefinition(deps),
-    );
-  }
+  registerAFrameComponent(
+    "cv-touch-raycaster",
+    createTouchRaycasterComponentDefinition(deps),
+    { skipIfRegistered: true },
+  );
 }
 
 if (typeof globalThis !== "undefined") {

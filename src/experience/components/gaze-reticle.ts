@@ -1,4 +1,5 @@
 import { ViewMode } from "../../navigation/types";
+import { registerAFrameComponent } from "../aframe-runtime";
 import {
   DEFAULT_RETICLE_PREFERENCES,
   INSPECTION_TIMINGS,
@@ -427,19 +428,20 @@ export function createGazeReticleComponentDefinition(
       );
       this.lastAppliedZ = initialTransform.z;
       this.lastAppliedScale = initialTransform.scale;
-      const container = document.createElement("a-entity") as GazeReticleEntity;
+      const container = document.createElement(
+        "a-entity",
+      ) as unknown as GazeReticleEntity;
       container.setAttribute("class", "cv-gaze-reticle-group");
       container.setAttribute("position", `0 0 ${initialTransform.z}`);
       container.setAttribute(
         "scale",
         `${initialTransform.scale} ${initialTransform.scale} ${initialTransform.scale}`,
       );
-      container.setAttribute(
-        "visible",
-        this.visibilityMode === "ACTIVE" ? "true" : "false",
-      );
+      container.setAttribute("visible", "false");
 
-      const idleHalo = document.createElement("a-entity") as GazeReticleEntity;
+      const idleHalo = document.createElement(
+        "a-entity",
+      ) as unknown as GazeReticleEntity;
       idleHalo.setAttribute("class", "cv-reticle-halo");
       idleHalo.setAttribute(
         "geometry",
@@ -450,7 +452,9 @@ export function createGazeReticleComponentDefinition(
         `shader: flat; color: ${RETICLE_TOKENS.IDLE_HALO_COLOR}; opacity: ${RETICLE_TOKENS.IDLE_HALO_OPACITY}; transparent: true; depthTest: false`,
       );
 
-      const idleDot = document.createElement("a-entity") as GazeReticleEntity;
+      const idleDot = document.createElement(
+        "a-entity",
+      ) as unknown as GazeReticleEntity;
       idleDot.setAttribute("class", "cv-reticle-dot");
       idleDot.setAttribute(
         "geometry",
@@ -461,7 +465,9 @@ export function createGazeReticleComponentDefinition(
         `shader: flat; color: ${RETICLE_TOKENS.IDLE_DOT_COLOR}; opacity: 0.95; transparent: true; depthTest: false`,
       );
 
-      const progressRing = document.createElement("a-entity") as GazeReticleEntity;
+      const progressRing = document.createElement(
+        "a-entity",
+      ) as unknown as GazeReticleEntity;
       progressRing.setAttribute("class", "cv-reticle-progress");
       progressRing.setAttribute("visible", "false");
       progressRing.setAttribute("geometry", buildProgressGeometryAttr(0));
@@ -470,7 +476,9 @@ export function createGazeReticleComponentDefinition(
         `shader: flat; color: ${this.accentColor}; opacity: 0.95; transparent: true; depthTest: false; side: double`,
       );
 
-      const confirmRing = document.createElement("a-entity") as GazeReticleEntity;
+      const confirmRing = document.createElement(
+        "a-entity",
+      ) as unknown as GazeReticleEntity;
       confirmRing.setAttribute("class", "cv-reticle-confirm");
       confirmRing.setAttribute("visible", "false");
       confirmRing.setAttribute("scale", RETICLE_TOKENS.BASE_SCALE);
@@ -633,7 +641,6 @@ export function createGazeReticleComponentDefinition(
     },
 
     tick: function (this: GazeReticleComponentInstance) {
-      syncRaycasterStereoLayer(this.el);
       const now = resolveNowMs();
       const activeViewMode = deps.getViewMode ? deps.getViewMode() : this.viewMode;
       const isInspecting =
@@ -818,25 +825,11 @@ export function createGazeReticleComponentDefinition(
 export function registerGazeReticleComponent(
   deps?: GazeReticleDependencies,
 ): void {
-  const globalAFrame = (
-    globalThis as unknown as {
-      AFRAME?: {
-        components?: Record<string, unknown>;
-        registerComponent: (name: string, def: unknown) => void;
-      };
-    }
-  ).AFRAME;
-
-  if (
-    globalAFrame &&
-    typeof globalAFrame.registerComponent === "function" &&
-    !globalAFrame.components?.["cv-gaze-reticle"]
-  ) {
-    globalAFrame.registerComponent(
-      "cv-gaze-reticle",
-      createGazeReticleComponentDefinition(deps),
-    );
-  }
+  registerAFrameComponent(
+    "cv-gaze-reticle",
+    createGazeReticleComponentDefinition(deps),
+    { skipIfRegistered: true },
+  );
 }
 
 if (typeof globalThis !== "undefined") {

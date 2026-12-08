@@ -7,9 +7,20 @@ interface VercelRewriteRule {
   readonly destination: string;
 }
 
+interface VercelHeaderEntry {
+  readonly key: string;
+  readonly value: string;
+}
+
+interface VercelHeaderRule {
+  readonly source: string;
+  readonly headers: readonly VercelHeaderEntry[];
+}
+
 interface VercelConfig {
   readonly $schema?: string;
   readonly rewrites?: readonly VercelRewriteRule[];
+  readonly headers?: readonly VercelHeaderRule[];
 }
 
 const TEST_CONFIG = {
@@ -77,6 +88,42 @@ describe("Vercel SPA Routing Configuration", () => {
 
     for (const apiPath of TEST_CONFIG.API_PATHS) {
       expect(regex.test(apiPath)).toBe(false);
+    }
+  });
+
+  it("declares HTTP security headers and no-cache rules for SW and PWA manifests", () => {
+    const rawContent = fs.readFileSync(configPath, "utf-8");
+    const parsed: VercelConfig = JSON.parse(rawContent);
+
+    expect(Array.isArray(parsed.headers)).toBe(true);
+    const rules = parsed.headers ?? [];
+
+    const globalRule = rules.find((r) => r.source === "/(.*)");
+    expect(globalRule).toBeDefined();
+    const globalHeaderMap = new Map(
+      (globalRule?.headers ?? []).map((h) => [h.key, h.value]),
+    );
+    expect(globalHeaderMap.get("X-Content-Type-Options")).toBe("nosniff");
+    expect(globalHeaderMap.get("X-Frame-Options")).toBe("DENY");
+    expect(globalHeaderMap.get("Referrer-Policy")).toBe(
+      "strict-origin-when-cross-origin",
+    );
+    expect(globalHeaderMap.get("Strict-Transport-Security")).toContain(
+      "max-age=31536000",
+    );
+    expect(globalHeaderMap.get("Permissions-Policy")).toBeDefined();
+
+    for (const noCachePath of [
+      "/sw.js",
+      "/precache-manifest.json",
+      "/manifest.webmanifest",
+    ]) {
+      const rule = rules.find((r) => r.source === noCachePath);
+      expect(rule).toBeDefined();
+      const cacheControl = rule?.headers.find(
+        (h) => h.key.toLowerCase() === "cache-control",
+      )?.value;
+      expect(cacheControl).toBe("no-cache, must-revalidate");
     }
   });
 });

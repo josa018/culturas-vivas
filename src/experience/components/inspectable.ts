@@ -12,10 +12,33 @@ import {
   STATION_ARCHITECTURE_TOKENS,
 } from "../constants";
 import { estimateBillboardContentHeightPx } from "../canvas-text-renderer";
+import {
+  isAFrameActive,
+  registerAFrameComponent,
+  setElementClickable,
+} from "../aframe-runtime";
 import { ExhibitInspectionController } from "../inspection-controller";
 import { computeExhibitBillboardTopY } from "../media-stand-layout";
 import { createContactShadowDecal } from "../shadow-baker";
 import { createCanvasTextPlane } from "./canvas-text";
+
+const INSPECTABLE_UI_TOKENS = {
+  CLOSE_BUTTON_BG_COLOR: "#e11d48",
+  CLOSE_BUTTON_TEXT_COLOR: "#ffffff",
+  CLOSE_BUTTON_POS_X: 0.68,
+  CLOSE_BUTTON_POS_Z: 0.05,
+  CLOSE_TEXT_SIZE_M: 0.11,
+  CLOSE_TEXT_FONT_SIZE_PX: 76,
+  CLOSE_TEXT_CANVAS_PX: 128,
+  CLOSE_TEXT_OFFSET_Z: 0.01,
+  BILLBOARD_MIN_CARD_HEIGHT_M: 0.24,
+  BILLBOARD_MIN_INNER_HEIGHT_M: 0.2,
+  BILLBOARD_CONTENT_OFFSET_Z: 0.03,
+  CONTACT_SHADOW_WIDTH_M: 0.95,
+  CONTACT_SHADOW_DEPTH_M: 0.95,
+  CONTACT_SHADOW_Y_OFFSET_M: -1.18,
+  LEGACY_PEDESTAL_REST_Y_M: -0.4,
+} as const;
 
 let sharedInspectionController: ExhibitInspectionController | null = null;
 
@@ -67,6 +90,7 @@ export interface InspectableComponentInstance {
     setAttribute?: (name: string, value: string) => void;
   } | null;
   unsubscribeController: (() => void) | null;
+  hostClickHandler?: (() => void) | null;
   transitionEpoch: number;
   panelDelayTimer: ReturnType<typeof setTimeout> | null;
   hideBillboardTimer: ReturnType<typeof setTimeout> | null;
@@ -100,24 +124,11 @@ export function computeModelTurntableDeltaRad(
   return (clampedMs / 1000) * rotationSpeedRadPerSec;
 }
 
-function isAFrameActive(): boolean {
-  return (
-    typeof globalThis !== "undefined" &&
-    Boolean((globalThis as unknown as { AFRAME?: unknown }).AFRAME)
-  );
-}
-
 function setClickableState(el: HTMLElement | null, enabled: boolean): void {
   if (!el) {
     return;
   }
-  const current = el.getAttribute("class") ?? "";
-  const classes = current.split(/\s+/).filter(Boolean);
-  const filtered = classes.filter((cls) => cls !== "clickable");
-  if (enabled) {
-    filtered.push("clickable");
-  }
-  el.setAttribute("class", filtered.join(" "));
+  setElementClickable(el, enabled);
 }
 
 function sampleEntityPositionAttr(el: HTMLElement, fallback: string): string {
@@ -154,6 +165,13 @@ function sampleEntityPositionAttr(el: HTMLElement, fallback: string): string {
   return fallback;
 }
 
+/**
+ * Cancels in-flight inspection timers and removes stale animation completion
+ * listeners before a new transition epoch starts. Paired with the monotonic
+ * `transitionEpoch` counter, this guarantees late `animationcomplete` events
+ * from an interrupted inspect/return cycle cannot snap the exhibit or billboard
+ * back to an outdated transform.
+ */
 function clearPendingTimersAndListeners(
   instance: InspectableComponentInstance,
 ): void {
@@ -303,7 +321,7 @@ export function createInspectableComponentDefinition() {
         paddingY: CANVAS_TEXT_DEFAULTS.BILLBOARD_PADDING_Y_PX,
         titleRightReservePx: EXHIBIT_DIMENSIONS.BILLBOARD_TITLE_RIGHT_RESERVE_PX,
         autoHeight: true,
-        position: "0 0 0.03",
+        position: `0 0 ${INSPECTABLE_UI_TOKENS.BILLBOARD_CONTENT_OFFSET_Z}`,
       });
 
       // Top-right circular close button (becomes .clickable only when billboard is open)
@@ -313,7 +331,10 @@ export function createInspectableComponentDefinition() {
         "geometry",
         `primitive: circle; radius: ${EXHIBIT_DIMENSIONS.CLOSE_BUTTON_RADIUS}; segments: ${RENDERER_QUALITY_TOKENS.CIRCLE_SEGMENTS}`,
       );
-      returnBtn.setAttribute("material", "color: #e11d48; shader: flat");
+      returnBtn.setAttribute(
+        "material",
+        `color: ${INSPECTABLE_UI_TOKENS.CLOSE_BUTTON_BG_COLOR}; shader: flat`,
+      );
       returnBtn.setAttribute("data-action", "return-exhibit");
 
       const applyExhibitBillboardHeight = (contentHeightM: number) => {
@@ -324,11 +345,17 @@ export function createInspectableComponentDefinition() {
         const cardHeight = Number(
           Math.min(
             EXHIBIT_DIMENSIONS.BILLBOARD_HEIGHT,
-            Math.max(0.24, safeContentH + EXHIBIT_DIMENSIONS.BILLBOARD_FRAME_PAD),
+            Math.max(
+              INSPECTABLE_UI_TOKENS.BILLBOARD_MIN_CARD_HEIGHT_M,
+              safeContentH + EXHIBIT_DIMENSIONS.BILLBOARD_FRAME_PAD,
+            ),
           ).toFixed(3),
         );
         const innerHeight = Number(
-          Math.max(0.2, cardHeight - EXHIBIT_DIMENSIONS.BILLBOARD_FRAME_PAD).toFixed(3),
+          Math.max(
+            INSPECTABLE_UI_TOKENS.BILLBOARD_MIN_INNER_HEIGHT_M,
+            cardHeight - EXHIBIT_DIMENSIONS.BILLBOARD_FRAME_PAD,
+          ).toFixed(3),
         );
         const centerY = Number((billboardTopY - cardHeight / 2).toFixed(3));
         const returnBtnY = Number(
@@ -349,7 +376,10 @@ export function createInspectableComponentDefinition() {
           "position",
           `0 ${centerY} ${INSPECTION_TARGET_TOKENS.MODEL_BILLBOARD_OFFSET_Z}`,
         );
-        returnBtn.setAttribute("position", `0.68 ${returnBtnY} 0.05`);
+        returnBtn.setAttribute(
+          "position",
+          `${INSPECTABLE_UI_TOKENS.CLOSE_BUTTON_POS_X} ${returnBtnY} ${INSPECTABLE_UI_TOKENS.CLOSE_BUTTON_POS_Z}`,
+        );
       };
 
       const estimatedPx = estimateBillboardContentHeightPx({
@@ -379,17 +409,17 @@ export function createInspectableComponentDefinition() {
 
       const returnText = createCanvasTextPlane({
         value: EXHIBIT_DICTIONARY.CLOSE_ICON,
-        color: "#ffffff",
+        color: INSPECTABLE_UI_TOKENS.CLOSE_BUTTON_TEXT_COLOR,
         align: "center",
         baseline: "middle",
-        width: 0.11,
-        height: 0.11,
-        fontSizePx: 76,
+        width: INSPECTABLE_UI_TOKENS.CLOSE_TEXT_SIZE_M,
+        height: INSPECTABLE_UI_TOKENS.CLOSE_TEXT_SIZE_M,
+        fontSizePx: INSPECTABLE_UI_TOKENS.CLOSE_TEXT_FONT_SIZE_PX,
         fontWeight: "700",
-        canvasWidth: 128,
-        canvasHeight: 128,
+        canvasWidth: INSPECTABLE_UI_TOKENS.CLOSE_TEXT_CANVAS_PX,
+        canvasHeight: INSPECTABLE_UI_TOKENS.CLOSE_TEXT_CANVAS_PX,
         maxLines: 1,
-        position: "0 0 0.01",
+        position: `0 0 ${INSPECTABLE_UI_TOKENS.CLOSE_TEXT_OFFSET_Z}`,
       });
       returnBtn.appendChild(returnText);
 
@@ -418,9 +448,9 @@ export function createInspectableComponentDefinition() {
       ) {
         this.el.appendChild(
           createContactShadowDecal({
-            width: 0.95,
-            depth: 0.95,
-            yOffset: -1.18,
+            width: INSPECTABLE_UI_TOKENS.CONTACT_SHADOW_WIDTH_M,
+            depth: INSPECTABLE_UI_TOKENS.CONTACT_SHADOW_DEPTH_M,
+            yOffset: INSPECTABLE_UI_TOKENS.CONTACT_SHADOW_Y_OFFSET_M,
           }),
         );
       }
@@ -439,11 +469,13 @@ export function createInspectableComponentDefinition() {
       );
 
       // Handle focus trigger on exhibit click
-      this.el.addEventListener?.("click", () => {
+      const onHostClick = () => {
         if (this.state === InspectionState.IDLE) {
           this.inspect();
         }
-      });
+      };
+      this.hostClickHandler = onHostClick;
+      this.el.addEventListener?.("click", onHostClick);
     },
 
     inspect: function (this: InspectableComponentInstance) {
@@ -503,14 +535,19 @@ export function createInspectableComponentDefinition() {
         this.el.addEventListener("animationcomplete__inspect", onComplete);
       }
 
-      // Counter-translate pedestal if present so it remains grounded at gallery coords
+      /**
+       * Counter-translate the child pedestal by rotating the negated world-space
+       * exhibit delta `(-dx, -dy, -dz)` by `-galleryRotation.y` into the exhibit's
+       * local frame (`R_y(-yaw) * (-dx, -dz)`). This keeps the pedestal anchored on
+       * the gallery floor while the parent exhibit glides toward the viewer.
+       */
       const pedestal =
         this.el.querySelector(".cv-model-pedestal") ??
         this.el.querySelector("a-cylinder");
       if (pedestal) {
         const restY = pedestal.classList.contains("cv-model-pedestal")
           ? STATION_ARCHITECTURE_TOKENS.PEDESTAL_REST_Y
-          : -0.4;
+          : INSPECTABLE_UI_TOKENS.LEGACY_PEDESTAL_REST_Y_M;
         const dx = targetPos.x - this.galleryPosition.x;
         const dy = targetPos.y - this.galleryPosition.y;
         const dz = targetPos.z - this.galleryPosition.z;
@@ -815,6 +852,10 @@ export function createInspectableComponentDefinition() {
     remove: function (this: InspectableComponentInstance) {
       this.transitionEpoch++;
       clearPendingTimersAndListeners(this);
+      if (this.hostClickHandler) {
+        this.el.removeEventListener?.("click", this.hostClickHandler);
+        this.hostClickHandler = null;
+      }
       if (this.unsubscribeController) {
         this.unsubscribeController();
         this.unsubscribeController = null;
@@ -830,17 +871,10 @@ export function createInspectableComponentDefinition() {
 }
 
 export function registerInspectableComponent(): void {
-  const globalAframe = (
-    globalThis as unknown as {
-      AFRAME?: { registerComponent: (name: string, def: unknown) => void };
-    }
-  ).AFRAME;
-  if (globalAframe && typeof globalAframe.registerComponent === "function") {
-    globalAframe.registerComponent(
-      "cv-inspectable",
-      createInspectableComponentDefinition(),
-    );
-  }
+  registerAFrameComponent(
+    "cv-inspectable",
+    createInspectableComponentDefinition(),
+  );
 }
 
 // Auto-register if AFRAME is already loaded in the environment

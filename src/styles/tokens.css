@@ -1,0 +1,217 @@
+@font-face {
+  font-family: "Atkinson Hyperlegible Next";
+  font-style: normal;
+  font-weight: 400;
+  font-display: swap;
+  src: url("/fonts/atkinson-hyperlegible-next-latin-ext.woff2") format("woff2");
+  unicode-range: U+0100-02BA, U+02BD-02C5, U+02C7-02CC, U+02CE-02D7, U+02DD-02FF, U+0304, U+0308, U+0329, U+1D00-1DBF, U+1E00-1E9F, U+1EF2-1EFF, U+2020, U+20A0-20AB, U+20AD-20C4, U+2113, U+2C60-2C7F, U+A720-A7FF;
+}
+@font-face {
+  font-family: "Atkinson Hyperlegible Next";
+  font-style: normal;
+  font-weight: 400;
+  font-display: swap;
+  src: url("/fonts/atkinson-hyperlegible-next-latin.woff2") format("woff2");
+  unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD;
+}
+@font-face {
+  font-family: "Atkinson Hyperlegible Next";
+  font-style: normal;
+  font-weight: 600;
+  font-display: swap;
+  src: url("/fonts/atkinson-hyperlegible-next-latin-ext.woff2") format("woff2");
+  unicode-range: U+0100-02BA, U+02BD-02C5, U+02C7-02CC, U+02CE-02D7, U+02DD-02FF, U+0304, U+0308, U+0329, U+1D00-1DBF, U+1E00-1E9F, U+1EF2-1EFF, U+2020, U+20A0-20AB, U+20AD-20C4, U+2113, U+2C60-2C7F, U+A720-A7FF;
+}
+@font-face {
+  font-family: "Atkinson Hyperlegible Next";
+  font-style: normal;
+  font-weight: 600;
+  font-display: swap;
+  src: url("/fonts/atkinson-hyperlegible-next-latin.woff2") format("woff2");
+  unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD;
+}
+@font-face {
+  font-family: "Atkinson Hyperlegible Next";
+  font-style: normal;
+  font-weight: 700;
+  font-display: swap;
+  src: url("/fonts/atkinson-hyperlegible-next-latin-ext.woff2") format("woff2");
+  unicode-range: U+0100-02BA, U+02BD-02C5, U+02C7-02CC, U+02CE-02D7, U+02DD-02FF, U+0304, U+0308, U+0329, U+1D00-1DBF, U+1E00-1E9F, U+1EF2-1EFF, U+2020, U+20A0-20AB, U+20AD-20C4, U+2113, U+2C60-2C7F, U+A720-A7FF;
+}
+@font-face {
+  font-family: "Atkinson Hyperlegible Next";
+  font-style: normal;
+  font-weight: 700;
+  font-display: swap;
+  src: url("/fonts/atkinson-hyperlegible-next-latin.woff2") format("woff2");
+  unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD;
+}
+@font-face {
+  font-family: "Bricolage Grotesque";
+  font-style: normal;
+  font-weight: 600;
+  font-display: swap;
+  src: url("/fonts/bricolage-grotesque-latin-ext.woff2") format("woff2");
+  unicode-range: U+0100-02BA, U+02BD-02C5, U+02C7-02CC, U+02CE-02D7, U+02DD-02FF, U+0304, U+0308, U+0329, U+1D00-1DBF, U+1E00-1E9F, U+1EF2-1EFF, U+2020, U+20A0-20AB, U+20AD-20C4, U+2113, U+2C60-2C7F, U+A720-A7FF;
+}
+@font-face {
+  font-family: "Bricolage Grotesque";
+  font-style: normal;
+  font-weight: 600;
+  font-display: swap;
+  src: url("/fonts/bricolage-grotesque-latin.woff2") format("woff2");
+  unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD;
+}
+@font-face {
+  font-family: "Bricolage Grotesque";
+  font-style: normal;
+  font-weight: 700;
+  font-display: swap;
+  src: url("/fonts/bricolage-grotesque-latin-ext.woff2") format("woff2");
+  unicode-range: U+0100-02BA, U+02BD-02C5, U+02C7-02CC, U+02CE-02D7, U+02DD-02FF, U+0304, U+0308, U+0329, U+1D00-1DBF, U+1E00-1E9F, U+1EF2-1EFF, U+2020, U+20A0-20AB, U+20AD-20C4, U+2113, U+2C60-2C7F, U+A720-A7FF;
+}
+@font-face {
+  font-family: "Bricolage Grotesque";
+  font-style: normal;
+  font-weight: 700;
+  font-display: swap;
+  src: url("/fonts/bricolage-grotesque-latin.woff2") format("woff2");
+  unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD;
+}
+
+:root {
+  /* Traditional Nayarit Mineral Pigment Tokens (Deep Night Loom) */
+  --cv-color-surface-base: #0B0F17;
+  --cv-color-surface-container: #141923;
+  --cv-color-surface-container-high: #1D2433;
+  --cv-color-accent-cempasuchil: #E5A933;
+  --cv-color-accent-cochinilla: #D44A3A;
+  --cv-color-accent-turquesa: #1DA89D;
+  --cv-color-text-bone: #F3EEE4;
+  --cv-color-text-muted: #B8B1A5;
+  --cv-color-border-faja: rgba(243, 238, 228, 0.14);
+  --cv-color-emblem-rim: rgba(243, 238, 228, 0.48);
+  --cv-faja-border-height: 24px;
+  --cv-asset-faja-border-pattern: url("/assets/branding/faja_wixarika_pattern.svg");
+  --cv-asset-faja-pattern: var(--cv-asset-faja-border-pattern);
+  --cv-asset-textile-warp-grid: url("/assets/backgrounds/textile-warp-grid.svg");
+
+  /* Semantic Deep Night Surface Tones */
+  --md-sys-color-background: var(--cv-color-surface-base);
+  --md-sys-color-surface: var(--cv-color-surface-base);
+  --md-sys-color-surface-container-lowest: #080B10;
+  --md-sys-color-surface-container-low: #10141C;
+  --md-sys-color-surface-container: var(--cv-color-surface-container);
+  --md-sys-color-surface-container-high: var(--cv-color-surface-container-high);
+  --md-sys-color-surface-container-highest: #283042;
+
+  /* Primary & Accent Tones Mapped to Cultural Mineral Palette */
+  --md-sys-color-primary: var(--cv-color-accent-cempasuchil);
+  --md-sys-color-on-primary: #0B0F17;
+  --md-sys-color-secondary: var(--cv-color-accent-turquesa);
+  --md-sys-color-secondary-container: #0D4B46;
+  --md-sys-color-on-secondary: #0B0F17;
+  --md-sys-color-on-secondary-container: #F3EEE4;
+
+  /* Semantic Mineral Tint & Focus Tokens */
+  --cv-accent-primary-tint: rgba(229, 169, 51, 0.16);
+  --cv-accent-primary-tint-strong: rgba(229, 169, 51, 0.24);
+  --cv-accent-primary-border: rgba(229, 169, 51, 0.42);
+  --cv-accent-secondary-tint: rgba(29, 168, 157, 0.16);
+  --cv-accent-secondary-border: rgba(29, 168, 157, 0.44);
+  --cv-surface-hover: rgba(243, 238, 228, 0.06);
+  --cv-surface-subtle-border: rgba(243, 238, 228, 0.1);
+
+  /* Neutrals & Outlines */
+  --md-sys-color-outline: #73777F;
+  --md-sys-color-outline-variant: var(--cv-color-border-faja);
+  --md-sys-color-on-surface: var(--cv-color-text-bone);
+  --md-sys-color-on-surface-variant: var(--cv-color-text-muted);
+  --md-sys-color-error: #F28B82;
+
+  /* Semantic Status & Star Tones */
+  --md-custom-star-gold: var(--cv-color-accent-cempasuchil);
+  --cv-color-status-online: #22c55e;
+  --cv-color-status-offline: #ef4444;
+
+  /* Typography */
+  --cv-font-family:
+    "Atkinson Hyperlegible Next", system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+  --cv-font-family-display:
+    "Bricolage Grotesque", "Atkinson Hyperlegible Next", system-ui, sans-serif;
+
+  /* Sizing, Elevation & Transitions */
+  --cv-min-touch-target: 48px;
+  --cv-radius-small: 8px;
+  --cv-radius-medium: 12px;
+  --cv-radius-card: 16px;
+  --cv-radius-modal: 20px;
+  --cv-radius-pill: 9999px;
+  --cv-transition-duration: 220ms;
+  --cv-transition-easing: cubic-bezier(0.22, 1, 0.36, 1);
+
+  /* Splash Footer & Partner Logo Scale Tokens */
+  --cv-splash-footer-max-width: 1440px;
+  --cv-splash-footer-pad-inline: clamp(4px, 3vw, 48px);
+  --cv-partner-logo-height-wide: 30px;
+  --cv-partner-logo-height-horizontal: 32px;
+  --cv-partner-logo-height-emblem: 40px;
+
+  /* Tutorial Segmented Audio Selector Tokens */
+  --cv-tutorial-segmented-bg: var(--md-sys-color-surface-container-lowest);
+  --cv-tutorial-segmented-off-bg: var(--cv-color-surface-container-high);
+  --cv-tutorial-segmented-off-border: rgba(243, 238, 228, 0.24);
+  --cv-tutorial-segmented-on-bg: var(--md-sys-color-secondary-container);
+  --cv-tutorial-segmented-on-border: var(--cv-color-accent-turquesa);
+}
+
+::selection {
+  background-color: var(--cv-accent-primary-tint-strong);
+  color: var(--md-sys-color-on-surface);
+}
+
+*,
+*::before,
+*::after {
+  box-sizing: border-box;
+  margin: 0;
+  padding: 0;
+  -webkit-tap-highlight-color: transparent;
+}
+
+html,
+body {
+  width: 100%;
+  height: 100%;
+  overflow: hidden;
+  background-color: var(--md-sys-color-background);
+  color: var(--md-sys-color-on-surface);
+  font-family: var(--cv-font-family);
+  font-size: 16px;
+  line-height: 1.5;
+  caret-color: var(--md-sys-color-primary);
+  user-select: none;
+}
+
+/* Tokenized WCAG Sensor Status Banner */
+#vr-status-message,
+.cv-status-banner {
+  display: none;
+  position: fixed;
+  top: max(16px, env(safe-area-inset-top));
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 9999;
+  max-width: min(460px, calc(100vw - 32px));
+  padding: 12px 18px;
+  border-radius: var(--cv-radius-medium);
+  background-color: rgba(20, 25, 35, 0.94);
+  border: 1px solid var(--cv-accent-primary-border);
+  color: var(--cv-color-text-bone);
+  font-family: var(--cv-font-family);
+  font-size: 15px;
+  font-weight: 600;
+  line-height: 1.4;
+  text-align: center;
+  box-shadow: 0 12px 28px rgba(0, 0, 0, 0.45);
+}

@@ -188,7 +188,6 @@ export class CardboardStereoSession {
   private activeScene: CardboardStereoSceneLike | null = null;
   private originalRender: ((scene: unknown, camera: unknown) => void) | null =
     null;
-  private stereoCamera: CardboardStereoCameraLike | null = null;
   private distortionPipeline: CardboardDistortionPipelinePort | null = null;
   private touchLockPort: CameraTouchLockPort | null = null;
   private savedTouchEnabled: boolean | null = null;
@@ -357,7 +356,6 @@ export class CardboardStereoSession {
     this.active = true;
     this.activeScene = scene;
     this.originalRender = originalRender;
-    this.stereoCamera = stereoCamera;
     this.distortionPipeline = pipeline;
 
     scene.addState?.(CARDBOARD_STEREO_TOKENS.VR_MODE_STATE);
@@ -380,7 +378,6 @@ export class CardboardStereoSession {
     this.active = false;
     this.activeScene = null;
     this.originalRender = null;
-    this.stereoCamera = null;
     this.distortionPipeline = null;
     this.touchLockPort = null;
     this.savedTouchEnabled = null;

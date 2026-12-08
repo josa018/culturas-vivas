@@ -1,13 +1,5 @@
-import { ExhibitMediaType } from "../../experience/constants";
 import {
-  isHalfSbsMediaType,
-  isVideoMediaType,
-  type StandMediaType,
-} from "../../experience/media-types";
-import {
-  CULTURE_PORTAL_TITLES,
   CULTURE_ROOM_IDS,
-  type CultureRoomId,
   ROOM_CATALOG,
   ROOM_TITLES,
   RoomId,
@@ -22,83 +14,28 @@ import type {
   AdminMediaItemRecord,
   AdminMediaState,
   AdminMediaStore,
-  AdminPortalCoverRecord,
   UploadProgressState,
 } from "../media-store";
 import {
   createCounterField,
   createFormSectionGroup,
-  createInlineEditHeader,
   createInlineErrorBanner,
-  createItemActionMenu,
   createLabeledField,
   createListContextHeader,
   createListLoadingSkeleton,
   createListPaginationBar,
   createModernFileInput,
   createStatusBanners,
+  createStorageQuotaBar,
   createUploadProgressBar,
   paginateSlice,
 } from "./admin-form-helpers";
-
-const SVG_NS = "http://www.w3.org/2000/svg";
-const BYTES_PER_MIB = 1_048_576;
-const PERCENT_MAX = 100;
-const ADMIN_MEDIA_FORMAT = {
-  STANDARD_2D: "2D",
-  HALF_SBS: "SBS",
-} as const;
-
-function createPortalChevronSvg(): SVGSVGElement {
-  const svg = document.createElementNS(SVG_NS, "svg");
-  svg.setAttribute("viewBox", "0 0 24 24");
-  svg.setAttribute("width", "16");
-  svg.setAttribute("height", "16");
-  svg.setAttribute("fill", "none");
-  svg.setAttribute("stroke", "currentColor");
-  svg.setAttribute("stroke-width", "2");
-  svg.setAttribute("stroke-linecap", "round");
-  svg.setAttribute("stroke-linejoin", "round");
-  svg.setAttribute("aria-hidden", "true");
-  svg.classList.add(ADMIN_UI_CLASSES.PORTAL_COVERS_CHEVRON);
-
-  const path = document.createElementNS(SVG_NS, "path");
-  path.setAttribute("d", "M6 9l6 6 6-6");
-  svg.appendChild(path);
-  return svg;
-}
-
-function resolveMediaKind(
-  isVideo: boolean,
-  isHalfSbs: boolean,
-): StandMediaType {
-  if (isVideo) {
-    return isHalfSbs
-      ? ExhibitMediaType.VIDEO_STEREO_SBS
-      : ExhibitMediaType.VIDEO_2D;
-  }
-  return isHalfSbs
-    ? ExhibitMediaType.IMAGE_STEREO_SBS
-    : ExhibitMediaType.IMAGE_2D;
-}
-
-function getFriendlyMediaTypeLabel(mediaType: StandMediaType): string {
-  switch (mediaType) {
-    case ExhibitMediaType.IMAGE_STEREO_SBS:
-      return ADMIN_UI_TEXT.MEDIA_KIND_IMAGE_SBS;
-    case ExhibitMediaType.VIDEO_2D:
-      return ADMIN_UI_TEXT.MEDIA_KIND_VIDEO_2D;
-    case ExhibitMediaType.VIDEO_STEREO_SBS:
-      return ADMIN_UI_TEXT.MEDIA_KIND_VIDEO_SBS;
-    case ExhibitMediaType.IMAGE_2D:
-    default:
-      return ADMIN_UI_TEXT.MEDIA_KIND_IMAGE_2D;
-  }
-}
-
-function formatMegabytes(bytes: number): number {
-  return Math.round(bytes / BYTES_PER_MIB);
-}
+import {
+  ADMIN_MEDIA_FORMAT,
+  createMediaItemCard,
+  resolveMediaKind,
+} from "./media-item-card";
+import { PortalCoversPanel } from "./portal-covers-panel";
 
 /**
  * Interactive /admin panel widget for uploading, downloading, editing, reordering, and deleting stand media.
@@ -106,8 +43,8 @@ function formatMegabytes(bytes: number): number {
 export class MediaManagerWidget {
   private readonly store: AdminMediaStore;
   private container: HTMLElement | null = null;
-  private quotaLabelEl: HTMLElement | null = null;
-  private quotaFillEl: HTMLElement | null = null;
+  private updateQuotaFn: ((usedBytes: number, maxBytes: number) => void) | null =
+    null;
   private roomSelectEl: HTMLSelectElement | null = null;
   private standSelectEl: HTMLSelectElement | null = null;
   private syncBannersFn:
@@ -122,14 +59,13 @@ export class MediaManagerWidget {
     | null = null;
   private syncPaginationFn: ((page: number, totalPages: number) => void) | null =
     null;
-  private portalCoversGridEl: HTMLElement | null = null;
+  private portalCoversPanel: PortalCoversPanel | null = null;
   private unsubscribe: (() => void) | null = null;
   private editingItemId: string | null = null;
   private confirmingDeleteId: string | null = null;
   private posterPreviewObjectUrl: string | null = null;
   private currentPage = 1;
   private lastSelectionKey = "";
-  private portalCoversExpanded = false;
   private cardCleanupFns: Array<() => void> = [];
 
   constructor(store: AdminMediaStore) {
@@ -160,19 +96,10 @@ export class MediaManagerWidget {
 
     titleGroup.append(title, subtitle);
 
-    const quotaContainer = document.createElement("div");
-    quotaContainer.className = ADMIN_UI_CLASSES.MEDIA_QUOTA_BAR;
+    const quotaBar = createStorageQuotaBar();
+    this.updateQuotaFn = quotaBar.update;
 
-    const quotaLabel = document.createElement("span");
-    quotaLabel.className = ADMIN_UI_CLASSES.MEDIA_QUOTA_LABEL;
-    const quotaTrack = document.createElement("div");
-    quotaTrack.className = "cv-admin-media-quota-track";
-    const quotaFill = document.createElement("div");
-    quotaFill.className = ADMIN_UI_CLASSES.MEDIA_QUOTA_FILL;
-    quotaTrack.appendChild(quotaFill);
-    quotaContainer.append(quotaLabel, quotaTrack);
-
-    header.append(titleGroup, quotaContainer);
+    header.append(titleGroup, quotaBar.element);
 
     const { toastRegion, syncBanners } = createStatusBanners({
       onDismissError: () => this.store.clearFeedback(),
@@ -574,67 +501,15 @@ export class MediaManagerWidget {
     });
     this.syncPaginationFn = pagination.sync;
 
-    const portalCoversSection = document.createElement("div");
-    portalCoversSection.className = ADMIN_UI_CLASSES.PORTAL_COVERS_SECTION;
-    portalCoversSection.setAttribute("data-portal-covers-section", "true");
-
-    const portalToggleBtn = document.createElement("button");
-    portalToggleBtn.type = "button";
-    portalToggleBtn.className = ADMIN_UI_CLASSES.PORTAL_COVERS_TOGGLE;
-    portalToggleBtn.setAttribute("data-action", "toggle-portal-covers");
-    portalToggleBtn.setAttribute("aria-controls", "cv-portal-covers-body");
-
-    const portalToggleText = document.createElement("div");
-    portalToggleText.className = ADMIN_UI_CLASSES.PORTAL_COVERS_TOGGLE_TEXT;
-
-    const portalHeading = document.createElement("h3");
-    portalHeading.className = ADMIN_UI_CLASSES.LIST_CONTEXT_TITLE;
-    portalHeading.textContent = ADMIN_UI_TEXT.PORTAL_COVERS_TITLE;
-
-    const portalSub = document.createElement("span");
-    portalSub.className = ADMIN_UI_CLASSES.MEDIA_FIELD_HINT;
-    portalSub.textContent = ADMIN_UI_TEXT.PORTAL_COVERS_SUBTITLE;
-
-    portalToggleText.append(portalHeading, portalSub);
-
-    const portalToggleMeta = document.createElement("span");
-    portalToggleMeta.className = ADMIN_UI_CLASSES.PORTAL_COVERS_TOGGLE_META;
-
-    const portalToggleActionLabel = document.createElement("span");
-    portalToggleMeta.append(portalToggleActionLabel, createPortalChevronSvg());
-
-    portalToggleBtn.append(portalToggleText, portalToggleMeta);
-
-    const portalCoversBody = document.createElement("div");
-    portalCoversBody.id = "cv-portal-covers-body";
-    portalCoversBody.className = ADMIN_UI_CLASSES.PORTAL_COVERS_BODY;
-    portalCoversBody.setAttribute("data-portal-covers-body", "true");
-
-    const portalCoversGrid = document.createElement("div");
-    portalCoversGrid.className = ADMIN_UI_CLASSES.PORTAL_COVERS_GRID;
-    portalCoversBody.appendChild(portalCoversGrid);
-
-    const syncPortalCoversToggle = () => {
-      portalToggleBtn.setAttribute(
-        "aria-expanded",
-        String(this.portalCoversExpanded),
-      );
-      portalToggleActionLabel.textContent = this.portalCoversExpanded
-        ? ADMIN_UI_TEXT.PORTAL_COVERS_HIDE_BTN
-        : ADMIN_UI_TEXT.PORTAL_COVERS_SHOW_BTN;
-      portalCoversBody.hidden = !this.portalCoversExpanded;
-    };
-    syncPortalCoversToggle();
-
-    portalToggleBtn.addEventListener("click", () => {
-      this.portalCoversExpanded = !this.portalCoversExpanded;
-      syncPortalCoversToggle();
+    const portalCoversPanel = new PortalCoversPanel({
+      onUploadCover: (roomId, file) => {
+        void this.store.uploadPortalCover(roomId, file);
+      },
     });
-
-    portalCoversSection.append(portalToggleBtn, portalCoversBody);
+    this.portalCoversPanel = portalCoversPanel;
 
     standListSection.append(
-      portalCoversSection,
+      portalCoversPanel.element,
       standListHeader.header,
       listEl,
       pagination.bar,
@@ -649,13 +524,10 @@ export class MediaManagerWidget {
     parent.appendChild(section);
 
     this.container = section;
-    this.quotaLabelEl = quotaLabel;
-    this.quotaFillEl = quotaFill;
     this.roomSelectEl = roomSelect;
     this.standSelectEl = standSelect;
     this.submitBtnEl = submitBtn;
     this.listEl = listEl;
-    this.portalCoversGridEl = portalCoversGrid;
 
     this.unsubscribe = this.store.subscribe((state) => {
       this.renderState(state);
@@ -677,8 +549,7 @@ export class MediaManagerWidget {
       this.container.remove();
       this.container = null;
     }
-    this.quotaLabelEl = null;
-    this.quotaFillEl = null;
+    this.updateQuotaFn = null;
     this.roomSelectEl = null;
     this.standSelectEl = null;
     this.syncBannersFn = null;
@@ -687,12 +558,12 @@ export class MediaManagerWidget {
     this.listEl = null;
     this.setStandContextHeaderFn = null;
     this.syncPaginationFn = null;
-    this.portalCoversGridEl = null;
+    this.portalCoversPanel?.reset();
+    this.portalCoversPanel = null;
     this.confirmingDeleteId = null;
     this.editingItemId = null;
     this.currentPage = 1;
     this.lastSelectionKey = "";
-    this.portalCoversExpanded = false;
   }
 
   public getElement(): HTMLElement | null {
@@ -700,19 +571,7 @@ export class MediaManagerWidget {
   }
 
   private renderState(state: AdminMediaState): void {
-    if (this.quotaLabelEl && this.quotaFillEl) {
-      const usedMb = formatMegabytes(state.storageUsageBytes);
-      const maxMb = formatMegabytes(state.maxStorageBytes);
-      const pct = Math.min(
-        PERCENT_MAX,
-        Math.round(
-          (state.storageUsageBytes / Math.max(1, state.maxStorageBytes)) *
-            PERCENT_MAX,
-        ),
-      );
-      this.quotaLabelEl.textContent = `${usedMb} MB / ${maxMb} MB (${pct}%)`;
-      this.quotaFillEl.style.width = `${pct}%`;
-    }
+    this.updateQuotaFn?.(state.storageUsageBytes, state.maxStorageBytes);
 
     if (this.roomSelectEl && this.standSelectEl) {
       this.roomSelectEl.value = state.selectedRoomId;
@@ -763,89 +622,12 @@ export class MediaManagerWidget {
       `${selectedItems.length}${countUnit}`,
     );
 
-    this.renderPortalCovers(
+    this.portalCoversPanel?.render(
       state.portalCovers,
       state.isUploading,
       state.isLoading,
     );
     this.renderStandList(selectedItems, state.isLoading);
-  }
-
-  private renderPortalCovers(
-    portalCovers: readonly AdminPortalCoverRecord[],
-    isUploading: boolean,
-    isLoading = false,
-  ): void {
-    if (!this.portalCoversGridEl) {
-      return;
-    }
-
-    const coverByRoom = new Map(portalCovers.map((c) => [c.roomId, c]));
-    const slots = CULTURE_ROOM_IDS.map((roomId) => {
-      const slot = document.createElement("div");
-      slot.className = ADMIN_UI_CLASSES.PORTAL_COVER_CARD;
-      slot.setAttribute("data-portal-room", roomId);
-
-      const cultureName =
-        CULTURE_PORTAL_TITLES[roomId as CultureRoomId] ?? ROOM_TITLES[roomId];
-
-      const label = document.createElement("span");
-      label.className = ADMIN_UI_CLASSES.MEDIA_FIELD_LABEL;
-      label.textContent = cultureName;
-
-      const existing = coverByRoom.get(roomId);
-      const actionLabel = existing
-        ? ADMIN_UI_TEXT.PORTAL_COVER_REPLACE_BTN
-        : ADMIN_UI_TEXT.PORTAL_COVER_UPLOAD_BTN;
-
-      const fileInput = document.createElement("input");
-      fileInput.type = "file";
-      fileInput.id = `cv-portal-cover-file-${roomId.toLowerCase()}`;
-      fileInput.accept = "image/jpeg,image/png,image/webp";
-      fileInput.className = ADMIN_UI_CLASSES.FILE_PICKER_INPUT;
-      fileInput.disabled = isUploading || isLoading;
-      fileInput.setAttribute("data-portal-cover-input", roomId);
-      fileInput.addEventListener("change", () => {
-        const file = fileInput.files?.[0];
-        if (!file) {
-          return;
-        }
-        void this.store.uploadPortalCover(roomId, file);
-        fileInput.value = "";
-      });
-
-      const previewBtn = document.createElement("button");
-      previewBtn.type = "button";
-      previewBtn.className = ADMIN_UI_CLASSES.PORTAL_COVER_PREVIEW;
-      previewBtn.setAttribute("data-action", "select-portal-cover");
-      previewBtn.setAttribute("aria-label", `${actionLabel} — ${cultureName}`);
-      previewBtn.disabled = isUploading || isLoading;
-      previewBtn.addEventListener("click", (event) => {
-        event.preventDefault();
-        fileInput.click();
-      });
-
-      const overlay = document.createElement("span");
-      if (existing) {
-        const img = document.createElement("img");
-        img.src = existing.imageUrl;
-        img.alt = cultureName;
-        overlay.className = ADMIN_UI_CLASSES.PORTAL_COVER_OVERLAY;
-        overlay.textContent = actionLabel;
-        previewBtn.append(img, overlay);
-      } else {
-        overlay.className = `${ADMIN_UI_CLASSES.PORTAL_COVER_OVERLAY} ${ADMIN_UI_CLASSES.PORTAL_COVER_OVERLAY_EMPTY}`;
-        overlay.textContent = isLoading
-          ? ADMIN_UI_TEXT.MEDIA_LOADING
-          : actionLabel;
-        previewBtn.appendChild(overlay);
-      }
-
-      slot.append(label, fileInput, previewBtn);
-      return slot;
-    });
-
-    this.portalCoversGridEl.replaceChildren(...slots);
   }
 
   private clearCardCleanups(): void {
@@ -887,306 +669,57 @@ export class MediaManagerWidget {
     this.currentPage = page;
     this.syncPaginationFn?.(page, totalPages);
 
+    const itemSuccess = this.store.getState().itemSuccess;
     const cards = pageItems.map((item, idx) =>
-      this.buildItemCard(
+      createMediaItemCard({
         item,
-        startIndex + idx === 0,
-        startIndex + idx === items.length - 1,
-      ),
+        isFirst: startIndex + idx === 0,
+        isLast: startIndex + idx === items.length - 1,
+        isEditing: this.editingItemId === item.id,
+        isConfirmingDelete: this.confirmingDeleteId === item.id,
+        itemSuccess,
+        onMoveUp: () => {
+          void this.store.moveItem(item.id, "up");
+        },
+        onMoveDown: () => {
+          void this.store.moveItem(item.id, "down");
+        },
+        onDownload: () => {
+          void this.store.requestDownload(item.id);
+        },
+        onToggleEdit: () => {
+          this.confirmingDeleteId = null;
+          this.editingItemId = this.editingItemId === item.id ? null : item.id;
+          this.renderStandList(this.store.getSelectedItems());
+        },
+        onRequestDelete: () => {
+          this.confirmingDeleteId = item.id;
+          this.renderStandList(this.store.getSelectedItems());
+        },
+        onConfirmDelete: () => {
+          this.confirmingDeleteId = null;
+          void this.store.deleteItem(item.id);
+        },
+        onCancelDelete: () => {
+          this.confirmingDeleteId = null;
+          this.renderStandList(this.store.getSelectedItems());
+        },
+        onSaveEdit: (input) => this.store.updateItemMetadata(input),
+        onReplacePoster: (id, posterFile) =>
+          this.store.replaceVideoPoster(id, posterFile),
+        onCancelEdit: () => {
+          this.editingItemId = null;
+          this.renderStandList(this.store.getSelectedItems());
+        },
+        onEditComplete: () => {
+          this.editingItemId = null;
+          this.renderStandList(this.store.getSelectedItems());
+        },
+        onCleanup: (fn) => {
+          this.cardCleanupFns.push(fn);
+        },
+      }),
     );
     this.listEl.replaceChildren(...cards);
-  }
-
-  private buildItemCard(
-    item: AdminMediaItemRecord,
-    isFirst: boolean,
-    isLast: boolean,
-  ): HTMLElement {
-    const isEditing = this.editingItemId === item.id;
-    const card = document.createElement("article");
-    card.className = isEditing
-      ? `${ADMIN_UI_CLASSES.MEDIA_ITEM_CARD} ${ADMIN_UI_CLASSES.MEDIA_ITEM_EDITING}`
-      : ADMIN_UI_CLASSES.MEDIA_ITEM_CARD;
-    card.setAttribute("data-item-id", item.id);
-
-    const thumb = document.createElement("img");
-    thumb.className = ADMIN_UI_CLASSES.MEDIA_ITEM_THUMB;
-    thumb.src = item.posterUrl || item.mediaUrl;
-    thumb.alt = item.title;
-
-    const info = document.createElement("div");
-    info.className = "cv-admin-media-item-info";
-
-    const titleEl = document.createElement("strong");
-    titleEl.textContent = item.title;
-
-    const chipEl = document.createElement("span");
-    chipEl.className = ADMIN_UI_CLASSES.MEDIA_FORMAT_CHIP;
-    chipEl.textContent = getFriendlyMediaTypeLabel(item.mediaType);
-
-    info.append(titleEl, chipEl);
-
-    if (item.creatorName.trim().length > 0) {
-      const creatorEl = document.createElement("span");
-      creatorEl.textContent = `${ADMIN_UI_TEXT.MEDIA_CREATOR_PREFIX}${item.creatorName.trim()}`;
-      info.appendChild(creatorEl);
-    }
-
-    const actions = createItemActionMenu({
-      itemId: item.id,
-      isFirst,
-      isLast,
-      isConfirmingDelete: this.confirmingDeleteId === item.id,
-      actionAttr: "data-action",
-      onMoveUp: () => {
-        void this.store.moveItem(item.id, "up");
-      },
-      onMoveDown: () => {
-        void this.store.moveItem(item.id, "down");
-      },
-      onDownload: () => {
-        void this.store.requestDownload(item.id);
-      },
-      onEdit: () => {
-        this.confirmingDeleteId = null;
-        this.editingItemId = this.editingItemId === item.id ? null : item.id;
-        this.renderStandList(this.store.getSelectedItems());
-      },
-      deletePromptText: ADMIN_UI_TEXT.MEDIA_DELETE_CONFIRM_PROMPT,
-      onRequestDelete: () => {
-        this.confirmingDeleteId = item.id;
-        this.renderStandList(this.store.getSelectedItems());
-      },
-      onConfirmDelete: () => {
-        this.confirmingDeleteId = null;
-        void this.store.deleteItem(item.id);
-      },
-      onCancelDelete: () => {
-        this.confirmingDeleteId = null;
-        this.renderStandList(this.store.getSelectedItems());
-      },
-      onCleanup: (fn) => {
-        this.cardCleanupFns.push(fn);
-      },
-    });
-    card.append(thumb, info, actions);
-
-    const itemSuccess = this.store.getState().itemSuccess;
-    if (itemSuccess && itemSuccess.itemId === item.id) {
-      const itemBanner = document.createElement("p");
-      itemBanner.className = `${ADMIN_UI_CLASSES.SUCCESS_CONTAINER} ${ADMIN_UI_CLASSES.SUCCESS_TEXT} ${ADMIN_UI_CLASSES.ITEM_SUCCESS_BANNER}`;
-      itemBanner.setAttribute("role", "status");
-      itemBanner.setAttribute("data-item-success", "true");
-      itemBanner.textContent = itemSuccess.message;
-      card.appendChild(itemBanner);
-    }
-
-    if (this.editingItemId === item.id) {
-      card.appendChild(this.buildInlineEditForm(item));
-    }
-
-    return card;
-  }
-
-  private buildInlineEditForm(item: AdminMediaItemRecord): HTMLFormElement {
-    const form = document.createElement("form");
-    form.className = ADMIN_UI_CLASSES.MEDIA_EDIT_FORM;
-    form.noValidate = true;
-
-    const titleInput = document.createElement("input");
-    titleInput.type = "text";
-    titleInput.value = item.title;
-    titleInput.placeholder = ADMIN_UI_TEXT.MEDIA_TITLE_PLACEHOLDER;
-    titleInput.required = true;
-    titleInput.className = ADMIN_UI_CLASSES.INPUT_TEXT;
-    titleInput.setAttribute("data-edit-field", "title");
-    const titleField = createCounterField({
-      id: `cv-media-edit-title-${item.id}`,
-      labelText: ADMIN_UI_TEXT.MEDIA_TITLE_LABEL,
-      input: titleInput,
-      counterAttrName: "data-counter-for",
-      counterAttrValue: "edit-title",
-      maxLength: ADMIN_MEDIA_LIMITS.MAX_TITLE_LENGTH,
-      fullWidth: true,
-    });
-
-    const creatorInput = document.createElement("input");
-    creatorInput.type = "text";
-    creatorInput.value = item.creatorName;
-    creatorInput.placeholder = ADMIN_UI_TEXT.MEDIA_CREATOR_PLACEHOLDER;
-    creatorInput.className = ADMIN_UI_CLASSES.INPUT_TEXT;
-    creatorInput.setAttribute("data-edit-field", "creatorName");
-    const creatorField = createCounterField({
-      id: `cv-media-edit-creator-${item.id}`,
-      labelText: ADMIN_UI_TEXT.MEDIA_CREATOR_LABEL,
-      input: creatorInput,
-      counterAttrName: "data-counter-for",
-      counterAttrValue: "edit-creatorName",
-      maxLength: ADMIN_MEDIA_LIMITS.MAX_CREATOR_LENGTH,
-    });
-
-    const descInput = document.createElement("input");
-    descInput.type = "text";
-    descInput.value = item.description;
-    descInput.placeholder = ADMIN_UI_TEXT.MEDIA_DESC_PLACEHOLDER;
-    descInput.className = ADMIN_UI_CLASSES.INPUT_TEXT;
-    descInput.setAttribute("data-edit-field", "description");
-    const descField = createCounterField({
-      id: `cv-media-edit-desc-${item.id}`,
-      labelText: ADMIN_UI_TEXT.MEDIA_DESC_LABEL,
-      input: descInput,
-      counterAttrName: "data-counter-for",
-      counterAttrValue: "edit-description",
-      maxLength: ADMIN_MEDIA_LIMITS.MAX_DESCRIPTION_LENGTH,
-      fullWidth: true,
-    });
-
-    const formatSelect = document.createElement("select");
-    formatSelect.className = ADMIN_UI_CLASSES.INPUT_TEXT;
-    formatSelect.setAttribute("data-edit-field", "format");
-    const opt2D = document.createElement("option");
-    opt2D.value = ADMIN_MEDIA_FORMAT.STANDARD_2D;
-    opt2D.textContent = ADMIN_UI_TEXT.MEDIA_FORMAT_2D;
-    const optSbs = document.createElement("option");
-    optSbs.value = ADMIN_MEDIA_FORMAT.HALF_SBS;
-    optSbs.textContent = ADMIN_UI_TEXT.MEDIA_FORMAT_HALF_SBS;
-    formatSelect.append(opt2D, optSbs);
-    formatSelect.value = isHalfSbsMediaType(item.mediaType)
-      ? ADMIN_MEDIA_FORMAT.HALF_SBS
-      : ADMIN_MEDIA_FORMAT.STANDARD_2D;
-
-    const formatField = createLabeledField({
-      id: `cv-media-edit-format-${item.id}`,
-      labelText: ADMIN_UI_TEXT.MEDIA_FORMAT_LABEL,
-      control: formatSelect,
-    });
-
-    const editInlineError = createInlineErrorBanner();
-    titleInput.addEventListener("input", () => editInlineError.setError(null));
-
-    const editActions = document.createElement("div");
-    editActions.className = `${ADMIN_UI_CLASSES.MEDIA_ITEM_ACTIONS} ${ADMIN_UI_CLASSES.MEDIA_FORM_FULL}`;
-
-    const cancelBtn = document.createElement("button");
-    cancelBtn.type = "button";
-    cancelBtn.className = ADMIN_UI_CLASSES.BUTTON_INLINE;
-    cancelBtn.textContent = ADMIN_UI_TEXT.MEDIA_CANCEL_BTN;
-    cancelBtn.setAttribute("data-action", "cancel-edit");
-    cancelBtn.addEventListener("click", () => {
-      this.editingItemId = null;
-      this.renderStandList(this.store.getSelectedItems());
-    });
-
-    const saveBtn = document.createElement("button");
-    saveBtn.type = "submit";
-    saveBtn.className = "cv-btn cv-btn--primary cv-admin-btn-inline";
-    saveBtn.textContent = ADMIN_UI_TEXT.MEDIA_SAVE_BTN;
-    saveBtn.setAttribute("data-action", "save-edit");
-
-    editActions.append(cancelBtn, saveBtn);
-
-    form.addEventListener("keydown", (event) => {
-      if (event.key === "Escape") {
-        this.editingItemId = null;
-        this.renderStandList(this.store.getSelectedItems());
-      }
-    });
-
-    form.addEventListener("submit", (event) => {
-      event.preventDefault();
-      const cleanTitle = titleInput.value.trim();
-      if (!cleanTitle) {
-        editInlineError.setError(ADMIN_UI_TEXT.MEDIA_MISSING_TITLE_ERROR);
-        return;
-      }
-      editInlineError.setError(null);
-      const nextKind = resolveMediaKind(
-        isVideoMediaType(item.mediaType),
-        formatSelect.value === ADMIN_MEDIA_FORMAT.HALF_SBS,
-      );
-      saveBtn.disabled = true;
-      void this.store
-        .updateItemMetadata({
-          id: item.id,
-          title: cleanTitle,
-          creatorName: creatorInput.value.trim(),
-          description: descInput.value.trim(),
-          mediaKind: nextKind,
-        })
-        .then((ok) => {
-          saveBtn.disabled = false;
-          if (ok) {
-            this.editingItemId = null;
-            this.renderStandList(this.store.getSelectedItems());
-          }
-        });
-    });
-
-    form.append(
-      createInlineEditHeader(ADMIN_UI_TEXT.MEDIA_EDIT_FORM_HEADING),
-      titleField.wrapper,
-      creatorField.wrapper,
-      formatField,
-      descField.wrapper,
-      editInlineError.element,
-      editActions,
-    );
-
-    if (isVideoMediaType(item.mediaType)) {
-      const posterSection = document.createElement("div");
-      posterSection.className = `${ADMIN_UI_CLASSES.MEDIA_EDIT_SUBSECTION} ${ADMIN_UI_CLASSES.MEDIA_FORM_FULL}`;
-
-      const posterLabel = document.createElement("label");
-      posterLabel.className = ADMIN_UI_CLASSES.MEDIA_FIELD_LABEL;
-      posterLabel.htmlFor = `cv-media-edit-poster-${item.id}`;
-      posterLabel.textContent = ADMIN_UI_TEXT.MEDIA_EDIT_POSTER_HEADING;
-
-      const posterFilePicker = createModernFileInput({
-        id: `cv-media-edit-poster-${item.id}`,
-        accept: "image/jpeg,image/png,image/webp",
-        dataAttrName: "data-edit-field",
-        dataAttrValue: "posterFile",
-      });
-      const posterFileInput = posterFilePicker.input;
-      posterFileInput.id = `cv-media-edit-poster-${item.id}`;
-
-      const posterInlineError = createInlineErrorBanner();
-      posterFileInput.addEventListener("change", () =>
-        posterInlineError.setError(null),
-      );
-
-      const replacePosterBtn = document.createElement("button");
-      replacePosterBtn.type = "button";
-      replacePosterBtn.className = "cv-btn cv-btn--outline cv-admin-btn-inline";
-      replacePosterBtn.textContent = ADMIN_UI_TEXT.MEDIA_CHANGE_POSTER_BTN;
-      replacePosterBtn.setAttribute("data-action", "replace-poster");
-      replacePosterBtn.addEventListener("click", () => {
-        const posterFile = posterFileInput.files?.[0];
-        if (!posterFile) {
-          posterInlineError.setError(ADMIN_UI_TEXT.MEDIA_MISSING_POSTER_ERROR);
-          return;
-        }
-        posterInlineError.setError(null);
-        replacePosterBtn.disabled = true;
-        void this.store
-          .replaceVideoPoster(item.id, posterFile)
-          .then((ok) => {
-            replacePosterBtn.disabled = false;
-            if (ok) {
-              this.editingItemId = null;
-              this.renderStandList(this.store.getSelectedItems());
-            }
-          });
-      });
-
-      const posterRow = document.createElement("div");
-      posterRow.className = ADMIN_UI_CLASSES.MEDIA_EDIT_POSTER_ROW;
-      posterRow.append(posterFilePicker.wrapper, replacePosterBtn);
-
-      posterSection.append(posterLabel, posterRow, posterInlineError.element);
-      form.appendChild(posterSection);
-    }
-
-    return form;
   }
 }

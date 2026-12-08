@@ -2,6 +2,7 @@ import type { Client } from "@libsql/client";
 import bcrypt from "bcryptjs";
 import { SignJWT, jwtVerify, type JWTPayload } from "jose";
 import { getDb } from "./_db.js";
+import { API_HTTP_STATUS } from "./_http.js";
 import {
   isAdminUserRole,
   parsePermissionsJson,
@@ -17,21 +18,35 @@ export const AUTH_CONFIG = {
   JWT_AUDIENCE: "culturas-vivas-admin",
   JWT_EXPIRATION: "8h",
   MIN_SECRET_BYTES: 32,
+  DEFAULT_TOKEN_VERSION: 1,
 } as const;
+
+/**
+ * Thrown when required server-side authentication configuration (such as `ADMIN_JWT_SECRET`) is invalid.
+ */
+export class AuthConfigurationError extends Error {
+  constructor(message: string) {
+    super(message);
+    this.name = "AuthConfigurationError";
+  }
+}
 
 export interface AdminTokenClaims extends JWTPayload {
   readonly username: string;
   readonly role: string;
+  readonly ver?: number;
 }
 
 export function getJwtSecretKey(secretOverride?: string): Uint8Array {
   const rawSecret = secretOverride ?? process.env.ADMIN_JWT_SECRET;
   if (!rawSecret || rawSecret.trim().length === 0) {
-    throw new Error("ADMIN_JWT_SECRET is not defined in environment variables.");
+    throw new AuthConfigurationError(
+      "ADMIN_JWT_SECRET is not defined in environment variables.",
+    );
   }
   const encoded = new TextEncoder().encode(rawSecret);
   if (encoded.byteLength < AUTH_CONFIG.MIN_SECRET_BYTES) {
-    throw new Error(
+    throw new AuthConfigurationError(
       `ADMIN_JWT_SECRET must be at least ${AUTH_CONFIG.MIN_SECRET_BYTES} bytes for HS256.`,
     );
   }
@@ -50,13 +65,25 @@ export async function verifyPassword(
 }
 
 export async function signAdminToken(
-  user: { readonly id: string | number; readonly username: string; readonly role: string },
+  user: {
+    readonly id: string | number;
+    readonly username: string;
+    readonly role: string;
+    readonly tokenVersion?: number;
+  },
   secretOverride?: string,
 ): Promise<string> {
   const key = getJwtSecretKey(secretOverride);
+  const ver =
+    typeof user.tokenVersion === "number" &&
+    Number.isInteger(user.tokenVersion) &&
+    user.tokenVersion >= 1
+      ? user.tokenVersion
+      : AUTH_CONFIG.DEFAULT_TOKEN_VERSION;
   return new SignJWT({
     username: user.username,
     role: user.role,
+    ver,
   })
     .setProtectedHeader({ alg: AUTH_CONFIG.JWT_ALGORITHM })
     .setSubject(String(user.id))
@@ -91,8 +118,9 @@ export async function verifyAdminBearerToken(
     return null;
   }
 
+  const key = getJwtSecretKey(secretOverride);
+
   try {
-    const key = getJwtSecretKey(secretOverride);
     const { payload } = await jwtVerify<AdminTokenClaims>(token, key, {
       algorithms: [AUTH_CONFIG.JWT_ALGORITHM],
       issuer: AUTH_CONFIG.JWT_ISSUER,
@@ -107,7 +135,10 @@ export async function verifyAdminBearerToken(
     }
 
     return payload;
-  } catch {
+  } catch (error) {
+    if (error instanceof AuthConfigurationError) {
+      throw error;
+    }
     return null;
   }
 }
@@ -122,7 +153,13 @@ export interface AuthorizedAdminActor {
 
 export type AuthorizeAdminResult =
   | { readonly ok: true; readonly actor: AuthorizedAdminActor }
-  | { readonly ok: false; readonly status: 401 | 403; readonly error: string };
+  | {
+      readonly ok: false;
+      readonly status:
+        | typeof API_HTTP_STATUS.UNAUTHORIZED
+        | typeof API_HTTP_STATUS.FORBIDDEN;
+      readonly error: string;
+    };
 
 export interface AuthorizeAdminOptions {
   readonly headers?: Record<string, string | string[] | undefined>;
@@ -135,6 +172,10 @@ export interface AuthorizeAdminOptions {
   readonly secretOverride?: string;
 }
 
+/**
+ * Test-seam-only fallback used solely when unit tests inject a custom `verifyToken`
+ * without seeding a matching `users_admin` row. Never reachable in production routes.
+ */
 function buildStubActorFromClaims(
   claims: AdminTokenClaims,
 ): AuthorizedAdminActor {
@@ -152,7 +193,8 @@ function buildStubActorFromClaims(
 }
 
 /**
- * Verifies the Bearer JWT and enforces live DB activation and permission state from `users_admin`.
+ * Verifies the Bearer JWT and enforces live DB activation, `token_version` revocation,
+ * and granular permission state from `users_admin`.
  */
 export async function authorizeAdminRequest(
   options: AuthorizeAdminOptions,
@@ -162,7 +204,11 @@ export async function authorizeAdminRequest(
     : await verifyAdminBearerToken(options.headers, options.secretOverride);
 
   if (!claims) {
-    return { ok: false, status: 401, error: "Unauthorized." };
+    return {
+      ok: false,
+      status: API_HTTP_STATUS.UNAUTHORIZED,
+      error: "Unauthorized.",
+    };
   }
 
   const hasCustomVerifyToken = typeof options.verifyToken === "function";
@@ -188,11 +234,11 @@ export async function authorizeAdminRequest(
     try {
       const result = hasNumericSub
         ? await db.execute({
-            sql: "SELECT id, username, role, is_active, permissions_json FROM users_admin WHERE id = ? LIMIT 1",
+            sql: "SELECT id, username, role, is_active, permissions_json, token_version FROM users_admin WHERE id = ? LIMIT 1",
             args: [parsedSub],
           })
         : await db.execute({
-            sql: "SELECT id, username, role, is_active, permissions_json FROM users_admin WHERE username = ? LIMIT 1",
+            sql: "SELECT id, username, role, is_active, permissions_json, token_version FROM users_admin WHERE username = ? LIMIT 1",
             args: [claims.username],
           });
       row = result.rows[0] as Record<string, unknown> | undefined;
@@ -206,8 +252,24 @@ export async function authorizeAdminRequest(
   let actor: AuthorizedAdminActor;
   if (row) {
     if (Number(row.is_active ?? 1) !== 1) {
-      return { ok: false, status: 403, error: "Account is disabled." };
+      return {
+        ok: false,
+        status: API_HTTP_STATUS.FORBIDDEN,
+        error: "Account is disabled.",
+      };
     }
+
+    const dbTokenVersion = Number(
+      row.token_version ?? AUTH_CONFIG.DEFAULT_TOKEN_VERSION,
+    );
+    if (typeof claims.ver === "number" && claims.ver !== dbTokenVersion) {
+      return {
+        ok: false,
+        status: API_HTTP_STATUS.UNAUTHORIZED,
+        error: "Session revoked. Please sign in again.",
+      };
+    }
+
     const role: AdminUserRole = isAdminUserRole(row.role)
       ? row.role
       : "librarian";
@@ -227,7 +289,7 @@ export async function authorizeAdminRequest(
   } else {
     return {
       ok: false,
-      status: 403,
+      status: API_HTTP_STATUS.FORBIDDEN,
       error: "Account is unavailable or disabled.",
     };
   }
@@ -236,7 +298,11 @@ export async function authorizeAdminRequest(
     options.requiredPermission &&
     !actor.permissions.includes(options.requiredPermission)
   ) {
-    return { ok: false, status: 403, error: "Insufficient permissions." };
+    return {
+      ok: false,
+      status: API_HTTP_STATUS.FORBIDDEN,
+      error: "Insufficient permissions.",
+    };
   }
 
   return { ok: true, actor };

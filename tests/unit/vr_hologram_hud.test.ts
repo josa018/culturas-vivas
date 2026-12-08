@@ -61,9 +61,7 @@ function createMockHudInstance(
     el,
     isOpen: false,
     enabled: true,
-    activeRoomId: DEFAULT_ROOM_ID,
     callbacks: {},
-    roomChipEl: null,
     init: function (this: VrHologramHudComponentInstance) {
       def.init.call(this);
     },
@@ -78,12 +76,6 @@ function createMockHudInstance(
       enabled: boolean,
     ) {
       def.setEnabled.call(this, enabled);
-    },
-    setRoomTitle: function (
-      this: VrHologramHudComponentInstance,
-      roomId: RoomId,
-    ) {
-      def.setRoomTitle.call(this, roomId);
     },
     summon: function (this: VrHologramHudComponentInstance, pose) {
       def.summon.call(this, pose);
@@ -336,7 +328,6 @@ describe("VR Hologram HUD Component", () => {
     expect(el.getAttribute("position")).toBe("0 1.5 -1.55");
     expect(controller.getState()).toBe(InspectionState.IDLE);
 
-    instance.setRoomTitle(RoomId.WIXARIKA);
     expect(el.querySelector("#cv-vr-hud-room-chip")).toBeNull();
     expect(el.querySelector("#cv-vr-hud-return-lobby")).toBeNull();
 
@@ -908,7 +899,6 @@ describe("VR Tap Trigger Pure Helpers & Component", () => {
 
     const hudInstance = createMockHudInstance(hudEl);
     hudInstance.init();
-    const setRoomTitleSpy = vi.spyOn(hudInstance, "setRoomTitle");
     const tapInstance = createMockTapTriggerInstance(tapEl);
     tapInstance.init();
     (hudEl as unknown as { components?: Record<string, VrHologramHudComponentInstance> }).components = {
@@ -946,7 +936,6 @@ describe("VR Tap Trigger Pure Helpers & Component", () => {
     expect(tapInstance.isTransitionIdle).toBe(true);
     expect(scene.querySelector(`#${VR_HUD_ELEMENT_IDS.HUD_ROOT}`)).toBe(hudEl);
     expect(appRoot.querySelector(".cv-badge")).toBeNull();
-    expect(setRoomTitleSpy).toHaveBeenCalledWith(RoomId.WIXARIKA);
     expect(
       scene.querySelector(`#${VR_MENU_PEDESTAL_TOKENS.CONTAINER_ID}`),
     ).toBeNull();
@@ -1063,7 +1052,6 @@ describe("VR Tap Trigger Pure Helpers & Component", () => {
     const tapEl = scene.querySelector(`#${VR_HUD_ELEMENT_IDS.TAP_TRIGGER}`) as VrTapTriggerEntity;
     const hudInstance = createMockHudInstance(hudEl);
     hudInstance.init();
-    const setRoomTitleSpy = vi.spyOn(hudInstance, "setRoomTitle");
     const tapInstance = createMockTapTriggerInstance(tapEl);
     tapInstance.init();
     (hudEl as unknown as { components?: Record<string, VrHologramHudComponentInstance> }).components = {
@@ -1277,9 +1265,7 @@ describe("VR Tap Trigger Pure Helpers & Component", () => {
       el,
       isOpen: false,
       enabled: true,
-      activeRoomId: DEFAULT_ROOM_ID,
       callbacks: {},
-      roomChipEl: null,
       init: function () {
         def.init.call(this);
       },
@@ -1288,9 +1274,6 @@ describe("VR Tap Trigger Pure Helpers & Component", () => {
       },
       setEnabled: function (e) {
         def.setEnabled.call(this, e);
-      },
-      setRoomTitle: function (r) {
-        def.setRoomTitle.call(this, r);
       },
       summon: function (p) {
         def.summon.call(this, p);
@@ -1364,9 +1347,7 @@ describe("VR Tap Trigger Pure Helpers & Component", () => {
       el,
       isOpen: false,
       enabled: true,
-      activeRoomId: DEFAULT_ROOM_ID,
       callbacks: {},
-      roomChipEl: null,
       init: function () {
         def.init.call(this);
       },
@@ -1375,9 +1356,6 @@ describe("VR Tap Trigger Pure Helpers & Component", () => {
       },
       setEnabled: function (e) {
         def.setEnabled.call(this, e);
-      },
-      setRoomTitle: function (r) {
-        def.setRoomTitle.call(this, r);
       },
       summon: function (p) {
         def.summon.call(this, p);
@@ -1501,7 +1479,6 @@ describe("VR Tap Trigger Pure Helpers & Component", () => {
     const el = document.createElement("a-entity") as VrHologramHudEntity;
     const instance = createMockHudInstance(el);
     instance.init();
-    instance.setRoomTitle(RoomId.WIXARIKA);
 
     const ids = VR_HUD_ELEMENT_IDS as Record<string, string>;
     const audioTabBtn = el.querySelector(`#${ids.TAB_AUDIO_BTN}`);
@@ -1582,9 +1559,7 @@ describe("VR Tap Trigger Pure Helpers & Component", () => {
       el,
       isOpen: false,
       enabled: true,
-      activeRoomId: DEFAULT_ROOM_ID,
       callbacks: {},
-      roomChipEl: null,
       init: function () {
         def.init.call(this);
       },
@@ -1593,9 +1568,6 @@ describe("VR Tap Trigger Pure Helpers & Component", () => {
       },
       setEnabled: function (e) {
         def.setEnabled.call(this, e);
-      },
-      setRoomTitle: function (r) {
-        def.setRoomTitle.call(this, r);
       },
       summon: function (p) {
         def.summon.call(this, p);
@@ -1970,9 +1942,7 @@ describe("HUD Stepped Bar Slider & 1:1 Text Aspect Helpers (Task 2.1)", () => {
       el,
       isOpen: false,
       enabled: true,
-      activeRoomId: DEFAULT_ROOM_ID,
       callbacks: {},
-      roomChipEl: null,
       init: function () {
         def.init.call(this);
       },
@@ -2191,9 +2161,7 @@ describe("HUD Stepped Bar Slider & 1:1 Text Aspect Helpers (Task 2.1)", () => {
       el: hudEl,
       isOpen: false,
       enabled: true,
-      activeRoomId: DEFAULT_ROOM_ID,
       callbacks: {},
-      roomChipEl: null,
       init: function () {
         hudDef.init.call(this);
       },
@@ -2202,9 +2170,6 @@ describe("HUD Stepped Bar Slider & 1:1 Text Aspect Helpers (Task 2.1)", () => {
       },
       setEnabled: function (e) {
         hudDef.setEnabled.call(this, e);
-      },
-      setRoomTitle: function (r) {
-        hudDef.setRoomTitle.call(this, r);
       },
       setSoundEnabled: function (enabled) {
         hudDef.setSoundEnabled?.call(this, enabled);
@@ -2329,5 +2294,95 @@ describe("HUD Stepped Bar Slider & 1:1 Text Aspect Helpers (Task 2.1)", () => {
 
     clearTimeout(fuseTimeout);
     tapInstance.remove();
+  });
+
+  it("detaches all object3dset listeners on remove(), disposes prior toggle CanvasTexture, and prunes dead HUD symbols", async () => {
+    const hudModule = await import(
+      "../../src/experience/components/vr-hologram-hud"
+    );
+    expect("VR_HUD_RETURN_LOBBY_EVENT" in hudModule).toBe(true);
+    expect("VR_HUD_DISMISS_EVENT" in hudModule).toBe(false);
+
+    const prevThree = (globalThis as unknown as { THREE?: unknown }).THREE;
+    const origGetContext = HTMLCanvasElement.prototype.getContext;
+    const createdTextures: Array<{ dispose: ReturnType<typeof vi.fn> }> = [];
+    class FakeCanvasTexture {
+      public needsUpdate = false;
+      public dispose = vi.fn();
+      constructor() {
+        createdTextures.push(this);
+      }
+    }
+    (globalThis as unknown as { THREE?: unknown }).THREE = {
+      CanvasTexture: FakeCanvasTexture,
+      SRGBColorSpace: "srgb",
+    };
+    HTMLCanvasElement.prototype.getContext = vi.fn().mockReturnValue({
+      clearRect: vi.fn(),
+      fillRect: vi.fn(),
+      beginPath: vi.fn(),
+      moveTo: vi.fn(),
+      lineTo: vi.fn(),
+      closePath: vi.fn(),
+      fill: vi.fn(),
+      stroke: vi.fn(),
+      arc: vi.fn(),
+      save: vi.fn(),
+      restore: vi.fn(),
+      translate: vi.fn(),
+      rotate: vi.fn(),
+      fillStyle: "",
+      strokeStyle: "",
+      lineWidth: 1,
+    }) as unknown as typeof HTMLCanvasElement.prototype.getContext;
+
+    try {
+      const el = document.createElement("a-entity") as VrHologramHudEntity;
+      const instance = createMockHudInstance(el);
+      instance.init();
+
+      expect("roomChipEl" in instance).toBe(false);
+      expect("setRoomTitle" in instance).toBe(false);
+      expect("sharedInteractiveEls" in instance).toBe(false);
+      expect(createdTextures.length).toBeGreaterThan(0);
+
+      // Track object3dset listeners on child planes that received procedural textures (faja trim)
+      const fajaTrim = el.querySelector(".cv-hud-faja-trim") as HTMLElement & {
+        object3D?: { traverse: (cb: (node: unknown) => void) => void };
+      };
+      expect(fajaTrim).not.toBeNull();
+      const traverseSpy = vi.fn();
+      fajaTrim.object3D = { traverse: traverseSpy };
+
+      fajaTrim.dispatchEvent(new Event("object3dset"));
+      expect(traverseSpy).toHaveBeenCalledTimes(1);
+
+      // Rebinding a procedural CanvasTexture on an icon plane must dispose the previous texture and detach its listener
+      const iconPlane = document.createElement("a-plane");
+      const ownedTextures: Array<{ dispose: () => void }> = [];
+      const cleanups: Array<() => void> = [];
+      const tex1 = { dispose: vi.fn() };
+      const tex2 = { dispose: vi.fn() };
+      hudModule.bindProceduralTexture(iconPlane, tex1, ownedTextures, cleanups);
+      hudModule.bindProceduralTexture(iconPlane, tex2, ownedTextures, cleanups);
+      expect(tex1.dispose).toHaveBeenCalledTimes(1);
+      expect(tex2.dispose).not.toHaveBeenCalled();
+      expect(ownedTextures).toEqual([tex2]);
+
+      // Remove must detach all object3dset listeners and dispose owned textures
+      instance.remove();
+      fajaTrim.dispatchEvent(new Event("object3dset"));
+      expect(traverseSpy).toHaveBeenCalledTimes(1);
+      for (const tex of createdTextures) {
+        expect(tex.dispose).toHaveBeenCalledTimes(1);
+      }
+    } finally {
+      HTMLCanvasElement.prototype.getContext = origGetContext;
+      if (prevThree === undefined) {
+        delete (globalThis as unknown as { THREE?: unknown }).THREE;
+      } else {
+        (globalThis as unknown as { THREE?: unknown }).THREE = prevThree;
+      }
+    }
   });
 });

@@ -1,3 +1,4 @@
+import { registerAFrameComponent } from "../aframe-runtime";
 import {
   CARDBOARD_STEREO_TOKENS,
   STAND_MEDIA_WAKE_EVENT,
@@ -184,7 +185,8 @@ function resolveSceneEl(
       ? (document.querySelector("a-scene") as
           | VrTapTriggerEntity["sceneEl"]
           | null)
-      : null)
+      : null) ??
+    null
   );
 }
 
@@ -427,17 +429,10 @@ export function createVrTapTriggerComponentDefinition(
 }
 
 export function registerVrTapTriggerComponent(): void {
-  const globalAframe = (
-    globalThis as unknown as {
-      AFRAME?: { registerComponent: (name: string, def: unknown) => void };
-    }
-  ).AFRAME;
-  if (globalAframe && typeof globalAframe.registerComponent === "function") {
-    globalAframe.registerComponent(
-      "cv-vr-tap-trigger",
-      createVrTapTriggerComponentDefinition(),
-    );
-  }
+  registerAFrameComponent(
+    "cv-vr-tap-trigger",
+    createVrTapTriggerComponentDefinition(),
+  );
 }
 
 export function ensureVrTapTrigger(sceneEl: HTMLElement): HTMLElement {

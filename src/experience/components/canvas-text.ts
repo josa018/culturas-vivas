@@ -1,13 +1,14 @@
 import {
+  registerAFrameComponent,
+  resolveThreeRuntime,
+} from "../aframe-runtime";
+import {
   drawMeasuredBillboard,
   measureBillboardLayout,
   renderCanvasTextBlock,
   type CanvasContext2DLike,
 } from "../canvas-text-renderer";
-import {
-  CANVAS_TEXT_DEFAULTS,
-  RENDERER_QUALITY_TOKENS,
-} from "../constants";
+import { CANVAS_TEXT_DEFAULTS } from "../constants";
 import {
   getSharedPerformancePreferencesStore,
   type PerformancePreferencesStore,
@@ -93,14 +94,10 @@ function defaultCreateCanvas(
 function defaultCreateTexture(
   canvas: HTMLCanvasElement,
 ): DisposableCanvasTextureLike | null {
-  const threeGlobal = (
-    globalThis as unknown as {
-      THREE?: {
-        CanvasTexture?: new (c: HTMLCanvasElement) => DisposableCanvasTextureLike;
-        SRGBColorSpace?: string;
-      };
-    }
-  ).THREE;
+  const threeGlobal = resolveThreeRuntime<{
+    CanvasTexture?: new (c: HTMLCanvasElement) => DisposableCanvasTextureLike;
+    SRGBColorSpace?: string;
+  }>();
 
   if (!threeGlobal?.CanvasTexture) {
     return null;
@@ -480,21 +477,11 @@ export function createCanvasTextComponentDefinition(
 export function registerCanvasTextComponent(
   deps?: CanvasTextComponentDependencies,
 ): void {
-  const globalAFrame = (
-    globalThis as unknown as {
-      AFRAME?: {
-        components: Record<string, unknown>;
-        registerComponent: (name: string, def: unknown) => void;
-      };
-    }
-  ).AFRAME;
-
-  if (globalAFrame && !globalAFrame.components["cv-canvas-text"]) {
-    globalAFrame.registerComponent(
-      "cv-canvas-text",
-      createCanvasTextComponentDefinition(deps),
-    );
-  }
+  registerAFrameComponent(
+    "cv-canvas-text",
+    createCanvasTextComponentDefinition(deps),
+    { skipIfRegistered: true },
+  );
 }
 
 registerCanvasTextComponent();

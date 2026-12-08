@@ -246,8 +246,16 @@ describe("Volume Bar Pure Seams", () => {
   });
 
   it("scales 2D settings modal typography +20% in src/style.css", () => {
+    const readCssWithImports = (entryPath: string): string => {
+      const raw = fs.readFileSync(entryPath, "utf8");
+      return raw.replace(
+        /@import\s+["']([^"']+)["']\s*;/g,
+        (_match, relPath: string) =>
+          readCssWithImports(path.resolve(path.dirname(entryPath), relPath)),
+      );
+    };
     const cssPath = path.resolve(process.cwd(), "src", "style.css");
-    const styleCss = fs.readFileSync(cssPath, "utf8");
+    const styleCss = readCssWithImports(cssPath);
 
     expect(styleCss).toMatch(/\.cv-settings-volume-header\s*\{[^}]*font-size:\s*17px/);
     expect(styleCss).toMatch(/\.cv-settings-volume-value\s*\{[^}]*font-size:\s*16px/);

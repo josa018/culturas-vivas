@@ -1,4 +1,8 @@
 import {
+  registerAFrameComponent,
+  resolveThreeRuntime,
+} from "../aframe-runtime";
+import {
   PERFORMANCE_BUDGET_TOKENS,
   PLAYER_RIG_TOKENS,
 } from "../constants";
@@ -60,11 +64,7 @@ interface ThreeGlobalLike {
 }
 
 function resolveThreeGlobal(): ThreeGlobalLike | undefined {
-  const g = globalThis as unknown as {
-    AFRAME?: { THREE?: ThreeGlobalLike };
-    THREE?: ThreeGlobalLike;
-  };
-  return g.AFRAME?.THREE ?? g.THREE;
+  return resolveThreeRuntime<ThreeGlobalLike>();
 }
 
 function makeScratchVec(x = 0, y = 0, z = 0): MutableVec3 {
@@ -286,24 +286,11 @@ export function ensureSpatialAudioListener(sceneEl: HTMLElement): HTMLElement {
 }
 
 export function registerSpatialAudioListenerComponent(): void {
-  const globalAframe = (
-    globalThis as unknown as {
-      AFRAME?: {
-        registerComponent: (name: string, def: unknown) => void;
-        components?: Record<string, unknown>;
-      };
-    }
-  ).AFRAME;
-  if (
-    globalAframe &&
-    typeof globalAframe.registerComponent === "function" &&
-    !globalAframe.components?.[SPATIAL_AUDIO_LISTENER_COMPONENT]
-  ) {
-    globalAframe.registerComponent(
-      SPATIAL_AUDIO_LISTENER_COMPONENT,
-      createSpatialAudioListenerComponentDefinition(),
-    );
-  }
+  registerAFrameComponent(
+    SPATIAL_AUDIO_LISTENER_COMPONENT,
+    createSpatialAudioListenerComponentDefinition(),
+    { skipIfRegistered: true },
+  );
 }
 
 registerSpatialAudioListenerComponent();

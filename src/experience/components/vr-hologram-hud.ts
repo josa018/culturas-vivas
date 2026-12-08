@@ -2,37 +2,54 @@ import {
   DEFAULT_ROOM_ID,
   InspectionState,
   PERFORMANCE_MODE,
-  PLAYER_RIG_TOKENS,
   RETICLE_SLIDER_TOKENS,
   VR_HUD_ANIMATION_DURATION_MS,
   VR_HUD_COLORS,
   VR_HUD_DICTIONARY,
   VR_HUD_DISMISS_BUFFER_MS,
   VR_HUD_ELEMENT_IDS,
-  VR_HUD_FOCAL_DISTANCE_M,
-  VR_HUD_FOCAL_ELEVATION_OFFSET_M,
   VR_HUD_GEOMETRY,
   VR_HUD_HIDDEN_SCALE,
   VR_HUD_TYPOGRAPHY,
   VR_HUD_VISIBLE_SCALE,
-  type Vector3D,
 } from "../constants";
 import {
   createCanvasTextureFromDrawer,
   renderFajaBorderPattern,
-  renderHudIconGlyph,
-  type HudIconId,
   type ProceduralHudTexture,
 } from "../faja-pattern-renderer";
 import {
   computeAspectMatchedCanvasHeight,
-  computeSteppedBarState,
   stepSteppedRangeValue,
   type SteppedBarRangeConfig,
 } from "../hud-bar-slider";
-import { RoomId } from "../types";
-import { createCanvasTextPlane, setCanvasTextElement } from "./canvas-text";
+import {
+  registerAFrameComponent,
+  setElementClickable,
+} from "../aframe-runtime";
+import { setCanvasTextElement } from "./canvas-text";
 import { getSharedInspectionController } from "./inspectable";
+import {
+  bindProceduralTexture,
+  calculateHudWorldTransform,
+  computeCurvedHudElementTransform,
+  computeCurvedHudStripTransform,
+  readCameraPoseFromScene,
+  type CurvedHudElementTransform,
+  type CurvedHudStripTransform,
+  type VrHudCameraPose,
+  type VrHudWorldTransform,
+} from "./vr-hud-geometry";
+import {
+  bindHudHoverHighlight,
+  createAspectMatchedTextPlane,
+  createHudBarSliderGroup,
+  createHudButtonEntity,
+  createHudTabButton,
+  setHudSurfaceColors,
+  setTabButtonSelected,
+  updateToggleButtonVisual,
+} from "./vr-hud-controls";
 import {
   AudioPreferencesStore,
   getSharedAudioPreferencesStore,
@@ -49,8 +66,19 @@ import {
   getSharedPerformancePreferencesStore,
 } from "../performance-preferences-store";
 
+export {
+  bindProceduralTexture,
+  calculateHudWorldTransform,
+  computeCurvedHudElementTransform,
+  computeCurvedHudStripTransform,
+  readCameraPoseFromScene,
+  type CurvedHudElementTransform,
+  type CurvedHudStripTransform,
+  type VrHudCameraPose,
+  type VrHudWorldTransform,
+};
+
 export const VR_HUD_RETURN_LOBBY_EVENT = "cv-vr-hud-return-lobby";
-export const VR_HUD_DISMISS_EVENT = "cv-vr-hud-dismiss";
 export const VR_HUD_SOUND_TOGGLE_EVENT = "cv-vr-hud-sound-toggle";
 export const VR_HUD_VOLUME_CHANGE_EVENT = "cv-vr-hud-volume-change";
 export const VR_HUD_RETICLE_PREFS_EVENT = "cv-vr-hud-reticle-prefs";
@@ -95,16 +123,6 @@ export interface VrHologramHudDeps {
   readonly performancePreferencesStore?: PerformancePreferencesStore;
 }
 
-export interface VrHudCameraPose {
-  readonly position: Vector3D;
-  readonly yawRad: number;
-}
-
-export interface VrHudWorldTransform {
-  readonly position: Vector3D;
-  readonly rotationDeg: Vector3D;
-}
-
 export interface VrHologramHudEntity extends HTMLElement {
   object3D?: {
     visible?: boolean;
@@ -122,9 +140,7 @@ export interface VrHologramHudComponentInstance {
   };
   isOpen: boolean;
   enabled: boolean;
-  activeRoomId: RoomId;
   callbacks: VrHudActionCallbacks;
-  roomChipEl: HTMLElement | null;
   soundBtnEl?: HTMLElement | null;
   perfBtnEl?: HTMLElement | null;
   activeTab?: VrHudTab;
@@ -145,8 +161,8 @@ export interface VrHologramHudComponentInstance {
   audioInteractiveEls?: HTMLElement[];
   reticleInteractiveEls?: HTMLElement[];
   confirmInteractiveEls?: HTMLElement[];
-  sharedInteractiveEls?: HTMLElement[];
   ownedTextures?: ProceduralHudTexture[];
+  textureListenerCleanups?: Array<() => void>;
   lastTransform?: VrHudWorldTransform | null;
   unsubscribeInspection?: (() => void) | null;
   unsubscribeAudioPrefs?: (() => void) | null;
@@ -155,23 +171,11 @@ export interface VrHologramHudComponentInstance {
   init: () => void;
   setCallbacks: (callbacks: VrHudActionCallbacks) => void;
   setEnabled: (enabled: boolean) => void;
-  setRoomTitle: (roomId: RoomId) => void;
   setSoundEnabled?: (enabled: boolean) => void;
   setPerformanceModeEnabled?: (enabled: boolean) => void;
   summon: (pose?: VrHudCameraPose) => void;
   dismiss: () => void;
   remove: () => void;
-}
-
-function setElementClickable(el: HTMLElement, enabled: boolean): void {
-  const current = el.getAttribute("class") ?? "";
-  const filtered = current
-    .split(/\s+/)
-    .filter((cls) => cls.length > 0 && cls !== "clickable");
-  if (enabled) {
-    filtered.push("clickable");
-  }
-  el.setAttribute("class", filtered.join(" "));
 }
 
 function setHudInteractiveClickable(
@@ -183,7 +187,6 @@ function setHudInteractiveClickable(
 
   const chrome =
     instance.chromeInteractiveEls ??
-    instance.sharedInteractiveEls ??
     instance.interactiveEls ??
     [];
   for (const el of chrome) {
@@ -217,720 +220,6 @@ function clearPendingHudDismiss(
     );
     instance.hudOutCompleteHandler = null;
   }
-}
-
-export interface CurvedHudStripTransform {
-  readonly radius: number;
-  readonly thetaStart: number;
-  readonly thetaLength: number;
-  readonly centerZ: number;
-}
-
-/**
- * Computes cylindrical arc parameters inset radially inside the curved HUD backdrop.
- */
-export function computeCurvedHudStripTransform(
-  radiusM: number,
-  radialInsetM: number,
-  thetaLengthDeg: number,
-  thetaOffsetDeg: number = 0,
-): CurvedHudStripTransform {
-  return {
-    radius: Number((radiusM - radialInsetM).toFixed(4)),
-    thetaStart: Number((180 - thetaLengthDeg / 2 + thetaOffsetDeg).toFixed(4)),
-    thetaLength: Number(thetaLengthDeg.toFixed(4)),
-    centerZ: Number(radiusM.toFixed(4)),
-  };
-}
-
-export interface CurvedHudElementTransform {
-  readonly position: string;
-  readonly rotation: string;
-}
-
-/**
- * Places a HUD element along a concentric cylindrical arc strictly in front of the curved backdrop.
- */
-export function computeCurvedHudElementTransform(
-  arcOffsetX: number,
-  yPos: number,
-  clearanceM: number = VR_HUD_GEOMETRY.UI_RADIAL_CLEARANCE_M,
-): CurvedHudElementTransform {
-  const backdropRadius = VR_HUD_GEOMETRY.CURVED_RADIUS_M;
-  const uiRadius = backdropRadius - clearanceM;
-  const thetaRad = uiRadius > 0 ? arcOffsetX / uiRadius : 0;
-  const x = Number((uiRadius * Math.sin(thetaRad)).toFixed(4));
-  const y = Number(yPos.toFixed(4));
-  const z = Number((backdropRadius - uiRadius * Math.cos(thetaRad)).toFixed(4));
-  const yawDeg = Number(((-thetaRad * 180) / Math.PI).toFixed(3));
-  return {
-    position: `${x} ${y} ${z}`,
-    rotation: `0 ${yawDeg} 0`,
-  };
-}
-
-/**
- * Computes world-space position and Y-rotation for the HUD panel
- * placed at focal distance ahead of the camera along its gaze azimuth.
- */
-export function calculateHudWorldTransform(
-  pose: VrHudCameraPose,
-): VrHudWorldTransform {
-  const forwardX = -Math.sin(pose.yawRad);
-  const forwardZ = -Math.cos(pose.yawRad);
-
-  const posX = Number(
-    (pose.position.x + forwardX * VR_HUD_FOCAL_DISTANCE_M).toFixed(4),
-  );
-  const posY = Number(
-    (pose.position.y + VR_HUD_FOCAL_ELEVATION_OFFSET_M).toFixed(4),
-  );
-  const posZ = Number(
-    (pose.position.z + forwardZ * VR_HUD_FOCAL_DISTANCE_M).toFixed(4),
-  );
-
-  const yawDeg = Number(((pose.yawRad * 180) / Math.PI).toFixed(3));
-
-  return {
-    position: { x: posX, y: posY, z: posZ },
-    rotationDeg: { x: 0, y: yawDeg, z: 0 },
-  };
-}
-
-function readAncestorYawRad(cameraEl: Element, sceneEl: HTMLElement): number {
-  let totalRad = 0;
-  let ancestor = cameraEl.parentElement;
-  while (ancestor && ancestor !== sceneEl) {
-    const parentRot = (
-      ancestor as unknown as {
-        object3D?: { rotation?: { y?: number } };
-      }
-    ).object3D?.rotation;
-    if (parentRot && typeof parentRot.y === "number") {
-      totalRad += parentRot.y;
-    } else {
-      const rotAttr = ancestor.getAttribute("rotation");
-      if (typeof rotAttr === "string") {
-        const parts = rotAttr.trim().split(/\s+/).map(Number);
-        if (Number.isFinite(parts[1])) {
-          totalRad += (parts[1] * Math.PI) / 180;
-        }
-      }
-    }
-    ancestor = ancestor.parentElement;
-  }
-  return totalRad;
-}
-
-interface Vector3Scratch {
-  x: number;
-  y: number;
-  z: number;
-  set: (x: number, y: number, z: number) => Vector3Scratch;
-  setFromMatrixPosition: (matrix: { elements?: ArrayLike<number> }) => Vector3Scratch;
-  normalize: () => Vector3Scratch;
-  negate: () => Vector3Scratch;
-}
-
-interface PoseReadableCamera {
-  getWorldPosition?: (out: Vector3Scratch) => unknown;
-  getWorldDirection?: (out: Vector3Scratch) => unknown;
-}
-
-function createScratchVector3(): Vector3Scratch {
-  const GlobalThree = (
-    globalThis as unknown as {
-      THREE?: { Vector3?: new () => Vector3Scratch };
-    }
-  ).THREE;
-  if (GlobalThree?.Vector3) {
-    return new GlobalThree.Vector3();
-  }
-  const vec: Vector3Scratch = {
-    x: 0,
-    y: 0,
-    z: 0,
-    set(x: number, y: number, z: number) {
-      this.x = x;
-      this.y = y;
-      this.z = z;
-      return this;
-    },
-    setFromMatrixPosition(matrix: { elements?: ArrayLike<number> }) {
-      const e = matrix?.elements;
-      if (e && e.length >= 15) {
-        this.x = e[12];
-        this.y = e[13];
-        this.z = e[14];
-      }
-      return this;
-    },
-    normalize() {
-      const len = Math.hypot(this.x, this.y, this.z);
-      if (len > 0) {
-        this.x /= len;
-        this.y /= len;
-        this.z /= len;
-      }
-      return this;
-    },
-    negate() {
-      this.x = -this.x;
-      this.y = -this.y;
-      this.z = -this.z;
-      return this;
-    },
-  };
-  return vec;
-}
-
-function readPoseFromThreeCamera(
-  cam: PoseReadableCamera | null | undefined,
-): VrHudCameraPose | null {
-  if (
-    !cam ||
-    typeof cam.getWorldPosition !== "function" ||
-    typeof cam.getWorldDirection !== "function"
-  ) {
-    return null;
-  }
-  const pos = createScratchVector3();
-  const forward = createScratchVector3();
-  cam.getWorldPosition(pos);
-  cam.getWorldDirection(forward);
-  if (
-    !Number.isFinite(pos.x) ||
-    !Number.isFinite(pos.y) ||
-    !Number.isFinite(pos.z) ||
-    !Number.isFinite(forward.x) ||
-    !Number.isFinite(forward.z)
-  ) {
-    return null;
-  }
-  return {
-    position: { x: pos.x, y: pos.y, z: pos.z },
-    yawRad: Math.atan2(-forward.x, -forward.z),
-  };
-}
-
-/**
- * Extracts world position and yaw (radians) from the active scene camera.
- */
-export function readCameraPoseFromScene(
-  sceneEl: HTMLElement | null | undefined,
-): VrHudCameraPose {
-  const fallback: VrHudCameraPose = {
-    position: { x: 0, y: PLAYER_RIG_TOKENS.EYE_HEIGHT_M, z: 0 },
-    yawRad: 0,
-  };
-  if (!sceneEl) {
-    return fallback;
-  }
-
-  const xrManager = (
-    sceneEl as unknown as {
-      renderer?: {
-        xr?: {
-          isPresenting?: boolean;
-          getCamera?: () => PoseReadableCamera | null | undefined;
-        };
-      };
-      camera?: PoseReadableCamera | null | undefined;
-    }
-  ).renderer?.xr;
-
-  if (xrManager?.isPresenting) {
-    const xrPose =
-      readPoseFromThreeCamera(xrManager.getCamera?.()) ??
-      readPoseFromThreeCamera(
-        (sceneEl as unknown as { camera?: PoseReadableCamera }).camera,
-      );
-    if (xrPose) {
-      return xrPose;
-    }
-  }
-
-  const sceneCameraPose = readPoseFromThreeCamera(
-    (sceneEl as unknown as { camera?: PoseReadableCamera }).camera,
-  );
-  if (sceneCameraPose) {
-    return sceneCameraPose;
-  }
-
-  const cameraEl =
-    sceneEl.querySelector("a-camera") || sceneEl.querySelector("[camera]");
-  if (!cameraEl) {
-    return fallback;
-  }
-
-  const obj3D = (
-    cameraEl as unknown as {
-      object3D?: {
-        position?: { x: number; y: number; z: number };
-        rotation?: { y: number };
-        getWorldPosition?: (out: Vector3Scratch) => unknown;
-      };
-    }
-  ).object3D;
-
-  const localYawRad = typeof obj3D?.rotation?.y === "number" ? obj3D.rotation.y : 0;
-  const yawRad = localYawRad + readAncestorYawRad(cameraEl, sceneEl);
-
-  if (obj3D && typeof obj3D.getWorldPosition === "function") {
-    const worldPos = createScratchVector3();
-    obj3D.getWorldPosition(worldPos);
-    return {
-      position: { x: worldPos.x, y: worldPos.y, z: worldPos.z },
-      yawRad,
-    };
-  }
-
-  const pos = obj3D?.position;
-  if (!pos) {
-    return { position: fallback.position, yawRad };
-  }
-
-  let worldX = typeof pos.x === "number" ? pos.x : 0;
-  let worldY = typeof pos.y === "number" ? pos.y : 0;
-  let worldZ = typeof pos.z === "number" ? pos.z : 0;
-  let ancestor = cameraEl.parentElement;
-  while (ancestor && ancestor !== sceneEl) {
-    const parentPos = (
-      ancestor as unknown as {
-        object3D?: { position?: { x?: number; y?: number; z?: number } };
-      }
-    ).object3D?.position;
-    if (parentPos) {
-      worldX += typeof parentPos.x === "number" ? parentPos.x : 0;
-      worldY += typeof parentPos.y === "number" ? parentPos.y : 0;
-      worldZ += typeof parentPos.z === "number" ? parentPos.z : 0;
-    } else {
-      const posAttr = ancestor.getAttribute("position");
-      if (typeof posAttr === "string") {
-        const parts = posAttr.trim().split(/\s+/).map(Number);
-        worldX += Number.isFinite(parts[0]) ? parts[0] : 0;
-        worldY += Number.isFinite(parts[1]) ? parts[1] : 0;
-        worldZ += Number.isFinite(parts[2]) ? parts[2] : 0;
-      }
-    }
-    ancestor = ancestor.parentElement;
-  }
-
-  return {
-    position: { x: worldX, y: worldY, z: worldZ },
-    yawRad,
-  };
-}
-
-function bindProceduralTexture(
-  plane: HTMLElement,
-  texture: ProceduralHudTexture | null,
-  ownedTextures: ProceduralHudTexture[],
-): void {
-  if (!texture) {
-    return;
-  }
-  ownedTextures.push(texture);
-  const attach = () => {
-    const obj3D = (
-      plane as unknown as {
-        object3D?: {
-          traverse?: (cb: (node: unknown) => void) => void;
-        };
-      }
-    ).object3D;
-    obj3D?.traverse?.((node: unknown) => {
-      const mat = (
-        node as {
-          material?: { map?: unknown; transparent?: boolean; needsUpdate?: boolean };
-        }
-      )?.material;
-      if (mat) {
-        mat.map = texture;
-        mat.transparent = true;
-        mat.needsUpdate = true;
-      }
-    });
-  };
-  attach();
-  plane.addEventListener?.("object3dset", attach);
-}
-
-function createAspectMatchedTextPlane(options: {
-  id?: string;
-  value: string;
-  color: string;
-  width: number;
-  height: number;
-  fontSizePx: number;
-  canvasWidth: number;
-  fontWeight?: string;
-  align?: "left" | "center" | "right";
-  maxLines?: number;
-  position?: string;
-  paddingX?: number;
-  paddingY?: number;
-}): HTMLElement {
-  const canvasHeight = computeAspectMatchedCanvasHeight(
-    options.width,
-    options.height,
-    options.canvasWidth,
-    128,
-  );
-  return createCanvasTextPlane({
-    id: options.id,
-    value: options.value,
-    align: options.align ?? "center",
-    baseline: "middle",
-    color: options.color,
-    width: options.width,
-    height: options.height,
-    fontSizePx: options.fontSizePx,
-    fontWeight: options.fontWeight ?? "600",
-    canvasWidth: options.canvasWidth,
-    canvasHeight,
-    paddingX: options.paddingX ?? 16,
-    paddingY: options.paddingY ?? 10,
-    maxLines: options.maxLines ?? 1,
-    position: options.position,
-  });
-}
-
-function buildOpaqueSurfaceMaterial(
-  shader: "flat" | "lambert",
-  color: string,
-): string {
-  if (shader === "flat") {
-    return `shader: flat; color: ${color}`;
-  }
-  return `shader: lambert; color: ${color}; emissive: ${color}; emissiveIntensity: ${VR_HUD_COLORS.LAMBERT_EMISSIVE_INTENSITY}`;
-}
-
-function syncHudSurfaceMaterial(el: HTMLElement): void {
-  const shader =
-    el.getAttribute("data-surface-shader") === "flat" ? "flat" : "lambert";
-  const baseColor =
-    el.getAttribute("data-surface-color") ?? VR_HUD_COLORS.BUTTON_SURFACE;
-  const hoverColor = el.getAttribute("data-hover-color") ?? baseColor;
-  const isHovered = el.getAttribute("data-hovered") === "true";
-  el.setAttribute(
-    "material",
-    buildOpaqueSurfaceMaterial(shader, isHovered ? hoverColor : baseColor),
-  );
-}
-
-function setHudSurfaceColors(
-  el: HTMLElement,
-  options: {
-    readonly shader: "flat" | "lambert";
-    readonly color: string;
-    readonly hoverColor: string;
-  },
-): void {
-  el.setAttribute("data-surface-shader", options.shader);
-  el.setAttribute("data-surface-color", options.color);
-  el.setAttribute("data-hover-color", options.hoverColor);
-  syncHudSurfaceMaterial(el);
-}
-
-function bindHudHoverHighlight(el: HTMLElement): void {
-  if (el.getAttribute("data-hover-bound") === "true") {
-    return;
-  }
-  el.setAttribute("data-hover-bound", "true");
-  el.setAttribute("data-hovered", "false");
-  el.addEventListener?.("mouseenter", () => {
-    el.setAttribute("data-hovered", "true");
-    syncHudSurfaceMaterial(el);
-  });
-  el.addEventListener?.("mouseleave", () => {
-    el.setAttribute("data-hovered", "false");
-    syncHudSurfaceMaterial(el);
-  });
-}
-
-function createHudButtonEntity(options: {
-  id: string;
-  action: string;
-  label: string;
-  iconId?: HudIconId;
-  position: string;
-  rotation?: string;
-  backgroundColor: string;
-  hoverColor?: string;
-  borderColor: string;
-  ownedTextures: ProceduralHudTexture[];
-  width?: number;
-  height?: number;
-  labelWidth?: number;
-  labelHeight?: number;
-  labelFontSizePx?: number;
-  labelCanvasWidth?: number;
-}): HTMLElement {
-  const width = options.width ?? VR_HUD_GEOMETRY.BUTTON_WIDTH_M;
-  const height = options.height ?? VR_HUD_GEOMETRY.BUTTON_HEIGHT_M;
-  const labelWidth =
-    options.labelWidth ?? VR_HUD_TYPOGRAPHY.PRIMARY_BTN_LABEL_WIDTH_M;
-  const labelHeight =
-    options.labelHeight ?? VR_HUD_TYPOGRAPHY.PRIMARY_BTN_LABEL_HEIGHT_M;
-  const labelFontSizePx =
-    options.labelFontSizePx ?? VR_HUD_TYPOGRAPHY.PRIMARY_BTN_FONT_PX;
-  const labelCanvasWidth =
-    options.labelCanvasWidth ?? VR_HUD_TYPOGRAPHY.PRIMARY_BTN_CANVAS_WIDTH;
-  const depth = VR_HUD_GEOMETRY.BUTTON_DEPTH_M;
-
-  const btn = document.createElement("a-entity");
-  btn.setAttribute("id", options.id);
-  btn.setAttribute("class", "cv-hud-control");
-  btn.setAttribute("cv-interactive-feedback", "");
-  btn.setAttribute("data-action", options.action);
-  btn.setAttribute("position", options.position);
-  if (options.rotation) {
-    btn.setAttribute("rotation", options.rotation);
-  }
-  btn.setAttribute(
-    "geometry",
-    `primitive: box; width: ${width}; height: ${height}; depth: ${depth}`,
-  );
-  // Keep button strictly opaque with emissive fill so transparent text planes never depth-cull
-  setHudSurfaceColors(btn, {
-    shader: "lambert",
-    color: options.backgroundColor,
-    hoverColor: options.hoverColor ?? VR_HUD_COLORS.BUTTON_HOVER_SURFACE,
-  });
-  bindHudHoverHighlight(btn);
-
-  const accentBar = document.createElement("a-plane");
-  accentBar.setAttribute("class", "cv-hud-btn-accent");
-  accentBar.setAttribute("width", String(width));
-  accentBar.setAttribute("height", "0.014");
-  accentBar.setAttribute(
-    "position",
-    `0 ${Number((height / 2 - 0.007).toFixed(4))} ${depth / 2 + 0.004}`,
-  );
-  accentBar.setAttribute("color", options.borderColor);
-  accentBar.setAttribute("material", "shader: flat");
-
-  if (options.iconId) {
-    const iconSize = Number((height * 0.54).toFixed(3));
-    const iconEl = document.createElement("a-plane");
-    iconEl.setAttribute("class", "cv-hud-btn-icon");
-    iconEl.setAttribute("width", String(iconSize));
-    iconEl.setAttribute("height", String(iconSize));
-    iconEl.setAttribute(
-      "position",
-      `${Number((-width / 2 + iconSize * 1.1).toFixed(4))} 0 ${depth / 2 + 0.006}`,
-    );
-    iconEl.setAttribute(
-      "material",
-      `shader: flat; transparent: true; color: ${options.borderColor}`,
-    );
-    const iconTex = createCanvasTextureFromDrawer(96, 96, (ctx) =>
-      renderHudIconGlyph(ctx, options.iconId!, options.borderColor, 96),
-    );
-    bindProceduralTexture(iconEl, iconTex, options.ownedTextures);
-
-    const labelEl = createAspectMatchedTextPlane({
-      value: options.label,
-      color: VR_HUD_COLORS.TEXT_BONE,
-      width: labelWidth,
-      height: labelHeight,
-      fontSizePx: labelFontSizePx,
-      fontWeight: "600",
-      canvasWidth: labelCanvasWidth,
-      position: `${Number((iconSize * 0.45).toFixed(4))} 0 ${depth / 2 + 0.009}`,
-    });
-
-    btn.append(accentBar, iconEl, labelEl);
-  } else {
-    const labelEl = createAspectMatchedTextPlane({
-      value: options.label,
-      color: VR_HUD_COLORS.TEXT_BONE,
-      width: labelWidth,
-      height: labelHeight,
-      fontSizePx: labelFontSizePx,
-      fontWeight: "600",
-      canvasWidth: labelCanvasWidth,
-      position: `0 0 ${depth / 2 + 0.009}`,
-    });
-
-    btn.append(accentBar, labelEl);
-  }
-
-  return btn;
-}
-
-function createHudTabButton(options: {
-  id: string;
-  action: string;
-  label: string;
-  arcOffsetX: number;
-  yPos: number;
-  width: number;
-  height: number;
-}): HTMLElement {
-  const transform = computeCurvedHudElementTransform(
-    options.arcOffsetX,
-    options.yPos,
-  );
-  const tab = document.createElement("a-entity");
-  tab.setAttribute("id", options.id);
-  tab.setAttribute("class", "cv-hud-control cv-hud-tab");
-  tab.setAttribute("cv-interactive-feedback", "");
-  tab.setAttribute("data-hud-role", "tab");
-  tab.setAttribute("data-action", options.action);
-  tab.setAttribute("data-selected", "false");
-  tab.setAttribute("position", transform.position);
-  tab.setAttribute("rotation", transform.rotation);
-  tab.setAttribute(
-    "geometry",
-    `primitive: plane; width: ${options.width}; height: ${options.height}`,
-  );
-  setHudSurfaceColors(tab, {
-    shader: "flat",
-    color: VR_HUD_COLORS.TAB_INACTIVE_SURFACE,
-    hoverColor: VR_HUD_COLORS.TAB_INACTIVE_HOVER_SURFACE,
-  });
-  bindHudHoverHighlight(tab);
-
-  const bottomIndicator = document.createElement("a-plane");
-  bottomIndicator.setAttribute("class", "cv-hud-tab-indicator");
-  bottomIndicator.setAttribute("width", String(options.width));
-  bottomIndicator.setAttribute("height", "0.014");
-  bottomIndicator.setAttribute(
-    "position",
-    `0 ${Number((-options.height / 2 + 0.007).toFixed(4))} 0.004`,
-  );
-  bottomIndicator.setAttribute("color", VR_HUD_COLORS.VOLUME_BAR_INACTIVE);
-  bottomIndicator.setAttribute("material", "shader: flat");
-
-  const labelEl = createAspectMatchedTextPlane({
-    value: options.label,
-    color: VR_HUD_COLORS.TAB_INACTIVE_TEXT,
-    width: VR_HUD_TYPOGRAPHY.TAB_LABEL_WIDTH_M,
-    height: VR_HUD_TYPOGRAPHY.TAB_LABEL_HEIGHT_M,
-    fontSizePx: VR_HUD_TYPOGRAPHY.TAB_FONT_PX,
-    fontWeight: "700",
-    canvasWidth: VR_HUD_TYPOGRAPHY.TAB_CANVAS_WIDTH,
-    position: "0 0.004 0.01",
-  });
-
-  tab.append(bottomIndicator, labelEl);
-  return tab;
-}
-
-function setTabButtonSelected(
-  tab: HTMLElement | null | undefined,
-  selected: boolean,
-  activeSurfaceColor: string,
-  activeHoverColor: string,
-  activeIndicatorColor: string,
-): void {
-  if (!tab) {
-    return;
-  }
-  tab.setAttribute("data-selected", selected ? "true" : "false");
-  setHudSurfaceColors(tab, {
-    shader: "flat",
-    color: selected ? activeSurfaceColor : VR_HUD_COLORS.TAB_INACTIVE_SURFACE,
-    hoverColor: selected
-      ? activeHoverColor
-      : VR_HUD_COLORS.TAB_INACTIVE_HOVER_SURFACE,
-  });
-
-  const indicator = tab.querySelector(".cv-hud-tab-indicator");
-  indicator?.setAttribute(
-    "color",
-    selected ? activeIndicatorColor : VR_HUD_COLORS.VOLUME_BAR_INACTIVE,
-  );
-  indicator?.setAttribute("material", "shader: flat");
-
-  const labelEl = tab.querySelector("[cv-canvas-text]") as HTMLElement | null;
-  if (labelEl) {
-    const labelValue = labelEl.getAttribute("value") ?? "";
-    const canvasHeight = computeAspectMatchedCanvasHeight(
-      VR_HUD_TYPOGRAPHY.TAB_LABEL_WIDTH_M,
-      VR_HUD_TYPOGRAPHY.TAB_LABEL_HEIGHT_M,
-      VR_HUD_TYPOGRAPHY.TAB_CANVAS_WIDTH,
-      128,
-    );
-    setCanvasTextElement(labelEl, {
-      mode: "label",
-      value: labelValue,
-      align: "center",
-      baseline: "middle",
-      color: selected
-        ? VR_HUD_COLORS.TEXT_BONE
-        : VR_HUD_COLORS.TAB_INACTIVE_TEXT,
-      fontSizePx: VR_HUD_TYPOGRAPHY.TAB_FONT_PX,
-      fontWeight: "700",
-      canvasWidth: VR_HUD_TYPOGRAPHY.TAB_CANVAS_WIDTH,
-      canvasHeight,
-      paddingX: 16,
-      paddingY: 10,
-      maxLines: 1,
-    });
-  }
-}
-
-function setToggleButtonStyle(
-  btn: HTMLElement | null | undefined,
-  active: boolean,
-  activeBorderColor: string,
-  inactiveBorderColor: string,
-  activeSurfaceColor: string = VR_HUD_COLORS.BUTTON_ACTIVE_SURFACE,
-  activeHoverColor: string = VR_HUD_COLORS.BUTTON_ACTIVE_HOVER_SURFACE,
-): void {
-  if (!btn) {
-    return;
-  }
-  btn.setAttribute("data-selected", active ? "true" : "false");
-  setHudSurfaceColors(btn, {
-    shader: "lambert",
-    color: active ? activeSurfaceColor : VR_HUD_COLORS.BUTTON_SURFACE,
-    hoverColor: active
-      ? activeHoverColor
-      : VR_HUD_COLORS.BUTTON_HOVER_SURFACE,
-  });
-  const accent = btn.querySelector(".cv-hud-btn-accent");
-  accent?.setAttribute("color", active ? activeBorderColor : inactiveBorderColor);
-}
-
-function setAspectMatchedButtonLabel(
-  btn: HTMLElement | null | undefined,
-  label: string,
-  width: number,
-  height: number,
-  fontSizePx: number,
-  canvasWidth: number,
-  textColor: string = VR_HUD_COLORS.TEXT_BONE,
-  fontWeight: string = "600",
-): void {
-  const labelEl = btn?.querySelector("[cv-canvas-text]") as HTMLElement | null;
-  if (!labelEl) {
-    return;
-  }
-  const canvasHeight = computeAspectMatchedCanvasHeight(
-    width,
-    height,
-    canvasWidth,
-    128,
-  );
-  labelEl.setAttribute("value", label);
-  setCanvasTextElement(labelEl, {
-    mode: "label",
-    value: label,
-    align: "center",
-    baseline: "middle",
-    color: textColor,
-    fontSizePx,
-    fontWeight,
-    canvasWidth,
-    canvasHeight,
-    paddingX: 16,
-    paddingY: 10,
-    maxLines: 1,
-  });
 }
 
 function applyActiveTabState(
@@ -1010,272 +299,6 @@ function setPerformanceConfirmationState(
   setHudInteractiveClickable(instance, instance.isOpen);
 }
 
-interface HudBarSliderHandle {
-  readonly groupEl: HTMLElement;
-  readonly downBtn: HTMLElement;
-  readonly upBtn: HTMLElement;
-  readonly barEls: readonly HTMLElement[];
-  readonly updateVisual: (value: number) => void;
-}
-
-function createHudStepButton(options: {
-  id: string;
-  action: string;
-  glyph: string;
-  arcOffsetX: number;
-  borderColor: string;
-}): HTMLElement {
-  const size = VR_HUD_GEOMETRY.SLIDER_STEP_BTN_SIZE_M;
-  const depth = VR_HUD_GEOMETRY.BUTTON_DEPTH_M;
-  const tf = computeCurvedHudElementTransform(options.arcOffsetX, 0);
-
-  const btn = document.createElement("a-entity");
-  btn.setAttribute("id", options.id);
-  btn.setAttribute("class", "cv-hud-control");
-  btn.setAttribute("cv-interactive-feedback", "");
-  btn.setAttribute("data-action", options.action);
-  btn.setAttribute("position", tf.position);
-  btn.setAttribute("rotation", tf.rotation);
-  btn.setAttribute(
-    "geometry",
-    `primitive: box; width: ${size}; height: ${size}; depth: ${depth}`,
-  );
-  setHudSurfaceColors(btn, {
-    shader: "lambert",
-    color: VR_HUD_COLORS.BUTTON_SURFACE,
-    hoverColor: VR_HUD_COLORS.BUTTON_HOVER_SURFACE,
-  });
-  bindHudHoverHighlight(btn);
-
-  const border = document.createElement("a-plane");
-  border.setAttribute("width", String(size));
-  border.setAttribute("height", "0.012");
-  border.setAttribute(
-    "position",
-    `0 ${Number((size / 2 - 0.006).toFixed(4))} ${depth / 2 + 0.004}`,
-  );
-  border.setAttribute("color", options.borderColor);
-  border.setAttribute("material", "shader: flat");
-
-  const glyphEl = createAspectMatchedTextPlane({
-    value: options.glyph,
-    color: VR_HUD_COLORS.TEXT_BONE,
-    width: VR_HUD_TYPOGRAPHY.STEP_GLYPH_SIZE_M,
-    height: VR_HUD_TYPOGRAPHY.STEP_GLYPH_SIZE_M,
-    fontSizePx: VR_HUD_TYPOGRAPHY.STEP_GLYPH_FONT_PX,
-    fontWeight: "700",
-    canvasWidth: 128,
-    paddingX: 8,
-    paddingY: 8,
-    position: `0 0 ${depth / 2 + 0.009}`,
-  });
-
-  btn.append(border, glyphEl);
-  return btn;
-}
-
-function createHudBarSliderGroup(options: {
-  groupId: string;
-  downId: string;
-  upId: string;
-  barIdPrefix: string;
-  actionPrefix: string;
-  volumeChannel?: "music" | "effects";
-  yPos: number;
-  accentColor: string;
-  range: SteppedBarRangeConfig;
-  initialValue: number;
-  formatLabel: (value: number) => string;
-  onSelectValue: (value: number) => void;
-  onStep: (delta: number) => void;
-}): HudBarSliderHandle {
-  const groupEl = document.createElement("a-entity");
-  groupEl.setAttribute("id", options.groupId);
-  groupEl.setAttribute("position", `0 ${options.yPos} 0`);
-
-  const initialState = computeSteppedBarState(options.initialValue, options.range);
-
-  const titleEl = createAspectMatchedTextPlane({
-    value: options.formatLabel(initialState.value),
-    color: VR_HUD_COLORS.TEXT_BONE,
-    width: VR_HUD_TYPOGRAPHY.SLIDER_HEADER_WIDTH_M,
-    height: VR_HUD_TYPOGRAPHY.SLIDER_HEADER_HEIGHT_M,
-    fontSizePx: VR_HUD_TYPOGRAPHY.SLIDER_HEADER_FONT_PX,
-    fontWeight: "600",
-    canvasWidth: VR_HUD_TYPOGRAPHY.SLIDER_HEADER_CANVAS_WIDTH,
-    position: `0 ${VR_HUD_TYPOGRAPHY.SLIDER_HEADER_Y_M} ${VR_HUD_GEOMETRY.UI_RADIAL_CLEARANCE_M + 0.01}`,
-  });
-
-  const barCount = options.range.count;
-  const barWidth = VR_HUD_GEOMETRY.SLIDER_BAR_WIDTH_M;
-  const barHeight = VR_HUD_GEOMETRY.SLIDER_BAR_HEIGHT_M;
-  const barDepth = VR_HUD_GEOMETRY.SLIDER_BAR_DEPTH_M;
-  const barGap = VR_HUD_GEOMETRY.SLIDER_BAR_GAP_M;
-  const totalBarsWidth = barCount * barWidth + (barCount - 1) * barGap;
-
-  const barEls: HTMLElement[] = [];
-  for (let idx = 0; idx < barCount; idx += 1) {
-    const barIndex = idx + 1;
-    const xPos = Number(
-      (-totalBarsWidth / 2 + barWidth / 2 + idx * (barWidth + barGap)).toFixed(
-        4,
-      ),
-    );
-    const barTf = computeCurvedHudElementTransform(xPos, 0);
-    const barItem = initialState.bars[idx]!;
-    const barEl = document.createElement("a-entity");
-    barEl.setAttribute("id", `${options.barIdPrefix}${barIndex}`);
-    barEl.setAttribute("class", "cv-hud-control");
-    barEl.setAttribute("cv-interactive-feedback", "");
-    barEl.setAttribute("data-slider-bar", String(barIndex));
-    if (options.volumeChannel) {
-      barEl.setAttribute("data-volume-bar", String(barIndex));
-      barEl.setAttribute("data-bar-channel", options.volumeChannel);
-    }
-    barEl.setAttribute("position", barTf.position);
-    barEl.setAttribute("rotation", barTf.rotation);
-    barEl.setAttribute(
-      "geometry",
-      `primitive: box; width: ${barWidth}; height: ${barHeight}; depth: ${barDepth}`,
-    );
-    bindHudHoverHighlight(barEl);
-    barEl.addEventListener?.("click", (evt) => {
-      evt?.stopPropagation?.();
-      options.onSelectValue(barItem.targetValue);
-    });
-    barEls.push(barEl);
-  }
-
-  const stepOffset =
-    totalBarsWidth / 2 +
-    VR_HUD_GEOMETRY.SLIDER_STEP_BTN_SIZE_M / 2 +
-    VR_HUD_GEOMETRY.SLIDER_STEP_BTN_GAP_M;
-
-  const downBtn = createHudStepButton({
-    id: options.downId,
-    action: `${options.actionPrefix}-down`,
-    glyph: VR_HUD_DICTIONARY.SLIDER_DECREASE_ICON,
-    arcOffsetX: -Number(stepOffset.toFixed(4)),
-    borderColor: options.accentColor,
-  });
-  downBtn.addEventListener?.("click", (evt) => {
-    evt?.stopPropagation?.();
-    options.onStep(-options.range.step);
-  });
-
-  const upBtn = createHudStepButton({
-    id: options.upId,
-    action: `${options.actionPrefix}-up`,
-    glyph: VR_HUD_DICTIONARY.SLIDER_INCREASE_ICON,
-    arcOffsetX: Number(stepOffset.toFixed(4)),
-    borderColor: options.accentColor,
-  });
-  upBtn.addEventListener?.("click", (evt) => {
-    evt?.stopPropagation?.();
-    options.onStep(options.range.step);
-  });
-
-  const activeBarHoverColor =
-    options.accentColor === VR_HUD_COLORS.ACCENT_CEMPASUCHIL
-      ? VR_HUD_COLORS.ACCENT_CEMPASUCHIL_HOVER
-      : VR_HUD_COLORS.ACCENT_TURQUESA_BRIGHT;
-
-  const updateVisual = (value: number): void => {
-    const state = computeSteppedBarState(value, options.range);
-    for (let idx = 0; idx < barEls.length; idx += 1) {
-      const barEl = barEls[idx]!;
-      const barState = state.bars[idx]!;
-      barEl.setAttribute("data-bar-active", String(barState.active));
-      setHudSurfaceColors(barEl, {
-        shader: "lambert",
-        color: barState.active
-          ? options.accentColor
-          : VR_HUD_COLORS.VOLUME_BAR_INACTIVE,
-        hoverColor: barState.active
-          ? activeBarHoverColor
-          : VR_HUD_COLORS.VOLUME_BAR_INACTIVE_HOVER,
-      });
-    }
-
-    const formatted = options.formatLabel(state.value);
-    titleEl.setAttribute("value", formatted);
-    setCanvasTextElement(titleEl, {
-      mode: "label",
-      value: formatted,
-      align: "center",
-      baseline: "middle",
-      color: VR_HUD_COLORS.TEXT_BONE,
-      fontSizePx: VR_HUD_TYPOGRAPHY.SLIDER_HEADER_FONT_PX,
-      fontWeight: "600",
-      canvasWidth: VR_HUD_TYPOGRAPHY.SLIDER_HEADER_CANVAS_WIDTH,
-      canvasHeight: VR_HUD_TYPOGRAPHY.SLIDER_HEADER_CANVAS_HEIGHT,
-      paddingX: 16,
-      paddingY: 10,
-      maxLines: 1,
-    });
-  };
-
-  updateVisual(options.initialValue);
-  groupEl.append(titleEl, downBtn, ...barEls, upBtn);
-
-  return { groupEl, downBtn, upBtn, barEls, updateVisual };
-}
-
-interface HudToggleButtonVisualSpec {
-  readonly onLabel: string;
-  readonly offLabel: string;
-  readonly onIcon?: HudIconId;
-  readonly offIcon?: HudIconId;
-  readonly activeBorderColor: string;
-  readonly activeSurfaceColor?: string;
-  readonly activeHoverColor?: string;
-  readonly labelWidth?: number;
-  readonly labelHeight?: number;
-  readonly fontSizePx?: number;
-  readonly canvasWidth?: number;
-}
-
-function updateToggleButtonVisual(
-  btn: HTMLElement | null | undefined,
-  enabled: boolean,
-  spec: HudToggleButtonVisualSpec,
-  ownedTextures: ProceduralHudTexture[],
-): void {
-  if (!btn) {
-    return;
-  }
-  const nextLabel = enabled ? spec.onLabel : spec.offLabel;
-  setToggleButtonStyle(
-    btn,
-    enabled,
-    spec.activeBorderColor,
-    VR_HUD_COLORS.VOLUME_BAR_INACTIVE,
-    spec.activeSurfaceColor,
-    spec.activeHoverColor,
-  );
-  setAspectMatchedButtonLabel(
-    btn,
-    nextLabel,
-    spec.labelWidth ?? VR_HUD_TYPOGRAPHY.PRIMARY_BTN_LABEL_WIDTH_M,
-    spec.labelHeight ?? VR_HUD_TYPOGRAPHY.PRIMARY_BTN_LABEL_HEIGHT_M,
-    spec.fontSizePx ?? VR_HUD_TYPOGRAPHY.PRIMARY_BTN_FONT_PX,
-    spec.canvasWidth ?? VR_HUD_TYPOGRAPHY.PRIMARY_BTN_CANVAS_WIDTH,
-    enabled ? VR_HUD_COLORS.TEXT_BONE : VR_HUD_COLORS.TAB_INACTIVE_TEXT,
-    enabled ? "700" : "600",
-  );
-  const iconEl = btn.querySelector(".cv-hud-btn-icon") as HTMLElement | null;
-  const iconId = enabled ? spec.onIcon : spec.offIcon;
-  if (iconEl && iconId) {
-    const iconColor = enabled
-      ? spec.activeBorderColor
-      : VR_HUD_COLORS.TAB_INACTIVE_TEXT;
-    const nextTex = createCanvasTextureFromDrawer(96, 96, (ctx) =>
-      renderHudIconGlyph(ctx, iconId, iconColor, 96),
-    );
-    bindProceduralTexture(iconEl, nextTex, ownedTextures);
-  }
-}
-
 function updateSoundButtonVisual(
   instance: VrHologramHudComponentInstance,
   enabled: boolean,
@@ -1289,6 +312,7 @@ function updateSoundButtonVisual(
       activeBorderColor: VR_HUD_COLORS.ACCENT_CEMPASUCHIL,
     },
     instance.ownedTextures ?? [],
+    instance.textureListenerCleanups,
   );
 }
 
@@ -1307,6 +331,7 @@ function updatePerformanceButtonVisual(
       activeHoverColor: VR_HUD_COLORS.TAB_RETICLE_ACTIVE_HOVER_SURFACE,
     },
     instance.ownedTextures ?? [],
+    instance.textureListenerCleanups,
   );
 }
 
@@ -1330,13 +355,12 @@ export function createVrHologramHudComponentDefinition(
     init: function (this: VrHologramHudComponentInstance) {
       this.isOpen = false;
       this.enabled = this.data?.enabled ?? true;
-      this.activeRoomId = (this.data?.roomId as RoomId) || DEFAULT_ROOM_ID;
       this.callbacks = this.callbacks ?? {};
-      this.roomChipEl = null;
       this.hudEpoch = 0;
       this.dismissTimer = null;
       this.hudOutCompleteHandler = null;
       this.ownedTextures = [];
+      this.textureListenerCleanups = [];
       this.lastTransform = null;
 
       this.el.setAttribute("visible", "false");
@@ -1394,7 +418,12 @@ export function createVrHologramHudComponentDefinition(
         const fajaTex = createCanvasTextureFromDrawer(512, 32, (ctx) =>
           renderFajaBorderPattern(ctx, 512, 32),
         );
-        bindProceduralTexture(trim, fajaTex, this.ownedTextures ?? []);
+        bindProceduralTexture(
+          trim,
+          fajaTex,
+          this.ownedTextures ?? [],
+          this.textureListenerCleanups,
+        );
         return trim;
       };
 
@@ -1865,12 +894,6 @@ export function createVrHologramHudComponentDefinition(
 
       this.chromeInteractiveEls = [backdrop, dismissBtn];
       this.tabInteractiveEls = [audioTabBtn, reticleTabBtn];
-      this.sharedInteractiveEls = [
-        backdrop,
-        audioTabBtn,
-        reticleTabBtn,
-        dismissBtn,
-      ];
       this.audioInteractiveEls = [
         soundToggleBtn,
         musicBars.downBtn,
@@ -1891,7 +914,8 @@ export function createVrHologramHudComponentDefinition(
       ];
       this.confirmInteractiveEls = [confirmBtn, cancelBtn];
       this.interactiveEls = [
-        ...this.sharedInteractiveEls,
+        ...this.chromeInteractiveEls,
+        ...this.tabInteractiveEls,
         ...this.audioInteractiveEls,
         ...this.reticleInteractiveEls,
         ...this.confirmInteractiveEls,
@@ -1948,13 +972,6 @@ export function createVrHologramHudComponentDefinition(
       if (!enabled && this.isOpen) {
         this.dismiss();
       }
-    },
-
-    setRoomTitle: function (
-      this: VrHologramHudComponentInstance,
-      roomId: RoomId,
-    ) {
-      this.activeRoomId = roomId;
     },
 
     setSoundEnabled: function (
@@ -2114,9 +1131,6 @@ export function createVrHologramHudComponentDefinition(
       if (this.callbacks.onDismiss) {
         this.callbacks.onDismiss();
       }
-      this.el.dispatchEvent?.(
-        new CustomEvent(VR_HUD_DISMISS_EVENT, { bubbles: true }),
-      );
     },
 
     remove: function (this: VrHologramHudComponentInstance) {
@@ -2131,6 +1145,12 @@ export function createVrHologramHudComponentDefinition(
       this.unsubscribePerfPrefs?.();
       this.unsubscribePerfPrefs = null;
       setHudInteractiveClickable(this, false);
+      if (this.textureListenerCleanups) {
+        for (const detach of this.textureListenerCleanups) {
+          detach();
+        }
+        this.textureListenerCleanups = [];
+      }
       if (this.ownedTextures) {
         for (const tex of this.ownedTextures) {
           tex.dispose();
@@ -2140,7 +1160,6 @@ export function createVrHologramHudComponentDefinition(
       this.lastTransform = null;
       this.isOpen = false;
       this.isConfirmingPerformance = false;
-      this.roomChipEl = null;
       this.soundBtnEl = null;
       this.perfBtnEl = null;
       this.audioGroupEl = null;
@@ -2156,23 +1175,15 @@ export function createVrHologramHudComponentDefinition(
       this.audioInteractiveEls = [];
       this.reticleInteractiveEls = [];
       this.confirmInteractiveEls = [];
-      this.sharedInteractiveEls = [];
     },
   };
 }
 
 export function registerVrHologramHudComponent(): void {
-  const globalAframe = (
-    globalThis as unknown as {
-      AFRAME?: { registerComponent: (name: string, def: unknown) => void };
-    }
-  ).AFRAME;
-  if (globalAframe && typeof globalAframe.registerComponent === "function") {
-    globalAframe.registerComponent(
-      "cv-vr-hologram-hud",
-      createVrHologramHudComponentDefinition(),
-    );
-  }
+  registerAFrameComponent(
+    "cv-vr-hologram-hud",
+    createVrHologramHudComponentDefinition(),
+  );
 }
 
 export function ensureVrHologramHud(sceneEl: HTMLElement): HTMLElement {

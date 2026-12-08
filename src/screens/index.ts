@@ -7,6 +7,7 @@ export {
   SPLASH_DEVELOPERS,
   SPLASH_TIMING,
   buildDeveloperContactPresentation,
+  formatSurveyRatingAriaLabel,
 } from "./constants";
 export type {
   PartnerLogoAsset,

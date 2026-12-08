@@ -118,7 +118,7 @@ describe("Offline preparation panel widget & Settings modal integration", () => 
     dispose();
   });
 
-  it("mounts inside ExperienceScreenView 2D Ajustes modal and invokes sync/clear only on user click", () => {
+  it("is not mounted inside ExperienceScreenView 2D Ajustes modal while temporarily relocated", () => {
     const controller = createSpyController();
     const view = new ExperienceScreenView(
       vi.fn(),
@@ -145,18 +145,8 @@ describe("Offline preparation panel widget & Settings modal integration", () => 
     const modal = host.querySelector<HTMLElement>('[data-settings-modal="true"]');
     expect(modal).not.toBeNull();
     const panel = modal!.querySelector<HTMLElement>('[data-offline-prep="true"]');
-    expect(panel).not.toBeNull();
+    expect(panel).toBeNull();
     expect(controller.syncAll).not.toHaveBeenCalled();
-
-    panel!
-      .querySelector<HTMLButtonElement>('[data-action="offline-sync-start"]')!
-      .click();
-    expect(controller.syncAll).toHaveBeenCalledTimes(1);
-
-    panel!
-      .querySelector<HTMLButtonElement>('[data-action="offline-sync-clear"]')!
-      .click();
-    expect(controller.clearMediaCache).toHaveBeenCalledTimes(1);
 
     view.unmount();
   });

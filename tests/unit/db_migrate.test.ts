@@ -243,4 +243,79 @@ describe("scripts/db-migrate.mjs", () => {
       runMigrations({ dbUrl: undefined, log: () => {} }),
     ).rejects.toThrow("Missing TURSO_DATABASE_URL");
   });
+
+  it("applies 011 migration: adds token_version, drops orphan sessions, enforces unique R2 keys, and adds audit indexes", async () => {
+    const result = await runMigrations({ dbUrl, log: () => {} });
+    expect(result.tables).not.toContain("sessions");
+
+    const client = createClient({ url: dbUrl });
+    try {
+      await client.execute({
+        sql: `INSERT INTO users_admin (username, password_hash, role) VALUES ('v_admin', 'hash', 'admin')`,
+        args: [],
+      });
+      const userRes = await client.execute(
+        "SELECT token_version FROM users_admin WHERE username = 'v_admin'",
+      );
+      expect(userRes.rows[0].token_version).toBe(1);
+
+      const redundantIdx = await client.execute(
+        "SELECT name FROM sqlite_master WHERE type = 'index' AND name = 'idx_access_logs_session_uuid'",
+      );
+      expect(redundantIdx.rows).toHaveLength(0);
+
+      const auditIdx = await client.execute(
+        "SELECT name FROM sqlite_master WHERE type = 'index' AND name IN ('idx_admin_audit_action_created', 'idx_admin_audit_id_desc')",
+      );
+      expect(auditIdx.rows).toHaveLength(2);
+
+      // Unique media_key enforcement
+      await client.execute({
+        sql: `INSERT INTO room_media_items (id, room_id, stand_id, media_kind, title, creator_name, description, storage_provider, media_key, poster_key, mime_type, file_size_bytes, sort_order, created_at, updated_at)
+              VALUES ('m1', 'WIXARIKA', 'arte', 'IMAGE_2D', 'A', '', '', 'r2', 'rooms/wixarika/arte/dup.webp', NULL, 'image/webp', 100, 0, 1, 1)`,
+        args: [],
+      });
+      await expect(
+        client.execute({
+          sql: `INSERT INTO room_media_items (id, room_id, stand_id, media_kind, title, creator_name, description, storage_provider, media_key, poster_key, mime_type, file_size_bytes, sort_order, created_at, updated_at)
+                VALUES ('m2', 'WIXARIKA', 'arte', 'IMAGE_2D', 'B', '', '', 'r2', 'rooms/wixarika/arte/dup.webp', NULL, 'image/webp', 100, 1, 1, 1)`,
+          args: [],
+        }),
+      ).rejects.toThrow();
+    } finally {
+      client.close();
+    }
+  });
+
+  it("rolls back a failing migration atomically without recording it in _migrations", async () => {
+    const customDir = fs.mkdtempSync(path.join(os.tmpdir(), "cv-mig-atomic-"));
+    try {
+      fs.writeFileSync(
+        path.join(customDir, "001_broken.sql"),
+        "CREATE TABLE partial_table (id INTEGER PRIMARY KEY);\nINSERT INTO nonexistent_table VALUES (1);\n",
+        "utf8",
+      );
+
+      await expect(
+        runMigrations({ dbUrl, migrationsDir: customDir, log: () => {} }),
+      ).rejects.toThrow();
+
+      const client = createClient({ url: dbUrl });
+      try {
+        const tbl = await client.execute(
+          "SELECT name FROM sqlite_master WHERE type = 'table' AND name = 'partial_table'",
+        );
+        expect(tbl.rows).toHaveLength(0);
+
+        const mig = await client.execute(
+          "SELECT name FROM _migrations WHERE name = '001_broken.sql'",
+        );
+        expect(mig.rows).toHaveLength(0);
+      } finally {
+        client.close();
+      }
+    } finally {
+      fs.rmSync(customDir, { recursive: true, force: true });
+    }
+  });
 });

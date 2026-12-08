@@ -1,5 +1,6 @@
 import { SESSION_CONSTANTS } from "../session/constants";
 import {
+  HttpStatusError,
   createBrowserStorageAdapter,
   createDefaultFetcher,
   type SessionNetworkFetcher,
@@ -36,6 +37,9 @@ export interface SurveySubmissionPayload {
 const HTTP_ERROR_STATUS_PATTERN = /^HTTP error (\d+)\b/;
 
 function extractHttpStatus(error: unknown): number | undefined {
+  if (error instanceof HttpStatusError && Number.isInteger(error.status)) {
+    return error.status;
+  }
   if (!(error instanceof Error)) {
     return undefined;
   }

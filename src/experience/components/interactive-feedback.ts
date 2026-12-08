@@ -1,3 +1,4 @@
+import { isAFrameActive, registerAFrameComponent } from "../aframe-runtime";
 import { INTERACTION_ANIMATION_TOKENS } from "../constants";
 
 export interface InteractiveFeedbackData {
@@ -16,13 +17,6 @@ export interface InteractiveFeedbackComponentInstance {
   cleanupListeners: Array<() => void>;
   init: () => void;
   remove: () => void;
-}
-
-function isAFrameActive(): boolean {
-  return (
-    typeof globalThis !== "undefined" &&
-    Boolean((globalThis as unknown as { AFRAME?: unknown }).AFRAME)
-  );
 }
 
 function parseVec3Attr(
@@ -197,25 +191,11 @@ export function createInteractiveFeedbackComponentDefinition() {
 }
 
 export function registerInteractiveFeedbackComponent(): void {
-  const globalAFrame = (
-    globalThis as unknown as {
-      AFRAME?: {
-        components?: Record<string, unknown>;
-        registerComponent: (name: string, def: unknown) => void;
-      };
-    }
-  ).AFRAME;
-
-  if (
-    globalAFrame &&
-    typeof globalAFrame.registerComponent === "function" &&
-    !globalAFrame.components?.["cv-interactive-feedback"]
-  ) {
-    globalAFrame.registerComponent(
-      "cv-interactive-feedback",
-      createInteractiveFeedbackComponentDefinition(),
-    );
-  }
+  registerAFrameComponent(
+    "cv-interactive-feedback",
+    createInteractiveFeedbackComponentDefinition(),
+    { skipIfRegistered: true },
+  );
 }
 
 if (typeof globalThis !== "undefined") {

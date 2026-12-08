@@ -6,6 +6,11 @@ import {
   type RoomId,
   type StandId,
 } from "../src/shared/room-catalog.js";
+import { isPositiveInteger, isSafeObjectKey } from "./_http.js";
+
+export const MEDIA_REORDER_LIMITS = {
+  MAX_ITEMS_PER_STAND: 200,
+} as const;
 
 export const StandMediaKindValues = [
   "IMAGE_2D",
@@ -135,10 +140,6 @@ function isAllowedVideoMime(mime: unknown): mime is string {
   );
 }
 
-function isPositiveInteger(value: unknown): value is number {
-  return typeof value === "number" && Number.isInteger(value) && value > 0;
-}
-
 function parseOptionalDimension(value: unknown): number | null {
   if (value === undefined || value === null) {
     return null;
@@ -158,10 +159,7 @@ export function isSafeRoomObjectKey(
   roomId: RoomId,
   standId: StandId,
 ): boolean {
-  if (key.includes("..") || key.startsWith("/")) {
-    return false;
-  }
-  return key.startsWith(buildMediaKeyPrefix(roomId, standId));
+  return isSafeObjectKey(key, buildMediaKeyPrefix(roomId, standId));
 }
 
 function validatePosterFields(

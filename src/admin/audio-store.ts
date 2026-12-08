@@ -1,8 +1,11 @@
 import { DEFAULT_ROOM_ID, RoomId } from "../shared/room-catalog";
-import { mapAdminErrorMessage } from "./admin-error-mapper";
 import { AdminFeedbackTimer } from "./admin-feedback-timer";
 import {
-  AdminHttpError,
+  computeReorderedIds,
+  requireAdminAuthHeaders,
+  resolveAdminApiError,
+} from "./admin-store-helpers";
+import {
   createDefaultAdminFetcher,
   type AdminNetworkFetcher,
   type UploadProgressState,
@@ -116,8 +119,6 @@ interface AudioDeleteResponsePayload {
 }
 
 export type AdminAudioListener = (state: AdminAudioState) => void;
-
-const HTTP_STATUS_UNAUTHORIZED = 401;
 const DURATION_PROBE_TIMEOUT_MS = 3000;
 const MS_PER_SECOND = 1000;
 
@@ -260,6 +261,11 @@ export class AdminAudioStore {
     this.updateState({ error: null, successMessage: null });
   }
 
+  public dispose(): void {
+    this.successTimer.clear();
+    this.listeners.clear();
+  }
+
   public async fetchPlaylist(
     roomId: RoomId = this.state.selectedRoomId,
   ): Promise<void> {
@@ -302,7 +308,7 @@ export class AdminAudioStore {
     const mimeType = resolveCanonicalAudioMime(input.file);
     if (!mimeType) {
       this.updateState({
-        error: "Formato no compatible. Usa únicamente archivos .mp3 o .m4a (AAC).",
+        error: ADMIN_UI_TEXT.AUDIO_ERROR_UNSUPPORTED_FORMAT,
       });
       return;
     }
@@ -312,14 +318,14 @@ export class AdminAudioStore {
       input.file.size > ADMIN_AUDIO_LIMITS.MAX_AUDIO_BYTES
     ) {
       this.updateState({
-        error: "El archivo de audio debe pesar entre 1 byte y 20 MiB.",
+        error: ADMIN_UI_TEXT.AUDIO_ERROR_FILE_SIZE,
       });
       return;
     }
 
     const trimmedTitle = input.title.trim();
     if (trimmedTitle.length === 0) {
-      this.updateState({ error: "El título de la pista es obligatorio." });
+      this.updateState({ error: ADMIN_UI_TEXT.AUDIO_ERROR_TITLE_REQUIRED });
       return;
     }
 
@@ -422,27 +428,12 @@ export class AdminAudioStore {
     const ordered = [...this.state.tracks].sort(
       (a, b) => a.sortOrder - b.sortOrder,
     );
-    const index = ordered.findIndex((t) => t.id === id);
-    if (index < 0) {
+    const orderedIds = computeReorderedIds(ordered, id, direction);
+    if (!orderedIds) {
       return;
     }
-    const targetIndex = direction === "up" ? index - 1 : index + 1;
-    if (targetIndex < 0 || targetIndex >= ordered.length) {
-      return;
-    }
-    const swapped = [...ordered];
-    const current = swapped[index];
-    const adjacent = swapped[targetIndex];
-    if (!current || !adjacent) {
-      return;
-    }
-    swapped[index] = adjacent;
-    swapped[targetIndex] = current;
 
-    await this.reorderTracks(
-      this.state.selectedRoomId,
-      swapped.map((t) => t.id),
-    );
+    await this.reorderTracks(this.state.selectedRoomId, orderedIds);
   }
 
   public async reorderTracks(
@@ -531,7 +522,7 @@ export class AdminAudioStore {
     } catch (error) {
       this.handleApiError(
         error,
-        "No se pudo actualizar el modo de reproducción.",
+        ADMIN_UI_TEXT.AUDIO_ERROR_PLAYBACK_MODE_UPDATE,
       );
     }
   }
@@ -587,12 +578,7 @@ export class AdminAudioStore {
   }
 
   private buildAuthHeaders(): Record<string, string> | null {
-    const token = this.getToken();
-    if (!token) {
-      this.onUnauthorized();
-      return null;
-    }
-    return { Authorization: `Bearer ${token}` };
+    return requireAdminAuthHeaders(this.getToken, this.onUnauthorized);
   }
 
   private handleApiError(
@@ -600,16 +586,16 @@ export class AdminAudioStore {
     fallbackMessage: string,
     extraPatch: Partial<AdminAudioState> = {},
   ): void {
-    if (
-      error instanceof AdminHttpError &&
-      error.status === HTTP_STATUS_UNAUTHORIZED
-    ) {
-      this.updateState({ ...extraPatch, error: null, successMessage: null });
-      this.onUnauthorized();
-      return;
-    }
-    const message = mapAdminErrorMessage(error, fallbackMessage);
-    this.updateState({ ...extraPatch, error: message, successMessage: null });
+    const resolved = resolveAdminApiError(
+      error,
+      fallbackMessage,
+      this.onUnauthorized,
+    );
+    this.updateState({
+      ...extraPatch,
+      error: resolved.isUnauthorized ? null : resolved.message,
+      successMessage: null,
+    });
   }
 
   private updateState(patch: Partial<AdminAudioState>): void {

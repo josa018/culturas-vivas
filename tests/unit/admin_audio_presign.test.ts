@@ -1,44 +1,16 @@
-import fs from "node:fs";
-import path from "node:path";
-import { createClient, type Client } from "@libsql/client";
+import type { Client } from "@libsql/client";
 import { describe, it, expect, beforeEach, afterEach, vi } from "vitest";
 import { createPresignMediaHandler } from "../../api/admin/media/presign";
 import { MEDIA_STORAGE_LIMITS } from "../../api/_media-validation";
 import { AUDIO_PRESIGN_ASSET_KIND } from "../../api/_audio-validation";
 import type { MediaStorageProvider } from "../../api/_storage";
 import { RoomId } from "../../src/shared/room-catalog";
+import {
+  createInMemoryMigratedDb,
+  createMockApiResponse,
+} from "../helpers/api-test-harness";
 
-async function applyAllMigrations(client: Client): Promise<void> {
-  const migrationsDir = path.resolve(process.cwd(), "db/migrations");
-  const files = fs
-    .readdirSync(migrationsDir)
-    .filter((f) => f.endsWith(".sql"))
-    .sort();
-  for (const file of files) {
-    const sql = fs.readFileSync(path.join(migrationsDir, file), "utf-8");
-    await client.executeMultiple(sql);
-  }
-}
-
-function createMockRes() {
-  let statusCode = 0;
-  let body: unknown = null;
-  return {
-    res: {
-      setHeader: vi.fn(),
-      status: (code: number) => {
-        statusCode = code;
-        return {
-          json: (payload: unknown) => {
-            body = payload;
-          },
-        };
-      },
-    },
-    getStatus: () => statusCode,
-    getBody: () => body as Record<string, unknown>,
-  };
-}
+const createMockRes = createMockApiResponse;
 
 describe("POST /api/admin/media/presign (ROOM_AUDIO)", () => {
   let db: Client;
@@ -46,8 +18,7 @@ describe("POST /api/admin/media/presign (ROOM_AUDIO)", () => {
   let presignSpy: ReturnType<typeof vi.fn>;
 
   beforeEach(async () => {
-    db = createClient({ url: ":memory:" });
-    await applyAllMigrations(db);
+    db = await createInMemoryMigratedDb();
     presignSpy = vi.fn(async (input) => ({
       uploadUrl: `https://r2.example.com/upload/${input.objectKey}`,
       objectKey: input.objectKey,

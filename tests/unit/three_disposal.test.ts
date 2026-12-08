@@ -1,5 +1,6 @@
 import { describe, it, expect, vi } from "vitest";
 import { DISPOSABLE_TEXTURE_SLOTS } from "../../src/experience/constants";
+import { downgradeGlbMaterialsToLambert } from "../../src/experience/components/glb-model";
 import { disposeObject3DResources } from "../../src/experience/three-disposal";
 
 describe("Three.js PBR Resource Disposal", () => {
@@ -128,5 +129,61 @@ describe("Three.js PBR Resource Disposal", () => {
       materialsDisposed: 2,
       texturesDisposed: 1,
     });
+  });
+
+  it("memoizes shared PBR materials across GLB meshes so downgradeGlbMaterialsToLambert clones and disposes once", () => {
+    const lambertInstances: unknown[] = [];
+    class FakeMeshLambertMaterial {
+      public readonly isMeshLambertMaterial = true;
+      public readonly params: Record<string, unknown>;
+      constructor(params: Record<string, unknown>) {
+        this.params = params;
+        lambertInstances.push(this);
+      }
+    }
+
+    const prevThree = (globalThis as unknown as { THREE?: unknown }).THREE;
+    (globalThis as unknown as { THREE?: unknown }).THREE = {
+      MeshLambertMaterial: FakeMeshLambertMaterial,
+    };
+
+    try {
+      const sharedNormalDispose = vi.fn();
+      const sharedPbr = {
+        isMeshStandardMaterial: true,
+        roughness: 0.6,
+        metalness: 0.2,
+        normalMap: { dispose: sharedNormalDispose },
+        dispose: vi.fn(),
+      };
+
+      const meshA: { isMesh: boolean; material: unknown } = {
+        isMesh: true,
+        material: sharedPbr,
+      };
+      const meshB: { isMesh: boolean; material: unknown } = {
+        isMesh: true,
+        material: sharedPbr,
+      };
+
+      downgradeGlbMaterialsToLambert({
+        traverse: (cb: (node: unknown) => void) => {
+          cb(meshA);
+          cb(meshB);
+        },
+      });
+
+      expect(lambertInstances).toHaveLength(1);
+      expect(meshA.material).toBe(lambertInstances[0]);
+      expect(meshB.material).toBe(lambertInstances[0]);
+      expect(sharedPbr.dispose).toHaveBeenCalledTimes(1);
+      expect(sharedNormalDispose).toHaveBeenCalledTimes(1);
+    } finally {
+      if (prevThree === undefined) {
+        delete (globalThis as unknown as { THREE?: unknown }).THREE;
+      } else {
+        (globalThis as unknown as { THREE?: unknown }).THREE = prevThree;
+      }
+    }
   });
 });

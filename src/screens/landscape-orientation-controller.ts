@@ -163,6 +163,7 @@ export class LandscapeOrientationController {
   >();
   private unsubscribeViewport: (() => void) | null = null;
   private active = false;
+  private activationEpoch = 0;
   private currentViewport: ViewportOrientationState;
   private lastGuardVisible = false;
 
@@ -198,6 +199,7 @@ export class LandscapeOrientationController {
   }
 
   public async activate2D(): Promise<void> {
+    const epoch = ++this.activationEpoch;
     this.active = true;
     this.currentViewport = this.viewport.getState();
 
@@ -216,10 +218,21 @@ export class LandscapeOrientationController {
       // Best-effort: iOS Safari or non-gesture contexts may reject fullscreen
     }
 
+    // Abort if deactivate() ran while requestFullscreen() was still pending.
+    if (!this.active || this.activationEpoch !== epoch) {
+      await this.releaseFullscreenAndOrientation();
+      return;
+    }
+
     try {
       await Promise.resolve(this.orientation.lockLandscape());
     } catch {
       // Best-effort: iOS Safari does not support screen.orientation.lock
+    }
+
+    if (!this.active || this.activationEpoch !== epoch) {
+      await this.releaseFullscreenAndOrientation();
+      return;
     }
 
     this.currentViewport = this.viewport.getState();
@@ -231,6 +244,7 @@ export class LandscapeOrientationController {
    * without invoking unsupported Fullscreen or Screen Orientation lock APIs.
    */
   public activateVrFallback(): void {
+    this.activationEpoch += 1;
     this.active = true;
     this.currentViewport = this.viewport.getState();
 
@@ -246,6 +260,7 @@ export class LandscapeOrientationController {
 
   public async deactivate(): Promise<void> {
     const wasActive = this.active;
+    this.activationEpoch += 1;
     this.active = false;
 
     if (this.unsubscribeViewport) {
@@ -256,19 +271,23 @@ export class LandscapeOrientationController {
     // Emit immediately so the Portrait Guard hides synchronously on exit
     this.emit();
 
-    if (wasActive) {
-      try {
-        this.orientation.unlock();
-      } catch {
-        // Ignore unlock errors on unsupported runtimes
-      }
+    if (wasActive || this.fullscreen.isFullscreen()) {
+      await this.releaseFullscreenAndOrientation();
+    }
+  }
 
-      if (this.fullscreen.isFullscreen()) {
-        try {
-          await Promise.resolve(this.fullscreen.exitFullscreen());
-        } catch {
-          // Ignore exitFullscreen errors
-        }
+  private async releaseFullscreenAndOrientation(): Promise<void> {
+    try {
+      this.orientation.unlock();
+    } catch {
+      // Ignore unlock errors on unsupported runtimes
+    }
+
+    if (this.fullscreen.isFullscreen()) {
+      try {
+        await Promise.resolve(this.fullscreen.exitFullscreen());
+      } catch {
+        // Ignore exitFullscreen errors
       }
     }
   }

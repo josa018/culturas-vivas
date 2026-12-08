@@ -1,6 +1,7 @@
 import { AdminAuthStore } from "./admin-auth-store";
 import { AdminDashboardStore } from "./admin-dashboard-store";
 import { AdminThemeStore } from "./admin-theme-store";
+import { AdminAudioStore } from "./audio-store";
 import { AdminMediaStore } from "./media-store";
 import { AdminLoginModalView } from "./views/admin-login-modal";
 import { AdminDashboardView } from "./views/admin-dashboard-view";
@@ -10,6 +11,7 @@ export class AdminController {
   private readonly authStore: AdminAuthStore;
   private readonly dashboardStore: AdminDashboardStore;
   private readonly mediaStore: AdminMediaStore;
+  private readonly audioStore: AdminAudioStore;
   private readonly themeStore: AdminThemeStore;
   private loginModal: AdminLoginModalView | null = null;
   private dashboardView: AdminDashboardView | null = null;
@@ -21,6 +23,7 @@ export class AdminController {
     dashboardStore?: AdminDashboardStore,
     mediaStore?: AdminMediaStore,
     themeStore?: AdminThemeStore,
+    audioStore?: AdminAudioStore,
   ) {
     this.rootContainer = rootContainer;
     this.authStore = authStore;
@@ -34,6 +37,12 @@ export class AdminController {
     this.mediaStore =
       mediaStore ??
       new AdminMediaStore({
+        getToken: () => this.authStore.getState().token,
+        onUnauthorized: () => this.authStore.logout(),
+      });
+    this.audioStore =
+      audioStore ??
+      new AdminAudioStore({
         getToken: () => this.authStore.getState().token,
         onUnauthorized: () => this.authStore.logout(),
       });
@@ -53,6 +62,8 @@ export class AdminController {
   public destroy(): void {
     this.restore3DCanvas();
     this.dashboardStore.stopPolling();
+    this.mediaStore.dispose();
+    this.audioStore.dispose();
     if (this.unsubscribeAuth) {
       this.unsubscribeAuth();
       this.unsubscribeAuth = null;
@@ -144,6 +155,7 @@ export class AdminController {
           dashboardStore: this.dashboardStore,
           themeStore: this.themeStore,
           mediaStore: this.mediaStore,
+          audioStore: this.audioStore,
           onLogout: () => {
             this.authStore.logout();
           },

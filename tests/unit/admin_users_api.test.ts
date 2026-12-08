@@ -1,97 +1,34 @@
-import fs from "node:fs";
-import path from "node:path";
-import { createClient, type Client } from "@libsql/client";
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import type { Client } from "@libsql/client";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
   authorizeAdminRequest,
   hashPassword,
   signAdminToken,
   verifyPassword,
 } from "../../api/_auth";
-import { ADMIN_AUDIT_ACTIONS } from "../../api/_audit";
+import { ADMIN_AUDIT_ACTIONS, recordAuditLog } from "../../api/_audit";
 import { createAdminLoginHandler } from "../../api/admin/login";
+import { createAdminStatsHandler } from "../../api/admin/stats";
 import {
   createAdminAuditLogsHandler,
   createAdminUsersHandler,
 } from "../../api/admin/users";
+import { ROLE_DEFAULT_PERMISSIONS } from "../../src/shared/admin-permissions";
 import {
-  ROLE_DEFAULT_PERMISSIONS,
-  type AdminPermission,
-} from "../../src/shared/admin-permissions";
+  TEST_JWT_SECRET,
+  createInMemoryMigratedDb,
+  createMockApiResponse,
+  seedTestAdminUser,
+} from "../helpers/api-test-harness";
 
-const TEST_JWT_SECRET = "test-secret-minimum-32-bytes-long-for-hs256";
-
-async function applyAllMigrations(client: Client): Promise<void> {
-  await client.execute("PRAGMA foreign_keys = ON;");
-  const migrationsDir = path.resolve(process.cwd(), "db/migrations");
-  const files = fs
-    .readdirSync(migrationsDir)
-    .filter((f) => f.endsWith(".sql"))
-    .sort();
-  for (const file of files) {
-    const sql = fs.readFileSync(path.join(migrationsDir, file), "utf-8");
-    await client.executeMultiple(sql);
-  }
-}
-
-function createMockResponse() {
-  let statusCode = 0;
-  let body: unknown = null;
-  const headers: Record<string, string> = {};
-  return {
-    res: {
-      setHeader: (name: string, value: string) => {
-        headers[name.toLowerCase()] = value;
-      },
-      status: (code: number) => {
-        statusCode = code;
-        return {
-          json: (payload: unknown) => {
-            body = payload;
-          },
-        };
-      },
-    },
-    getStatus: () => statusCode,
-    getBody: () => body as Record<string, unknown>,
-    getHeader: (name: string) => headers[name.toLowerCase()],
-  };
-}
-
-async function seedTestUser(
-  db: Client,
-  params: {
-    username: string;
-    password: string;
-    role: "admin" | "librarian";
-    isActive?: 0 | 1;
-    permissions?: readonly AdminPermission[];
-  },
-): Promise<number> {
-  const hash = await hashPassword(params.password);
-  const perms =
-    params.permissions ?? [...ROLE_DEFAULT_PERMISSIONS[params.role]];
-  const res = await db.execute({
-    sql: `INSERT INTO users_admin (username, password_hash, role, is_active, permissions_json, updated_at)
-          VALUES (?, ?, ?, ?, ?, datetime('now'))
-          RETURNING id`,
-    args: [
-      params.username,
-      hash,
-      params.role,
-      params.isActive ?? 1,
-      JSON.stringify(perms),
-    ],
-  });
-  return Number(res.rows[0].id);
-}
+const createMockResponse = createMockApiResponse;
+const seedTestUser = seedTestAdminUser;
 
 describe("Task 2.1: DB-backed Authorization & Login Audit", () => {
   let db: Client;
 
   beforeEach(async () => {
-    db = createClient({ url: ":memory:" });
-    await applyAllMigrations(db);
+    db = await createInMemoryMigratedDb();
   });
 
   afterEach(() => {
@@ -274,8 +211,7 @@ describe("Tasks 3.1 & 3.2: Admin Users CRUD & Audit Logs API", () => {
   let db: Client;
 
   beforeEach(async () => {
-    db = createClient({ url: ":memory:" });
-    await applyAllMigrations(db);
+    db = await createInMemoryMigratedDb();
   });
 
   afterEach(() => {
@@ -627,6 +563,199 @@ describe("Tasks 3.1 & 3.2: Admin Users CRUD & Audit Logs API", () => {
       pageSize: 2,
       totalItems: 1,
       totalPages: 1,
+    });
+  });
+
+  it("handles DB failure during authorizeAdminRequest cleanly with HTTP 500 JSON", async () => {
+    const token = await signAdminToken(
+      { id: 1, username: "root", role: "admin" },
+      TEST_JWT_SECRET,
+    );
+    const brokenDb = () => {
+      throw new Error("ECONNREFUSED turso.io");
+    };
+    const errSpy = vi.spyOn(console, "error").mockImplementation(() => {});
+    try {
+      const usersHandler = createAdminUsersHandler({
+        resolveDb: brokenDb,
+        secretOverride: TEST_JWT_SECRET,
+      });
+      const usersRes = createMockResponse();
+      await usersHandler(
+        { method: "GET", headers: { authorization: `Bearer ${token}` } },
+        usersRes.res,
+      );
+      expect(usersRes.getStatus()).toBe(500);
+      expect(JSON.stringify(usersRes.getBody())).not.toContain("turso.io");
+
+      const statsHandler = createAdminStatsHandler({
+        resolveDb: brokenDb,
+      });
+      const prevSecret = process.env.ADMIN_JWT_SECRET;
+      process.env.ADMIN_JWT_SECRET = TEST_JWT_SECRET;
+      try {
+        const statsRes = createMockResponse();
+        await statsHandler(
+          { method: "GET", headers: { authorization: `Bearer ${token}` } },
+          statsRes.res,
+        );
+        expect(statsRes.getStatus()).toBe(500);
+        expect(JSON.stringify(statsRes.getBody())).not.toContain("turso.io");
+      } finally {
+        if (prevSecret === undefined) delete process.env.ADMIN_JWT_SECRET;
+        else process.env.ADMIN_JWT_SECRET = prevSecret;
+      }
+    } finally {
+      errSpy.mockRestore();
+    }
+  });
+
+  it("enforces login rate limiting (429), 72-byte password cap, no-store headers, and token_version revocation on password reset", async () => {
+    const adminId = await seedTestUser(db, {
+      username: "boss_admin",
+      password: "BossPassword123",
+      role: "admin",
+      permissions: [...ROLE_DEFAULT_PERMISSIONS.admin],
+    });
+    const curadorId = await seedTestUser(db, {
+      username: "curador_rev",
+      password: "CuradorPassword123",
+      role: "librarian",
+      permissions: ["telemetry", "media"],
+    });
+
+    const loginHandler = createAdminLoginHandler({
+      resolveDb: () => db,
+      signToken: (u) => signAdminToken(u, TEST_JWT_SECRET),
+    });
+
+    // 73-byte password rejected with 400
+    const longPwRes = createMockResponse();
+    await loginHandler(
+      {
+        method: "POST",
+        body: { username: "curador_rev", password: "a".repeat(73) },
+      },
+      longPwRes.res,
+    );
+    expect(longPwRes.getStatus()).toBe(400);
+    expect(longPwRes.getHeader("cache-control")).toBe("no-store");
+
+    // Successful login returns no-store and valid token
+    const okLogin = createMockResponse();
+    await loginHandler(
+      {
+        method: "POST",
+        body: { username: "curador_rev", password: "CuradorPassword123" },
+      },
+      okLogin.res,
+    );
+    expect(okLogin.getStatus()).toBe(200);
+    expect(okLogin.getHeader("cache-control")).toBe("no-store");
+    const oldToken = (okLogin.getBody() as { token: string }).token;
+
+    // Reset password via PATCH /api/admin/users -> revokes oldToken
+    const bossToken = await signAdminToken(
+      { id: adminId, username: "boss_admin", role: "admin" },
+      TEST_JWT_SECRET,
+    );
+    const usersHandler = createAdminUsersHandler({
+      resolveDb: () => db,
+      secretOverride: TEST_JWT_SECRET,
+    });
+    const resetRes = createMockResponse();
+    await usersHandler(
+      {
+        method: "PATCH",
+        headers: { authorization: `Bearer ${bossToken}` },
+        body: { id: curadorId, password: "NewCuradorPassword456" },
+      },
+      resetRes.res,
+    );
+    expect(resetRes.getStatus()).toBe(200);
+
+    const authCheck = await authorizeAdminRequest({
+      headers: { authorization: `Bearer ${oldToken}` },
+      db,
+      secretOverride: TEST_JWT_SECRET,
+    });
+    expect(authCheck.ok).toBe(false);
+    if (!authCheck.ok) {
+      expect(authCheck.status).toBe(401);
+    }
+
+    // Seed 10 recent LOGIN_FAILED rows -> 11th login returns 429
+    for (let i = 0; i < 10; i += 1) {
+      await db.execute({
+        sql: `INSERT INTO admin_audit_logs (actor_user_id, actor_username, action, target_type, target_id, details_json)
+              VALUES (?, 'curador_rev', 'LOGIN_FAILED', 'admin_user', ?, '{"reason":"invalid_password"}')`,
+        args: [curadorId, String(curadorId)],
+      });
+    }
+    const throttledRes = createMockResponse();
+    await loginHandler(
+      {
+        method: "POST",
+        body: { username: "curador_rev", password: "NewCuradorPassword456" },
+      },
+      throttledRes.res,
+    );
+    expect(throttledRes.getStatus()).toBe(429);
+    expect(throttledRes.getHeader("cache-control")).toBe("no-store");
+  });
+
+  it("recursively strips nested sensitive audit keys and escapes SQL LIKE wildcards in actor filter", async () => {
+    const adminId = await seedTestUser(db, {
+      username: "100%_admin",
+      password: "Password1234",
+      role: "admin",
+      permissions: [...ROLE_DEFAULT_PERMISSIONS.admin],
+    });
+    const adminToken = await signAdminToken(
+      { id: adminId, username: "100%_admin", role: "admin" },
+      TEST_JWT_SECRET,
+    );
+
+    await recordAuditLog({
+      db,
+      actorUserId: adminId,
+      actorUsername: "100%_admin",
+      action: ADMIN_AUDIT_ACTIONS.MEDIA_UPDATE,
+      details: {
+        note: "safe",
+        nested: { token: "leaked-jwt", password: "secret", ok: true },
+      },
+    });
+    await recordAuditLog({
+      db,
+      actorUserId: null,
+      actorUsername: "1000Xadmin",
+      action: ADMIN_AUDIT_ACTIONS.MEDIA_UPDATE,
+      details: { note: "other" },
+    });
+
+    const usersHandler = createAdminUsersHandler({
+      resolveDb: () => db,
+      secretOverride: TEST_JWT_SECRET,
+    });
+    const res = createMockResponse();
+    await usersHandler(
+      {
+        method: "GET",
+        url: "/api/admin/users?resource=audit-logs&actor=100%25_admin",
+        headers: { authorization: `Bearer ${adminToken}` },
+      },
+      res.res,
+    );
+    expect(res.getStatus()).toBe(200);
+    const body = res.getBody() as {
+      logs: Array<{ actorUsername: string; details: Record<string, unknown> }>;
+    };
+    expect(body.logs).toHaveLength(1);
+    expect(body.logs[0].actorUsername).toBe("100%_admin");
+    expect(body.logs[0].details).toEqual({
+      note: "safe",
+      nested: { ok: true },
     });
   });
 });

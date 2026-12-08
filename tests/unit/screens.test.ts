@@ -16,6 +16,7 @@ import {
   SPLASH_DEVELOPERS,
   SPLASH_TIMING,
   buildDeveloperContactPresentation,
+  formatSurveyRatingAriaLabel,
 } from "../../src/screens/index";
 import { SURVEY_CONSTANTS } from "../../src/survey/constants";
 import { SurveySubmissionService } from "../../src/survey/survey-submission-service";
@@ -45,6 +46,15 @@ function createMockScene(): MockSceneElement {
   scene.pause = vi.fn();
   return scene;
 }
+
+const readCssWithImports = (entryPath: string): string => {
+  const raw = fs.readFileSync(entryPath, "utf8");
+  return raw.replace(
+    /@import\s+["']([^"']+)["']\s*;/g,
+    (_match, relPath: string) =>
+      readCssWithImports(path.resolve(path.dirname(entryPath), relPath)),
+  );
+};
 
 describe("Screen Views & Interactions", () => {
   let root: HTMLElement;
@@ -295,6 +305,11 @@ describe("Screen Views & Interactions", () => {
     welcome.mount(root);
     const el = welcome.getElement()!;
 
+    const vrImg = el.querySelector('[data-action="vr"] img') as HTMLImageElement;
+    const touchImg = el.querySelector('[data-action="2d"] img') as HTMLImageElement;
+    expect(vrImg?.alt).toBe(UI_TEXT.WELCOME_ICON_ALT_VR);
+    expect(touchImg?.alt).toBe(UI_TEXT.WELCOME_ICON_ALT_TOUCH);
+
     (el.querySelector('[data-action="vr"]') as HTMLElement).click();
     (el.querySelector('[data-action="2d"]') as HTMLElement).click();
 
@@ -302,6 +317,28 @@ describe("Screen Views & Interactions", () => {
       NavigationAction.SELECT_VR,
       NavigationAction.SELECT_2D,
     ]);
+  });
+
+  it("SurveyScreenView renders centralized icon alt text and rating aria-labels from UI_TEXT", () => {
+    const survey = new SurveyScreenView(dispatch);
+    survey.mount(root);
+    const el = survey.getElement()!;
+
+    const ratingButtons = Array.from(
+      el.querySelectorAll<HTMLButtonElement>(`.${UI_CLASSES.RATING_BUTTON}`),
+    );
+    expect(ratingButtons).toHaveLength(SURVEY_CONSTANTS.RATING.MAX);
+
+    ratingButtons.forEach((btn, idx) => {
+      const rating = idx + SURVEY_CONSTANTS.RATING.MIN;
+      expect(btn.getAttribute("aria-label")).toBe(
+        formatSurveyRatingAriaLabel(rating, SURVEY_CONSTANTS.RATING.MAX),
+      );
+      const img = btn.querySelector("img") as HTMLImageElement | null;
+      expect(img?.alt).toBe(UI_TEXT.SURVEY_ICON_ALT_FLOWER);
+    });
+
+    survey.unmount();
   });
 
   it("TutorialScreenView dispatches CONFIRM_INSERTION and top-left arrow BACK_TO_WELCOME", async () => {
@@ -732,7 +769,7 @@ describe("Screen Views & Interactions", () => {
 
   it("src/style.css defines responsive splash layout classes, tokenized partner logo heights, desktop full-width symmetric footer, removes corner vignettes, and removes legacy brand carousel", () => {
     const cssPath = path.resolve(process.cwd(), "src/style.css");
-    const styleCss = fs.readFileSync(cssPath, "utf8");
+    const styleCss = readCssWithImports(cssPath);
 
     expect(styleCss).toContain("--cv-splash-footer-max-width: 1440px");
     expect(styleCss).toContain("--cv-splash-footer-pad-inline");
@@ -835,7 +872,7 @@ describe("Screen Views & Interactions", () => {
 
   it("scales EXPERIENCE_3D 2D HUD topbar, icon, and modal text sizes +20% and right-aligns topbar without .cv-badge", () => {
     const cssPath = path.resolve(process.cwd(), "src", "style.css");
-    const styleCss = fs.readFileSync(cssPath, "utf8");
+    const styleCss = readCssWithImports(cssPath);
 
     expect(styleCss).not.toContain(".cv-badge");
     expect(styleCss).toMatch(/\.cv-hud-topbar\s*\{[^}]*justify-content:\s*flex-end/);
@@ -1023,7 +1060,7 @@ describe("Screen Views & Interactions", () => {
 
   it("enforces Telar de Cintura y Urdimbre Nocturna mineral tokens, local woff2 fonts, accessible viewport, and unclipped card/faja layout", () => {
     const cssPath = path.resolve(process.cwd(), "src/style.css");
-    const styleCss = fs.readFileSync(cssPath, "utf8");
+    const styleCss = readCssWithImports(cssPath);
     const htmlPath = path.resolve(process.cwd(), "index.html");
     const indexHtml = fs.readFileSync(htmlPath, "utf8");
     const pkgJson = JSON.parse(
@@ -1089,8 +1126,9 @@ describe("Screen Views & Interactions", () => {
     expect(statusDiv).not.toContain("style=");
     expect(styleCss).toContain("#vr-status-message");
 
-    // Zero new runtime dependencies added to package.json
+    // Reconciled runtime dependencies in package.json
     expect(Object.keys(pkgJson.dependencies ?? {}).sort()).toEqual([
+      "@libsql/client",
       "aframe",
       "bcryptjs",
       "chart.js",
@@ -1114,9 +1152,8 @@ describe("Screen Views & Interactions", () => {
     ).toBe(true);
     welcome.unmount();
 
-    const styleCss = fs.readFileSync(
+    const styleCss = readCssWithImports(
       path.resolve(process.cwd(), "src/style.css"),
-      "utf8",
     );
     expect(styleCss).toMatch(/\.cv-splash-credits-item\s*\{[^}]*font-size:\s*14px/);
   });
@@ -1675,5 +1712,73 @@ describe("Screen Views & Interactions", () => {
 
     exp.unmount();
     scene.remove();
+  });
+
+  it("ExperienceScreenView cancels pending viewport-sync requestAnimationFrame handles on hide() and unmount()", () => {
+    const rafSpy = vi
+      .spyOn(globalThis, "requestAnimationFrame")
+      .mockReturnValue(4242);
+    const cafSpy = vi
+      .spyOn(globalThis, "cancelAnimationFrame")
+      .mockImplementation(() => {});
+
+    const scene = document.createElement("a-scene") as HTMLElement & {
+      play?: () => void;
+      pause?: () => void;
+      resize?: () => void;
+    };
+    scene.play = vi.fn();
+    scene.pause = vi.fn();
+    scene.resize = vi.fn();
+    document.body.appendChild(scene);
+
+    const exp = new ExperienceScreenView(dispatch);
+    exp.setViewMode(ViewMode.TOUCH_2D);
+    exp.mount(root);
+    exp.show();
+
+    expect(rafSpy).toHaveBeenCalled();
+    exp.hide();
+    expect(cafSpy).toHaveBeenCalledWith(4242);
+
+    cafSpy.mockClear();
+    exp.show();
+    exp.unmount();
+    expect(cafSpy).toHaveBeenCalledWith(4242);
+
+    rafSpy.mockRestore();
+    cafSpy.mockRestore();
+    scene.remove();
+  });
+
+  it("IosMotionAlertController renders hidden alert, switches messages by permission state, invokes fallback callback, and cleans up on destroy()", async () => {
+    const { IosMotionAlertController } = await import(
+      "../../src/screens/ios-motion-alert"
+    );
+    const { MOTION_PERMISSION_STATE } = await import(
+      "../../src/experience/constants"
+    );
+
+    const onFallback = vi.fn();
+    const ctrl = new IosMotionAlertController({ onFallbackToTouch: onFallback });
+    root.appendChild(ctrl.element);
+
+    expect(ctrl.element.hidden).toBe(true);
+    ctrl.showForPermissionState(MOTION_PERMISSION_STATE.INSECURE_CONTEXT);
+    expect(ctrl.element.hidden).toBe(false);
+    expect(ctrl.element.textContent).toContain(
+      UI_TEXT.MOTION_PERMISSION_INSECURE_DESC,
+    );
+
+    const fallbackBtn = ctrl.element.querySelector(
+      '[data-action="motion-fallback-touch"]',
+    ) as HTMLButtonElement;
+    fallbackBtn.click();
+    expect(onFallback).toHaveBeenCalledTimes(1);
+    expect(ctrl.element.hidden).toBe(true);
+
+    ctrl.destroy();
+    fallbackBtn.click();
+    expect(onFallback).toHaveBeenCalledTimes(1);
   });
 });
