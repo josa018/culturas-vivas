@@ -110,10 +110,11 @@ export class AppRouter {
         const experienceScreen = this.screens.get(ScreenId.EXPERIENCE_3D) as
           | ExperienceScreenView
           | undefined;
+        const viewModeChanged = previousViewMode !== session.viewMode;
         const isModeSwitchIntoExperience =
           previousScreenId === ScreenId.EXIT_MODAL &&
           activeScreenId === ScreenId.EXPERIENCE_3D &&
-          previousViewMode !== session.viewMode;
+          viewModeChanged;
 
         previousScreenId = activeScreenId;
         previousViewMode = session.viewMode;
@@ -126,7 +127,7 @@ export class AppRouter {
           experienceScreen.resetExperience();
         }
 
-        if (session.viewMode) {
+        if (session.viewMode && viewModeChanged) {
           const tutorialScreen = this.screens.get(ScreenId.TUTORIAL) as
             | TutorialScreenView
             | undefined;

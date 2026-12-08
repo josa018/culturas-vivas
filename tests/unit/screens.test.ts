@@ -1275,10 +1275,9 @@ describe("Screen Views & Interactions", () => {
     exp.show();
 
     await vi.waitFor(() => {
+      expect(requestFullscreen).toHaveBeenCalledTimes(1);
       expect(lockLandscape).toHaveBeenCalledTimes(1);
     });
-    // Touch mode never forces native fullscreen entry.
-    expect(requestFullscreen).not.toHaveBeenCalled();
 
     const guardEl = exp
       .getElement()!
@@ -1311,11 +1310,11 @@ describe("Screen Views & Interactions", () => {
       NavigationAction.REQUEST_EXIT,
     );
 
-    // Hiding / resetting unlocks orientation; no fullscreen was entered so none is exited
+    // Hiding / resetting unlocks orientation and exits fullscreen
     exp.hide();
     await Promise.resolve();
     expect(unlock).toHaveBeenCalledTimes(1);
-    expect(exitFullscreen).not.toHaveBeenCalled();
+    expect(exitFullscreen).toHaveBeenCalledTimes(1);
     expect(guardEl.hidden).toBe(true);
 
     exp.unmount();

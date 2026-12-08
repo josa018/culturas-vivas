@@ -193,6 +193,9 @@ export class ExperienceScreenView implements ScreenView {
   }
 
   public setViewMode(viewMode: string): void {
+    if (this.viewMode === viewMode) {
+      return;
+    }
     this.viewMode = viewMode;
     this.synchronizeDomHud();
     if (
