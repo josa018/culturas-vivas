@@ -196,13 +196,13 @@ export function computeRingTransform(
 export const STATIC_ROOM_MODELS: Partial<Record<RoomId, Model3DExhibitConfig>> =
   {
     [RoomId.NAAYERI]: {
-      id: "exhibit-wixarika-artifact",
+      id: "exhibit-naayeri-artifact",
       roomId: RoomId.NAAYERI,
-      title: "Pieza Ceremonial Wixárika",
+      title: "Pipa ritual de cerámica",
       description:
-        "Artefacto tradicional digitalizado en 3D perteneciente a la cultura Wixárika de Nayarit.",
+        "Pipa tradicional para tabaco ritual perteneciente a la cosmovisión del pueblo originario Náayeri de Ruiz. Elaborada de forma artesanal con materiales naturales del entorno: tierra arcillosa, tierra magra y arena, quemada con leña y curada con cera de abeja local. Forma parte de los elementos ceremoniales indispensables en las prácticas ancestrales y el ciclo ritual anual de la comunidad",
       creatorName: "",
-      modelUrl: "/models/wixarika-artifact.glb",
+      modelUrl: "/models/naayeri-artifact.glb",
       angleDeg: 0,
       autoRotate: true,
       rotationSpeed: ROOM_LAYOUT_TOKENS.DEFAULT_MODEL_ROTATION_SPEED,
@@ -213,13 +213,11 @@ function buildCultureRoomEntry(
   roomId: RoomId,
   standAngles: Record<StandId, number>,
 ): RoomCatalogEntry {
-  const stands: StandSlotCatalogEntry[] = CULTURAL_STAND_IDS.map(
-    (standId) => ({
-      standId,
-      label: STAND_LABELS[standId],
-      angleDeg: standAngles[standId],
-    }),
-  );
+  const stands: StandSlotCatalogEntry[] = CULTURAL_STAND_IDS.map((standId) => ({
+    standId,
+    label: STAND_LABELS[standId],
+    angleDeg: standAngles[standId],
+  }));
 
   return {
     id: roomId,
