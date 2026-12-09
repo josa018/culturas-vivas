@@ -100,7 +100,7 @@ describe("ExhibitRoomBuilder Lifecycle", () => {
     expect(roomEl.querySelector("#stand-lobby-nayarit")).not.toBeNull();
   });
 
-  it("disposes all PBR texture channels across single/array materials when swapping from LOBBY to WIXARIKA", () => {
+  it("disposes all PBR texture channels across single/array materials when swapping from LOBBY to NAAYERI", () => {
     const scene = document.createElement("a-scene");
     const sky = document.createElement("a-sky");
     scene.appendChild(sky);
@@ -131,10 +131,10 @@ describe("ExhibitRoomBuilder Lifecycle", () => {
     };
     room1.appendChild(childWithArrayMat);
 
-    const room2 = ExhibitRoomBuilder.mountRoom(scene, RoomId.WIXARIKA);
+    const room2 = ExhibitRoomBuilder.mountRoom(scene, RoomId.NAAYERI);
     expect(room2).not.toBe(room1);
-    expect(room2.getAttribute("data-room-id")).toBe(RoomId.WIXARIKA);
-    expect(ExhibitRoomBuilder.getActiveRoomId()).toBe(RoomId.WIXARIKA);
+    expect(room2.getAttribute("data-room-id")).toBe(RoomId.NAAYERI);
+    expect(ExhibitRoomBuilder.getActiveRoomId()).toBe(RoomId.NAAYERI);
 
     expect(mockObj3D.geometryDisposed).toBe(true);
     expect(mockObj3D.materialDisposed).toBe(true);
@@ -144,11 +144,11 @@ describe("ExhibitRoomBuilder Lifecycle", () => {
     expect(arrayMatDisposed).toBe(true);
     expect(arrayNormalDisposed).toBe(true);
 
-    expect(room2.querySelector("#portal-wixarika-to-lobby")).not.toBeNull();
+    expect(room2.querySelector("#portal-naayeri-to-lobby")).not.toBeNull();
     expect(room2.querySelector("#exhibit-wixarika-artifact")).not.toBeNull();
-    expect(room2.querySelector("#stand-wixarika-vestimenta")).not.toBeNull();
+    expect(room2.querySelector("#stand-naayeri-vestimenta")).not.toBeNull();
     expect(getSharedInspectionController().getAllExhibits()).toHaveLength(
-      ROOM_DEFINITIONS[RoomId.WIXARIKA].exhibits.length,
+      ROOM_DEFINITIONS[RoomId.NAAYERI].exhibits.length,
     );
   });
 
@@ -301,7 +301,7 @@ describe("ExhibitRoomBuilder Lifecycle", () => {
     };
     scene.renderer = { shadowMap };
 
-    const roomEl = ExhibitRoomBuilder.mountRoom(scene, RoomId.WIXARIKA, "vr");
+    const roomEl = ExhibitRoomBuilder.mountRoom(scene, RoomId.NAAYERI, "vr");
 
     expect(roomEl.querySelector(".cv-contact-shadow")).not.toBeNull();
 
@@ -366,8 +366,8 @@ describe("ExhibitRoomBuilder Lifecycle", () => {
 
   it("resetToDefaultRoom tears down active room, aborts active inspection, and resets activeRoomId to DEFAULT_ROOM_ID", () => {
     const scene = document.createElement("a-scene");
-    ExhibitRoomBuilder.mountRoom(scene, RoomId.WIXARIKA, "vr");
-    expect(ExhibitRoomBuilder.getActiveRoomId()).toBe(RoomId.WIXARIKA);
+    ExhibitRoomBuilder.mountRoom(scene, RoomId.NAAYERI, "vr");
+    expect(ExhibitRoomBuilder.getActiveRoomId()).toBe(RoomId.NAAYERI);
 
     const inspection = getSharedInspectionController();
     inspection.focus("exhibit-wixarika-artifact");

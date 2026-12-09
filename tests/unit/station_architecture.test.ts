@@ -15,10 +15,10 @@ import { ExhibitRoomBuilder } from "../../src/experience/room-builder";
 
 describe("Grounded cultural stand plinths, stepped pedestals & monumental portals", () => {
   it("builds a static .cv-stand-plinth grounded at world y = 0 matching stand xz/rotation with Lambert shadow meshes", () => {
-    const preset = getRoomEnvironmentPreset(RoomId.WIXARIKA);
+    const preset = getRoomEnvironmentPreset(RoomId.NAAYERI);
     const plinth = createStandPlinthEntity(
       {
-        roomId: RoomId.WIXARIKA,
+        roomId: RoomId.NAAYERI,
         standId: StandId.ARTE,
         label: "ARTE",
         position: { x: 3.2, y: 1.76, z: 0 },
@@ -135,7 +135,7 @@ describe("Grounded cultural stand plinths, stepped pedestals & monumental portal
 
   it("mounts grounded .cv-stand-plinth siblings at r = 3.2 m and stepped .cv-model-pedestal in ExhibitRoomBuilder.mountRoom()", () => {
     const scene = document.createElement("a-scene");
-    const roomEl = ExhibitRoomBuilder.mountRoom(scene, RoomId.WIXARIKA, "vr");
+    const roomEl = ExhibitRoomBuilder.mountRoom(scene, RoomId.NAAYERI, "vr");
 
     const stands = roomEl.querySelectorAll("[cv-media-stand]");
     const plinths = roomEl.querySelectorAll(".cv-stand-plinth");
@@ -160,7 +160,7 @@ describe("Grounded cultural stand plinths, stepped pedestals & monumental portal
     store.setMode(PERFORMANCE_MODE.PERFORMANCE);
     try {
       const scene = document.createElement("a-scene");
-      const roomEl = ExhibitRoomBuilder.mountRoom(scene, RoomId.WIXARIKA, "vr");
+      const roomEl = ExhibitRoomBuilder.mountRoom(scene, RoomId.NAAYERI, "vr");
       const plinthBox = roomEl.querySelector(".cv-stand-plinth-base");
       const pedestalShaft = roomEl.querySelector(".cv-pedestal-shaft");
       expect(plinthBox?.getAttribute("shadow")).toBeNull();

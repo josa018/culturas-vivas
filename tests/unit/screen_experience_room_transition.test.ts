@@ -93,18 +93,18 @@ describe("ExperienceScreenView Room Transition", () => {
     scene.dispatchEvent(
       new CustomEvent<PortalActivatedEventDetail>(PORTAL_ACTIVATED_EVENT, {
         detail: {
-          portalId: "portal-lobby-to-wixarika",
-          targetRoomId: RoomId.WIXARIKA,
+          portalId: "portal-lobby-to-naayeri",
+          targetRoomId: RoomId.NAAYERI,
         },
         bubbles: true,
       }),
     );
 
-    expect(ExhibitRoomBuilder.getActiveRoomId()).toBe(RoomId.WIXARIKA);
+    expect(ExhibitRoomBuilder.getActiveRoomId()).toBe(RoomId.NAAYERI);
     expect(setAccentColorSpy).toHaveBeenCalledWith(
-      ROOM_PORTAL_ACCENTS[RoomId.WIXARIKA],
+      ROOM_PORTAL_ACCENTS[RoomId.NAAYERI],
     );
-    expect(stateMachine.getActiveRoomId()).toBe(RoomId.WIXARIKA);
+    expect(stateMachine.getActiveRoomId()).toBe(RoomId.NAAYERI);
     expect(stateMachine.getState()).toBe(RoomTransitionState.IDLE);
     expect(container.querySelector(".cv-badge")).toBeNull();
     expect(container.querySelector('[data-action="open-settings"]')).toBeTruthy();
@@ -118,7 +118,7 @@ describe("ExperienceScreenView Room Transition", () => {
     scene.dispatchEvent(
       new CustomEvent<PortalActivatedEventDetail>(PORTAL_ACTIVATED_EVENT, {
         detail: {
-          portalId: "portal-wixarika-to-lobby",
+          portalId: "portal-naayeri-to-lobby",
           targetRoomId: RoomId.LOBBY,
         },
         bubbles: true,
@@ -133,7 +133,7 @@ describe("ExperienceScreenView Room Transition", () => {
 
   it("returns false when <a-scene> is absent from the document", () => {
     scene.remove();
-    expect(screen.transitionToRoom(RoomId.WIXARIKA)).toBe(false);
+    expect(screen.transitionToRoom(RoomId.NAAYERI)).toBe(false);
   });
 
   it("locks cursor, awaits RoomAssetCache during blackout swap, and rejects concurrent triggers", async () => {
@@ -146,7 +146,7 @@ describe("ExperienceScreenView Room Transition", () => {
     });
     const stubProvider: RoomMediaProvider = {
       getStandItems: vi.fn((roomId, standId) =>
-        roomId === RoomId.WIXARIKA && standId === StandId.ARTE
+        roomId === RoomId.NAAYERI && standId === StandId.ARTE
           ? [
               {
                 id: "wix-cover",
@@ -207,7 +207,7 @@ describe("ExperienceScreenView Room Transition", () => {
       },
     };
 
-    expect(screen.transitionToRoom(RoomId.WIXARIKA)).toBe(true);
+    expect(screen.transitionToRoom(RoomId.NAAYERI)).toBe(true);
     expect(cursor.getAttribute("raycaster")).toBe("objects: none");
     expect(screen.getTransitionStateMachine().getState()).toBe(
       RoomTransitionState.FADING_OUT,
@@ -218,9 +218,9 @@ describe("ExperienceScreenView Room Transition", () => {
 
     finishFadeOut();
     await vi.waitFor(() => {
-      expect(ExhibitRoomBuilder.getActiveRoomId()).toBe(RoomId.WIXARIKA);
+      expect(ExhibitRoomBuilder.getActiveRoomId()).toBe(RoomId.NAAYERI);
     });
-    expect(finishFadeOut_reticleSpy).toHaveBeenCalledWith("#D99B26");
+    expect(finishFadeOut_reticleSpy).toHaveBeenCalledWith("#008F85");
     expect(loadedUrls).toEqual([
       "https://cdn.example.com/wix-stand-cover.jpg",
     ]);
@@ -274,13 +274,13 @@ describe("ExperienceScreenView Room Transition", () => {
       },
     };
 
-    expect(screen.transitionToRoom(RoomId.WIXARIKA)).toBe(true);
+    expect(screen.transitionToRoom(RoomId.NAAYERI)).toBe(true);
     const touchEl = scene.querySelector("#cv-touch-raycaster");
     expect(touchEl?.getAttribute("cv-touch-raycaster")).toBe("enabled: false");
 
     finishFadeOut();
     await vi.waitFor(() => {
-      expect(ExhibitRoomBuilder.getActiveRoomId()).toBe(RoomId.WIXARIKA);
+      expect(ExhibitRoomBuilder.getActiveRoomId()).toBe(RoomId.NAAYERI);
     });
 
     finishFadeIn();
@@ -330,7 +330,7 @@ describe("ExperienceScreenView Room Transition", () => {
     );
 
     // Traverse into WIXARIKA, simulate VR head yaw = +45 deg, then return to LOBBY
-    expect(screen.transitionToRoom(RoomId.WIXARIKA)).toBe(true);
+    expect(screen.transitionToRoom(RoomId.NAAYERI)).toBe(true);
     (camera as HTMLElement & { object3D?: { rotation: { y: number } } }).object3D = {
       rotation: { y: Math.PI / 4 },
     };
@@ -395,14 +395,14 @@ describe("ExperienceScreenView Room Transition", () => {
     );
     screen.mount(container);
     screen.show();
-    screen.transitionToRoom(RoomId.WIXARIKA);
+    screen.transitionToRoom(RoomId.NAAYERI);
 
     screen.retainBackground();
 
     expect(deactivateSpy).toHaveBeenCalled();
     expect(videoController.pauseIfPlaying).toHaveBeenCalledTimes(1);
     expect(videoController.stopAndRelease).not.toHaveBeenCalled();
-    expect(ExhibitRoomBuilder.getActiveRoomId()).toBe(RoomId.WIXARIKA);
+    expect(ExhibitRoomBuilder.getActiveRoomId()).toBe(RoomId.NAAYERI);
     expect(prefs.getPreferences().masterEnabled).toBe(true);
   });
 
@@ -462,7 +462,7 @@ describe("ExperienceScreenView Room Transition", () => {
 
     // Start active session, transition to WIXARIKA, inspect exhibit, then hide()
     screen.show();
-    expect(screen.transitionToRoom(RoomId.WIXARIKA)).toBe(true);
+    expect(screen.transitionToRoom(RoomId.NAAYERI)).toBe(true);
     const inspection = getSharedInspectionController();
     inspection.focus("exhibit-wixarika-artifact");
     expect(inspection.getState()).toBe(InspectionState.FOCUSING);

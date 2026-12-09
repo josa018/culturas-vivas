@@ -168,17 +168,17 @@ describe("Full Flow Traversal Benchmark (DoD < 15s)", () => {
     mockScene.dispatchEvent(
       new CustomEvent<PortalActivatedEventDetail>(PORTAL_ACTIVATED_EVENT, {
         detail: {
-          portalId: "portal-lobby-to-wixarika",
-          targetRoomId: RoomId.WIXARIKA,
+          portalId: "portal-lobby-to-naayeri",
+          targetRoomId: RoomId.NAAYERI,
         },
         bubbles: true,
       }),
     );
-    const wixarikaGroup = mockScene.querySelector(
+    const naayeriGroup = mockScene.querySelector(
       "#cv-prototype-room-group",
     ) as HTMLElement;
-    expect(wixarikaGroup).toBeTruthy();
-    expect(wixarikaGroup.getAttribute("data-room-id")).toBe(RoomId.WIXARIKA);
+    expect(naayeriGroup).toBeTruthy();
+    expect(naayeriGroup.getAttribute("data-room-id")).toBe(RoomId.NAAYERI);
 
     const inspectionController = getSharedInspectionController();
     const firstExhibit = inspectionController.getAllExhibits()[0];
@@ -194,7 +194,7 @@ describe("Full Flow Traversal Benchmark (DoD < 15s)", () => {
     mockScene.dispatchEvent(
       new CustomEvent<PortalActivatedEventDetail>(PORTAL_ACTIVATED_EVENT, {
         detail: {
-          portalId: "portal-wixarika-to-lobby",
+          portalId: "portal-naayeri-to-lobby",
           targetRoomId: RoomId.LOBBY,
         },
         bubbles: true,

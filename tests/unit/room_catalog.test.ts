@@ -107,7 +107,7 @@ describe("Culture Room Catalog & Polar Layout", () => {
   });
 
   it("enforces minimum 45 deg separation and >= 2.45m chord across all 7 Wixárika stations", () => {
-    const wixarika = ROOM_CATALOG[RoomId.WIXARIKA];
+    const wixarika = ROOM_CATALOG[RoomId.NAAYERI];
     expect(wixarika.model3d).not.toBeNull();
     expect(wixarika.stands).toHaveLength(5);
     expect(wixarika.portals).toHaveLength(1);

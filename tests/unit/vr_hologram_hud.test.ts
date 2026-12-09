@@ -318,7 +318,7 @@ describe("VR Hologram HUD Component", () => {
     expect(el.querySelector("#cv-vr-hud-return-lobby")).toBeNull();
 
     const controller = getSharedInspectionController();
-    controller.setExhibits(ROOM_DEFINITIONS[RoomId.WIXARIKA].exhibits);
+    controller.setExhibits(ROOM_DEFINITIONS[RoomId.NAAYERI].exhibits);
     controller.focus("exhibit-wixarika-artifact");
     expect(controller.getState()).toBe(InspectionState.FOCUSING);
 
@@ -415,7 +415,7 @@ describe("VR Hologram HUD Component", () => {
 
   it("automatically dismisses an open HUD when ExhibitInspectionController focuses an exhibit and unsubscribes on remove()", () => {
     const controller = getSharedInspectionController();
-    controller.setExhibits(ROOM_DEFINITIONS[RoomId.WIXARIKA].exhibits);
+    controller.setExhibits(ROOM_DEFINITIONS[RoomId.NAAYERI].exhibits);
 
     const el = document.createElement("a-entity") as VrHologramHudEntity;
     const instance = createMockHudInstance(el);
@@ -931,7 +931,7 @@ describe("VR Tap Trigger Pure Helpers & Component", () => {
     pedestalBtn.dispatchEvent(
       new CustomEvent(VR_MENU_PEDESTAL_ACTIVATED_EVENT, { bubbles: true }),
     );
-    expect(screen.transitionToRoom(RoomId.WIXARIKA)).toBe(true);
+    expect(screen.transitionToRoom(RoomId.NAAYERI)).toBe(true);
     expect(hudInstance.isOpen).toBe(false);
     expect(tapInstance.isTransitionIdle).toBe(true);
     expect(scene.querySelector(`#${VR_HUD_ELEMENT_IDS.HUD_ROOT}`)).toBe(hudEl);
@@ -2194,9 +2194,9 @@ describe("HUD Stepped Bar Slider & 1:1 Text Aspect Helpers (Task 2.1)", () => {
 
     // Re-sync after attaching mock HUD component and move into a culture room
     screen.setViewMode(ViewMode.VR);
-    expect(screen.transitionToRoom(RoomId.WIXARIKA)).toBe(true);
+    expect(screen.transitionToRoom(RoomId.NAAYERI)).toBe(true);
     await vi.waitFor(() => {
-      expect(ExhibitRoomBuilder.getActiveRoomId()).toBe(RoomId.WIXARIKA);
+      expect(ExhibitRoomBuilder.getActiveRoomId()).toBe(RoomId.NAAYERI);
     });
     mountSpy.mockClear();
     fadeOutSpy.mockClear();
@@ -2224,7 +2224,7 @@ describe("HUD Stepped Bar Slider & 1:1 Text Aspect Helpers (Task 2.1)", () => {
     expect(fadeOutSpy).toHaveBeenCalledTimes(1);
     expect(mountSpy).toHaveBeenCalledWith(
       scene,
-      RoomId.WIXARIKA,
+      RoomId.NAAYERI,
       ViewMode.VR,
       expect.anything(),
     );

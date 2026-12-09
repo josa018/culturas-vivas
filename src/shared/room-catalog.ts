@@ -195,9 +195,9 @@ export function computeRingTransform(
 
 export const STATIC_ROOM_MODELS: Partial<Record<RoomId, Model3DExhibitConfig>> =
   {
-    [RoomId.WIXARIKA]: {
+    [RoomId.NAAYERI]: {
       id: "exhibit-wixarika-artifact",
-      roomId: RoomId.WIXARIKA,
+      roomId: RoomId.NAAYERI,
       title: "Pieza Ceremonial Wixárika",
       description:
         "Artefacto tradicional digitalizado en 3D perteneciente a la cultura Wixárika de Nayarit.",
@@ -240,7 +240,8 @@ function buildCultureRoomEntry(
   };
 }
 
-const WIXARIKA_STAND_ANGLES = {
+// Layout leaving azimuth 0 free for the centered 3D exhibit (now in NAAYERI).
+const MODEL_ROOM_STAND_ANGLES = {
   [StandId.VESTIMENTA]: -45,
   [StandId.ARTE]: -90,
   [StandId.GASTRONOMIA]: -135,
@@ -308,11 +309,11 @@ export const ROOM_CATALOG: Record<RoomId, RoomCatalogEntry> = {
   },
   [RoomId.WIXARIKA]: buildCultureRoomEntry(
     RoomId.WIXARIKA,
-    WIXARIKA_STAND_ANGLES,
+    STANDARD_CULTURE_STAND_ANGLES,
   ),
   [RoomId.NAAYERI]: buildCultureRoomEntry(
     RoomId.NAAYERI,
-    STANDARD_CULTURE_STAND_ANGLES,
+    MODEL_ROOM_STAND_ANGLES,
   ),
   [RoomId.ODAM]: buildCultureRoomEntry(
     RoomId.ODAM,
